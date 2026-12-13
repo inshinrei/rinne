@@ -1,6 +1,6 @@
 # Rinne
 
-Rinne is a game engine in Rust. The old codename was Engine-Y. The workspace also contains one test game, which exists to exercise the engine.
+Rinne is a game engine in Rust. The workspace also contains one test game, which exists to exercise the engine.
 
 Architecture is not chosen. Design docs live outside this repository. The repo owner approves architecture decisions. Do not add engine dependencies. Do not choose an ECS, a renderer, a windowing crate, or any other engine architecture unless that decision is already approved.
 

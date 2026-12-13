@@ -1,6 +1,6 @@
 # Rinne
 
-Rinne is a game engine in Rust. It was previously codenamed Engine-Y.
+Rinne is a game engine in Rust.
 
 This repository is a Cargo workspace. `crates/rinne` is the engine library. `games/test-a16277` is a small test game that exists to exercise the engine. `test-a16277` is a placeholder name. Architecture is not chosen yet, so both crates are placeholders that compile. Design docs live outside this repository.
 
