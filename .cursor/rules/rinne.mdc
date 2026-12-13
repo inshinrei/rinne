@@ -1,0 +1,12 @@
+---
+description: Architecture and dependency gate for the Rinne workspace.
+alwaysApply: true
+---
+
+Read AGENTS.md before changing this repository.
+
+Do not add engine dependencies. Do not choose an ECS, a renderer, a windowing library, or any other engine architecture. Those decisions need an approved design from the repo owner. Design docs live outside this repository.
+
+Rust is pinned to 1.100.1. The edition is 2024. Do not change either without the repo owner's approval.
+
+Non-trivial work uses pstack: poteto-mode, architect, foundational-thinking, and subtract-before-you-add.

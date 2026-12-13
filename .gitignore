@@ -1,0 +1,19 @@
+# Cargo build output. Cargo.lock is committed because the workspace contains a binary.
+/target
+
+# rustfmt backups
+**/*.rs.bk
+
+# MSVC debug info
+*.pdb
+
+# Editor and OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*
