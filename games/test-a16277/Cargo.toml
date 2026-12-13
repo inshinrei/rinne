@@ -1,0 +1,14 @@
+[package]
+name = "test-a16277"
+description = "Placeholder game that exercises the Rinne engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+rinne = { workspace = true }
+
+[lints]
+workspace = true

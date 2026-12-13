@@ -1,0 +1,24 @@
+# Virtual workspace for Rinne.
+# Crates are placeholders. Do not add engine dependencies without an approved
+# design decision from the repo owner.
+
+[workspace]
+resolver = "3"
+members = ["crates/rinne", "games/test-a16277"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+repository = "https://github.com/inshinrei/rinne"
+
+[workspace.dependencies]
+rinne = { path = "crates/rinne" }
+
+[workspace.lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
