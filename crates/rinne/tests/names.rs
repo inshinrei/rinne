@@ -60,6 +60,10 @@ fn tracked_files_omit_banned_names() {
         if rel.is_empty() {
             continue;
         }
+        if let Some(needle) = hit(rel) {
+            found.push(format!("{}: {needle}", String::from_utf8_lossy(rel)));
+            continue;
+        }
         let rel = String::from_utf8_lossy(rel);
         let bytes = std::fs::read(root.join(rel.as_ref()))
             .unwrap_or_else(|err| panic!("read {rel}: {err}"));
