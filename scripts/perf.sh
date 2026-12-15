@@ -232,6 +232,9 @@ PY
 list_bench_exes() {
   local manifest="$1"
   local target="$2"
+  # RUSTFLAGS replaces every rustflags entry in .cargo/config.toml (cargo does not merge them).
+  # R-009 adds target-cpu there for macOS; when it lands, pass the same flags here or the
+  # benches stop measuring the shipped code generation.
   local rustflags="-C llvm-args=-align-all-functions=6"
   if [[ -n "${RUSTFLAGS:-}" ]]; then
     rustflags="${RUSTFLAGS} ${rustflags}"
