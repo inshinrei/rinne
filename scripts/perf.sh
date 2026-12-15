@@ -294,7 +294,7 @@ print_arena_align() {
   local label="$1"
   local exe="$2"
   local addr
-  addr=$(nm "$exe" 2>/dev/null | awk '/Bencher4iteru/ && /arena_alloc/ { print $1; exit }')
+  addr=$(nm "$exe" 2>/dev/null | awk '/Bencher4iter/ && /arena_alloc/ && !seen { print $1; seen = 1 }' || true)
   if [[ -z "$addr" ]]; then
     echo "arena iter $label: symbol not found"
     return
