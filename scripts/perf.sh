@@ -232,7 +232,11 @@ PY
 list_bench_exes() {
   local manifest="$1"
   local target="$2"
-  CARGO_TARGET_DIR="$target" cargo bench -p rinne --locked --no-run --message-format=json --manifest-path "$manifest" \
+  local rustflags="-C llvm-args=-align-all-functions=6"
+  if [[ -n "${RUSTFLAGS:-}" ]]; then
+    rustflags="${RUSTFLAGS} ${rustflags}"
+  fi
+  CARGO_TARGET_DIR="$target" RUSTFLAGS="$rustflags" cargo bench -p rinne --locked --no-run --message-format=json --manifest-path "$manifest" \
     | python3 -c "$(cat <<'PY'
 import json
 import sys
@@ -272,6 +276,30 @@ collect_exes() {
     echo "could not find a bench executable for $1" >&2
     exit 1
   fi
+}
+
+print_cpu() {
+  local cpu
+  cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)
+  if [[ -z "$cpu" && -r /proc/cpuinfo ]]; then
+    cpu=$(awk -F: '/model name/ { gsub(/^ /,"",$2); print $2; exit }' /proc/cpuinfo)
+  fi
+  if [[ -z "$cpu" ]]; then
+    cpu=unknown
+  fi
+  echo "cpu: $cpu"
+}
+
+print_arena_align() {
+  local label="$1"
+  local exe="$2"
+  local addr
+  addr=$(nm "$exe" 2>/dev/null | awk '/Bencher4iteru/ && /arena_alloc/ { print $1; exit }')
+  if [[ -z "$addr" ]]; then
+    echo "arena iter $label: symbol not found"
+    return
+  fi
+  echo "arena iter $label addr mod 64 = $((16#$addr % 64))"
 }
 
 run_exes() {
@@ -320,6 +348,9 @@ collect_exes "$base_wt/Cargo.toml" "$base_target"
 base_exes=("${found_exes[@]}")
 collect_exes "$root/Cargo.toml" "$head_target"
 head_exes=("${found_exes[@]}")
+print_cpu
+print_arena_align base "${base_exes[0]}"
+print_arena_align head "${head_exes[0]}"
 run_pair() {
   local first="$1"
   rm -rf "$base_target/criterion" "$head_target/criterion"
