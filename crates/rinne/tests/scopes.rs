@@ -85,7 +85,7 @@ fn set_stores_the_counter() {
 }
 
 #[test]
-fn percentile_is_nearest_rank_and_empty_is_zero() {
+fn percentile_rounds_the_index_and_empty_is_zero() {
     let mut diag = Diagnostics::new();
     assert_eq!(diag.percentile(0.5), 0.0);
     for sample in [1.0_f32, 3.0, 2.0, 4.0] {

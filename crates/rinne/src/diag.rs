@@ -574,7 +574,8 @@ impl Diagnostics {
         self.counters[counter as usize] = value;
     }
 
-    /// Nearest rank of the recorded frame times. `p` is a fraction clamped to 0..=1.
+    /// The sample at index `round((n - 1) * p)` of the sorted frame times, so `p = 0.5`
+    /// of four samples is the third. `p` is a fraction clamped to 0..=1.
     ///
     /// An empty ring returns 0.
     pub fn percentile(&mut self, p: f32) -> f32 {
@@ -659,7 +660,8 @@ pub use tracy_client::span as tracy_span;
 
 /// Opens a profiling scope until the end of the block.
 ///
-/// A nested scope goes in an inner block. The name has to be one of the phase
+/// Two `scope!` in one block nest, because the guard lives to the end of the
+/// block. Siblings go in separate blocks. The name has to be one of the phase
 /// names in performance.md section 2.2.
 ///
 /// ```compile_fail
@@ -678,7 +680,8 @@ macro_rules! scope {
 
 /// Opens a profiling scope until the end of the block.
 ///
-/// A nested scope goes in an inner block. The name has to be one of the phase
+/// Two `scope!` in one block nest, because the guard lives to the end of the
+/// block. Siblings go in separate blocks. The name has to be one of the phase
 /// names in performance.md section 2.2. With feature `tracy`, the guard also
 /// holds a Tracy zone.
 ///
