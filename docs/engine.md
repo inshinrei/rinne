@@ -200,7 +200,7 @@ serde (https://github.com/serde-rs/serde) + RON for everything human-edited. Alt
 | B. log + env_logger, puffin (https://github.com/EmbarkStudios/puffin) for profiling | Two APIs |
 | C. println + manual timers | No |
 
-**Recommend A.** D21 narrows how: `scope!` records into a fixed span ring (and a Tracy zone with the `tracy` feature) instead of opening a tracing span, because a subscriber with a formatting layer allocates per span; tracing stays for logs.
+**Recommend A.** D21 narrows how: `scope!` records into a fixed span ring (and a Tracy zone with the `tracy` feature) instead of opening a tracing span, because a subscriber with a formatting layer allocates per span; tracing stays for logs. The engine crate depends on `tracing` only. `tracing-subscriber` is a dependency of the game binary, installed before `run`.
 
 ### D18. Audio
 | Option | Tradeoff |

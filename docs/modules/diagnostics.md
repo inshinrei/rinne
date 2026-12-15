@@ -1,12 +1,10 @@
 # module: diag (logging, profiling, diagnostics)
 
-Layer L0. Depends on: tracing, tracing-subscriber, rust_tracy_client (feature tracy), mem. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
+Layer L0. Depends on: tracing, rust_tracy_client (feature tracy), mem. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies). The game binary, not this crate, depends on tracing-subscriber and installs it before `rinne::run`.
 
 
 ## Types
 ~~~rust
-pub fn init_logging(filter: &str);                    // RUST_LOG overrides config; logs only, no per-tick spans
-
 #[derive(Copy, Clone)] #[repr(u8)]
 pub enum Counter { CpuFrameMs, CpuTickMs, GpuFrameMs, TickAllocs, FrameAllocsOurs, FrameAllocsWgpu, FrameAllocsUi, AudioAllocs,
                    QueriesPerTick, WallFollowRays, FxDust, FxTrailSegs, FxOverflow, DrawCalls, Instances, DebugLines, GpuCreations, ArenaTickHigh, ArenaFrameHigh, RingUsedPct,
@@ -41,7 +39,7 @@ pub mod testing { pub fn assert_zero_alloc(label: &'static str, warmup: u32, mea
 ~~~
 
 ## Responsibilities
-- `tracing` for logs, on cold paths. Phase and system timing uses `scope!` (SpanRing + optional Tracy), not tracing spans: a subscriber with a formatting layer allocates per span (performance.md §7.4).
+- `tracing` for logs, on cold paths. The engine crate does not depend on `tracing-subscriber`. Phase and system timing uses `scope!` (SpanRing + optional Tracy), not tracing spans: a subscriber with a formatting layer allocates per span (performance.md §7.4).
 - `tracy` feature: zones stream to Tracy. Off by default. `alloc-count` feature: counting allocator, installed by each binary with `#[global_allocator]`.
 - In-game: frame-time graph, p50/p99, ticks/frame, CPU rows vs budget, GPU pass times, allocs by tag, query count/tick, draw calls, arena high-water, RSS (shown by `ui`).
 

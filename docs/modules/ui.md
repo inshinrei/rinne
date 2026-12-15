@@ -15,6 +15,8 @@ impl PanelFlags {
     pub const LEVEL: Self = Self(1 << 4);
     pub const REPLAY: Self = Self(1 << 5);
 }
+impl std::ops::BitOr for PanelFlags { type Output = Self; fn bitor(self, rhs: Self) -> Self; }
+impl PanelFlags { pub const fn contains(self, f: Self) -> bool; pub const fn with(self, f: Self) -> Self; pub const fn without(self, f: Self) -> Self; }
 #[derive(Copy, Clone, Eq, PartialEq)] pub struct OverlayFlags(pub u32);
 impl OverlayFlags {
     pub const QUERIES: Self = Self(1 << 0);
@@ -24,6 +26,8 @@ impl OverlayFlags {
     pub const ZONES: Self = Self(1 << 4);
     pub const TRAIL: Self = Self(1 << 5);
 }
+impl std::ops::BitOr for OverlayFlags { type Output = Self; fn bitor(self, rhs: Self) -> Self; }
+impl OverlayFlags { pub const fn contains(self, f: Self) -> bool; pub const fn with(self, f: Self) -> Self; pub const fn without(self, f: Self) -> Self; }
 impl DebugUi {
     pub fn draw(&mut self, egui: &egui::Context, ctx: &mut Ctx);
 }

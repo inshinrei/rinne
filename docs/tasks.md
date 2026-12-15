@@ -48,11 +48,11 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: `cargo build` with/without features; a test greps `use crate::` and fails on an upward layer import
 
 ### R-003 Logging · S
-- Goal: tracing init, filter from config/RUST_LOG
-- API: diagnostics.md `init_logging`, `scope!`
+- Goal: tracing init, filter from config/RUST_LOG. The subscriber is a game-binary dependency, not an engine dependency.
+- API: gameplay.md `init_logging`; diagnostics.md `scope!`
 - Deps: R-002
 - Accept: `RUST_LOG=debug cargo run` prints startup lines with module targets
-- Perf: no tracing events above trace level in tick or frame code (performance.md M6); `init_logging` is the only allocation site
+- Perf: no tracing events above trace level in tick or frame code (performance.md M6); installing the subscriber is the only allocation site
 
 ### R-004 Config load/save · S
 - Goal: RON load/save with version + defaults-on-missing

@@ -5,14 +5,18 @@ Layer L4. Depends on: everything below; winit via platform. Status: APPROVED 202
 
 ## Types
 ```rust
+#[derive(Debug)]
 pub enum RinneError {
     Config(ConfigError),
     Asset(AssetError),
     Level(LevelError),
     Render(RenderError),
+    #[cfg(feature = "audio")]
     Bank(BankError),
 }
 // `From` for each wrapped error, so `?` works at startup.
+// `From<BankError>` exists only with feature `audio`.
+// Also implements `Display` and `std::error::Error`; `main` returns it, and `Termination` needs `Debug`.
 
 pub trait Game: 'static {
     fn init(&mut self, ctx: &mut Ctx) -> Result<(), RinneError>;

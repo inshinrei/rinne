@@ -6,41 +6,45 @@ Decisions D0 through D28 are approved. The log is `docs/decisions.md`. The desig
 
 ## Dependencies
 
-Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version.
+Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.
 
-| Crate | Gate | Decision |
-| --- | --- | --- |
-| arrayvec | always | D21 |
-| bumpalo | always, feature `collections` | D21 |
-| bytemuck | always, render only | render.md `FrameRing::push` |
-| criterion | dev-dependency | D21 |
-| dhat | feature `dhat-heap` | D21, performance.md section 7.1 |
-| egui | always | D15 |
-| egui-wgpu | always | D15 |
-| gilrs | always | D4 |
-| glam | always | D7 |
-| gltf | always | D13 |
-| hecs | always | D3 |
-| image | always | D13 |
-| kira | feature `audio` | D18 |
-| notify | feature `dev` | D13 |
-| rapier3d | always | D8 |
-| ron | always | D16 |
-| rustc-hash | always | D21 |
-| serde | always | D16 |
-| serde_json | feature `audio` | D21 |
-| smallvec | always | D21, performance.md section 10 |
-| tracy-client | feature `tracy` | D17 |
-| tracing | always | D17 |
-| tracing-subscriber | always | D17 |
-| wgpu | always | D5 |
-| winit | always | D4 |
+A cell that lists feature names means `default-features = false` and exactly those features. `defaults` means the crate's own defaults and no further features.
+
+| Crate | Gate | Features | Decision |
+| --- | --- | --- | --- |
+| arrayvec | always | defaults | D21 |
+| bumpalo | always | `collections` | D21 |
+| bytemuck | always, render only | defaults | render.md `FrameRing::push` |
+| criterion | dev-dependency | `cargo_bench_support` | D21 |
+| dhat | feature `dhat-heap` | defaults | D21, performance.md section 7.1 |
+| egui | always | defaults | D15 |
+| egui-wgpu | always | defaults | D15 |
+| gilrs | always | defaults | D4 |
+| glam | always | `std` | D7 |
+| gltf | always | defaults | D13 |
+| hecs | always | defaults | D3 |
+| image | always | `png` | D13 |
+| kira | feature `audio` | `cpal`, `ogg`, `vorbis` | D18 |
+| notify | feature `dev` | defaults | D13 |
+| rapier3d | always | `dim3`, `f32`, `std` | D8 |
+| ron | always | defaults | D16 |
+| rustc-hash | always | defaults | D21 |
+| serde | always | `std`, `derive` | D16 |
+| serde_json | feature `audio` | defaults | D21 |
+| smallvec | always | defaults | D21, performance.md section 10 |
+| tracy-client | feature `tracy` | defaults | D17 |
+| tracing | always | defaults | D17 |
+| tracing-subscriber | game binary | `std`, `fmt`, `ansi`, `env-filter` | D17 |
+| wgpu | always | `std`, `metal`, `dx12`, `vulkan`, `wgsl` | D5 |
+| winit | always | defaults | D4 |
 
 `serde_json` parses `bank.json` only. Human-edited files stay RON.
 
 `smallvec` is for cold lists that rarely spill. `Children` is the example in the design.
 
-`tracing` is for logs. Tick and frame code does not open tracing spans.
+`tracing` is for logs. Tick and frame code does not open tracing spans. The engine crate does not depend on `tracing-subscriber`. The game binary installs that subscriber before `run`.
+
+`image` is PNG only. `kira` decodes OGG Vorbis and plays through `cpal`. `criterion` does not enable `plotters` or `rayon`. `glam` is the f32 types in `std`; `all-types` stays off. `rapier3d` does not enable `parallel`. Its `std` feature turns on `thiserror` transitively, which is not a direct dependency. `wgpu` is the native backends for macOS, Linux, and Windows. `gles` stays off because it pulls `glow`. `webgpu` stays off because it pulls wasm. Do not enable `egui`'s `rayon` feature.
 
 `rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies. Physics uses rapier3d's re-exported `parry` and `na` modules.
 

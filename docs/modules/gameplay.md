@@ -1,6 +1,6 @@
 # module: gameplay layer (scripting)
 
-Layer game crate. Depends on: rinne. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
+Layer game crate. Depends on: rinne, tracing-subscriber. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
 
 
 Decision D20: **Rust only**. No VM.
@@ -13,7 +13,12 @@ impl rinne::Game for TestRange {
     fn update(&mut self, ctx: &mut Ctx);                         // sounds from events, hot reload reactions
     fn ui(&mut self, ctx: &mut Ctx, e: &egui::Context);          // DebugUi + HUD
 }
-fn main() -> Result<(), rinne::RinneError> { rinne::run(rinne::config::load("assets/rinne.ron")?, TestRange::default()) }
+fn main() -> Result<(), rinne::RinneError> {
+    let config = rinne::config::load("assets/rinne.ron")?;
+    init_logging(&config.log_filter); // tracing-subscriber, this binary only. RUST_LOG overrides.
+    rinne::run(config, TestRange::default())
+}
+fn init_logging(filter: &str); // fmt + env-filter. Not an engine function.
 ```
 - Gameplay code = plain functions over `Ctx`. Zone triggers come from `physics::Sensor::Zone(id)`.
 - Iteration speed comes from data hot reload (level, tuning, bindings, shaders).

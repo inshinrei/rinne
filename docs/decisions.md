@@ -4,7 +4,7 @@ Only decisions Ivan approved. Newest at the bottom. Proposals live in engine.md 
 
 2026-12-14: Ivan approved the recommended option for every decision D0–D20 ("lets go with yours"). D21 was added the same day ("lets add"). D22 and D23 were added the same day for the reference feel pass: D22 delegated by Ivan to Core, D23 scope asked by Ivan with specifics delegated to Core. D24–D27 were added the same day: Ivan approved Core's recommendations for Q12–Q15 ("lets go with yours proposals").
 
-2026-12-15: D28 was added: Ivan approved the raised hero character budget and two renderer features ("Yes: 40k tris, normal map and alpha-cutout hair cards", answered in the Models chat and confirmed to Core). The same day Ivan approved closing the allowlist gaps: `RinneError` at startup, `bytemuck` for render only, `u32` flag newtypes, hand-built egui input, and rapier3d's re-exported `parry` and `na`.
+2026-12-15: D28 was added: Ivan approved the raised hero character budget and two renderer features ("Yes: 40k tris, normal map and alpha-cutout hair cards", answered in the Models chat and confirmed to Core). The same day Ivan approved closing the allowlist gaps: `RinneError` at startup, `bytemuck` for render only, `u32` flag newtypes, hand-built egui input, and rapier3d's re-exported `parry` and `na`. He then approved the features column, moving `tracing-subscriber` to the game binary, and gating `RinneError::Bank` on feature `audio`.
 
 Format:
 
@@ -251,3 +251,10 @@ Format:
 - Why: the module sketches named crates the allowlist does not allow, so the first implementation task would have had to break the rule or add an unapproved dependency.
 - Affects: AGENTS.md, modules/app.md, modules/gameplay.md, modules/ui.md, modules/physics.md, engine.md D8
 - Approved by: Ivan (asked to land the PR #3 allowlist gaps)
+
+## 2026-12-15 — Features column, subscriber placement, bank error
+- Decision: The allowlist has a Features column. A named set means `default-features = false` and exactly those features. `defaults` means the crate's defaults and no further features. `tracing-subscriber` is a game-binary dependency (`std`, `fmt`, `ansi`, `env-filter`); the engine depends on `tracing` only. `RinneError::Bank` and `From<BankError>` exist only with feature `audio`. `RinneError` implements `Debug`, `Display`, and `std::error::Error`. `PanelFlags` and `OverlayFlags` implement `BitOr`, `contains`, `with`, and `without`.
+- Options considered: leave default features to the pinning task; or record the sets now (chosen). Put the subscriber in the engine behind `dev`, or in the game binary (chosen), because release runs need logs. Gate `Bank` with `audio` (chosen), or keep `BankError` when audio is off.
+- Why: unmarked defaults pull rayon, extra image codecs, wasm, and a formatting subscriber into the engine. `main` cannot return an error that does not implement `Debug`. A bank error without the audio feature names a type the stub build does not have.
+- Affects: AGENTS.md, modules/diagnostics.md, modules/gameplay.md, modules/app.md, modules/ui.md, engine.md D17, tasks.md R-003
+- Approved by: Ivan (asked to fix the new findings and F-04 and F-08)
