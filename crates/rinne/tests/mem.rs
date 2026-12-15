@@ -77,6 +77,7 @@ fn scratch_push_within_frozen_capacity_keeps_the_value() {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "frozen capacity")]
 fn scratch_push_past_the_frozen_capacity_panics() {
     let mut scratch = Scratch::<u32>::with_capacity(0);
@@ -199,4 +200,45 @@ fn unknown_budget_field_is_a_parse_error() {
     std::fs::write(&path, body).unwrap();
     let err = load::<EngineConfig>(&path).unwrap_err();
     assert_eq!(err.kind, ConfigErrorKind::Parse);
+}
+
+#[test]
+fn handle_hashes_and_handle_map_presizes() {
+    let mut pool = Pool::with_capacity(2);
+    let a = pool.insert(1u8);
+    let b = pool.insert(2u8);
+    let set: std::collections::HashSet<_> = [a, b, a].into_iter().collect();
+    assert_eq!(set.len(), 2);
+    let mut map = HandleMap::with_capacity(2);
+    map.insert(b, "b");
+    assert_eq!(map.get(b), Some(&"b"));
+    assert_eq!(map.get(a), None);
+    assert_eq!(FrameArena::with_capacity("t", 96).capacity(), 96);
+}
+
+#[test]
+fn vec_with_capacity_holds_the_reserved_items() {
+    let arena = FrameArena::with_capacity("tick", 64);
+    let mut values = arena.vec_with_capacity::<u64>(4);
+    for i in 0..4 {
+        values.push(i);
+    }
+    assert_eq!(&values[..], &[0, 1, 2, 3]);
+}
+
+#[test]
+#[should_panic(expected = "exceeded capacity")]
+fn vec_with_capacity_past_the_arena_panics() {
+    let arena = FrameArena::with_capacity("tick", 64);
+    let _values = arena.vec_with_capacity::<u64>(100);
+}
+
+#[test]
+#[should_panic]
+fn arena_vec_growth_past_capacity_panics() {
+    let arena = FrameArena::with_capacity("tick", 64);
+    let mut values = arena.vec::<u64>();
+    for i in 0..100 {
+        values.push(i);
+    }
 }

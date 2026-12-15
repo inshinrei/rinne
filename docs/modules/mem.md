@@ -63,7 +63,7 @@ pub struct MemBudgets {
 ## Responsibilities / invariants
 - Nothing here depends on another Rinne module (L0). Every other module takes its capacities from `MemBudgets` (in `EngineConfig.budgets`).
 - A pool slot reuse bumps the generation: a stale handle reads as absent, never as another object.
-- `FrameArena` never grows silently: exceeding capacity is a debug panic and a test failure.
+- `FrameArena` never grows silently: exceeding the configured capacity panics in every build.
 - `EventBuf` and `Scratch` overflow is observable (counter `OverflowDrops` in the overlay).
 
 ## Performance & memory

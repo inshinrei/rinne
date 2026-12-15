@@ -21,7 +21,7 @@ pub struct FrameArena {
 }
 
 impl FrameArena {
-    /// Creates an arena that can hold `bytes` of user data.
+    /// Creates an arena that can hold `bytes`, including alignment padding.
     ///
     /// The first chunk is touched here, then reset, so a new arena has no user bytes.
     /// An allocation past `bytes` panics in every build.
@@ -71,34 +71,35 @@ impl FrameArena {
     #[inline]
     #[track_caller]
     pub fn alloc<T: Copy>(&self, value: T) -> &mut T {
-        self.reject_if_over(size_of::<T>());
-        let value = match self.bump.try_alloc(value) {
+        match self.bump.try_alloc(value) {
             Ok(value) => value,
             Err(_) => self.exhausted(),
-        };
-        self.reject_if_over(0);
-        value
+        }
     }
 
     #[inline]
     #[track_caller]
     pub fn slice_fill<T: Copy>(&self, n: usize, value: T) -> &mut [T] {
-        let bytes = match n.checked_mul(size_of::<T>()) {
-            Some(bytes) => bytes,
-            None => self.exhausted(),
-        };
-        self.reject_if_over(bytes);
-        let slice = match self.bump.try_alloc_slice_fill_copy(n, value) {
+        match self.bump.try_alloc_slice_fill_copy(n, value) {
             Ok(slice) => slice,
             Err(_) => self.exhausted(),
-        };
-        self.reject_if_over(0);
-        slice
+        }
     }
 
+    /// A short list. Growth leaves the old buffer in the arena, so use [`Self::vec_with_capacity`] when the length is known.
     #[inline]
     pub fn vec<T: Copy>(&self) -> bumpalo::collections::Vec<'_, T> {
         bumpalo::collections::Vec::new_in(&self.bump)
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn vec_with_capacity<T: Copy>(&self, n: usize) -> bumpalo::collections::Vec<'_, T> {
+        let mut vec = bumpalo::collections::Vec::new_in(&self.bump);
+        if vec.try_reserve_exact(n).is_err() {
+            self.exhausted();
+        }
+        vec
     }
 
     #[track_caller]
@@ -108,9 +109,13 @@ impl FrameArena {
         if writer.write_fmt(args).is_err() {
             self.exhausted();
         }
-        self.reject_if_over(0);
         let bytes = buf.into_bump_slice();
         std::str::from_utf8(bytes).expect("formatted text is utf-8")
+    }
+
+    #[inline]
+    pub fn capacity(&self) -> usize {
+        self.capacity
     }
 
     /// The most user bytes [`begin`](Self::begin) has recorded. A new arena returns 0.
@@ -120,8 +125,9 @@ impl FrameArena {
     }
 
     /// The chunk bumpalo created can be larger than `capacity`. Move the bump
-    /// pointer past that extra space. The allocation limit does not apply inside
-    /// the current chunk, so this and [`Self::reject_if_over`] both have to run.
+    /// pointer past that extra space, so the chunk's remaining room is the
+    /// configured budget. The allocation limit set in `with_capacity` then refuses
+    /// a second chunk, and an allocation that does not fit fails.
     fn reserve_slack(&mut self) {
         let full = self.bump.chunk_capacity();
         let slack = full.saturating_sub(self.capacity);
@@ -140,14 +146,6 @@ impl FrameArena {
 
     #[inline]
     #[track_caller]
-    fn reject_if_over(&self, extra: usize) {
-        if self.user_bytes().saturating_add(extra) > self.capacity {
-            self.exhausted();
-        }
-    }
-
-    #[inline]
-    #[track_caller]
     fn exhausted(&self) -> ! {
         panic!(
             "frame arena {} exceeded capacity of {} bytes",
@@ -162,7 +160,7 @@ struct FmtBuf<'a, 'b> {
 
 impl Write for FmtBuf<'_, '_> {
     fn write_str(&mut self, text: &str) -> std::fmt::Result {
-        if self.buf.try_reserve_exact(text.len()).is_err() {
+        if self.buf.try_reserve(text.len()).is_err() {
             return Err(std::fmt::Error);
         }
         self.buf.extend_from_slice(text.as_bytes());
@@ -242,6 +240,13 @@ impl<T> PartialEq for Handle<T> {
 
 impl<T> Eq for Handle<T> {}
 
+impl<T> std::hash::Hash for Handle<T> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.index.hash(state);
+        self.generation.hash(state);
+    }
+}
+
 impl<T> std::fmt::Debug for Handle<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Handle")
@@ -260,6 +265,7 @@ struct Slot<T> {
 /// A slab of `T` addressed by [`Handle<T>`].
 ///
 /// `remove` bumps the slot's generation before that slot can be reused.
+/// The generation wraps, so after `2^32` reuses of one slot a very old handle can alias the live value.
 #[derive(Debug)]
 pub struct Pool<T> {
     slots: Vec<Slot<T>>,
@@ -268,6 +274,7 @@ pub struct Pool<T> {
 
 impl<T> Pool<T> {
     /// Reserves `n` slots so `n` inserts do not allocate.
+    /// An insert past that reserve grows the free list with the slab, so `remove` does not allocate.
     pub fn with_capacity(n: usize) -> Self {
         let n = n.min(u32::MAX as usize);
         Self {
@@ -288,6 +295,8 @@ impl<T> Pool<T> {
             generation: 0,
             value: Some(value),
         });
+        let spare = self.slots.capacity() - self.free.len();
+        self.free.reserve_exact(spare);
         Handle::live(index, 0)
     }
 
@@ -364,6 +373,13 @@ impl<T, V> HandleMap<T, V> {
     pub const fn new() -> Self {
         Self {
             slots: Vec::new(),
+            _t: PhantomData,
+        }
+    }
+
+    pub fn with_capacity(n: usize) -> Self {
+        Self {
+            slots: Vec::with_capacity(n),
             _t: PhantomData,
         }
     }
@@ -555,5 +571,21 @@ impl Default for MemBudgets {
             cpu_asset_mib: 32,
             audio_mib: 24,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Pool;
+
+    #[test]
+    fn free_list_capacity_tracks_the_slab() {
+        let mut pool = Pool::with_capacity(2);
+        let handles: Vec<_> = (0..3).map(|i| pool.insert(i)).collect();
+        assert!(pool.free.capacity() >= pool.slots.capacity());
+        for handle in handles {
+            pool.remove(handle);
+        }
+        assert!(pool.free.capacity() >= pool.slots.capacity());
     }
 }
