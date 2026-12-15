@@ -11,12 +11,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn tmp_beside(path: &Path) -> PathBuf {
-    let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(".tmp");
-    PathBuf::from(tmp)
-}
-
 fn assert_parse_at(err: &ConfigError, path: &Path, line: usize) {
     assert_eq!(err.kind, ConfigErrorKind::Parse);
     let col = err.col.expect("parse error has a column");
@@ -118,14 +112,16 @@ fn overlapping_creates_leave_a_readable_file() {
 
 #[test]
 fn save_twice_leaves_the_file_and_no_tmp() {
-    let path = scratch("save-twice").join("engine.ron");
-    let tmp = tmp_beside(&path);
+    let dir = scratch("save-twice");
+    let path = dir.join("engine.ron");
     save(&path, &EngineConfig::default()).unwrap();
-    assert!(path.is_file());
-    assert!(!tmp.exists());
     save(&path, &EngineConfig::default()).unwrap();
-    assert!(path.is_file());
-    assert!(!tmp.exists());
+    let mut names: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, vec![std::ffi::OsString::from("engine.ron")]);
     assert_eq!(
         load::<EngineConfig>(&path).unwrap(),
         EngineConfig::default()
