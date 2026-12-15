@@ -7,11 +7,14 @@ fn main() {
         Ok(path) => path,
         Err(err) => fail(err),
     };
-    let config = match EngineConfig::load_or_create(&path) {
-        Ok(config) => config,
+    let loaded = match EngineConfig::load_or_create(&path) {
+        Ok(loaded) => loaded,
         Err(err) => fail(err),
     };
-    init_logging(&config.log_filter);
+    if let Some(warning) = &loaded.warning {
+        eprintln!("{warning}");
+    }
+    init_logging(&loaded.config.log_filter);
     tracing::info!("test-a16277 running on {}", rinne::name());
     tracing::debug!("package version {}", env!("CARGO_PKG_VERSION"));
 }

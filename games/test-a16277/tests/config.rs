@@ -154,3 +154,22 @@ fn rust_log_debug_overrides_warn_filter() {
     let err = assert_ok(&run(Some(&path), Some("debug"), None));
     assert!(err.contains("DEBUG test_a16277: package version"), "{err}");
 }
+
+#[test]
+fn unwritable_directory_warns_and_continues() {
+    let dir = scratch("unwritable").join("ro");
+    std::fs::create_dir(&dir).unwrap();
+    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&dir, perms).unwrap();
+    let path = dir.join("rinne.ron");
+    let out = run(Some(&path), None, None);
+    let err = assert_ok(&out);
+    assert!(err.contains("could not create the file"), "{err}");
+    assert!(err.contains("using defaults"), "{err}");
+    assert!(
+        err.contains("INFO test_a16277: test-a16277 running on rinne"),
+        "{err}"
+    );
+    assert!(!path.exists());
+}

@@ -33,21 +33,41 @@ impl Default for EngineConfig {
     }
 }
 
+/// Config read by `EngineConfig::load_or_create`. `warning` is set only when the
+/// file was missing and creating it failed. The caller prints it and continues.
+#[derive(Debug)]
+pub struct LoadedConfig {
+    pub config: EngineConfig,
+    pub warning: Option<ConfigError>,
+}
+
 impl EngineConfig {
-    /// Loads `path`. A missing file is created with the defaults. A file that fails to
-    /// parse, or has another `version`, is an error and is left untouched.
-    pub fn load_or_create(path: &Path) -> Result<Self, ConfigError> {
+    /// Loads `path`. A missing file is created with the defaults. If that write fails,
+    /// the defaults come back in `LoadedConfig::warning` and the file stays missing.
+    /// A file that fails to parse, or has another `version`, is an error and is left
+    /// untouched.
+    pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError> {
         let text = match read_text(path) {
             Ok(text) => text,
             Err(err) if err.kind == ConfigErrorKind::NotFound => {
                 let config = Self::default();
-                save(path, &config)?;
-                return Ok(config);
+                let warning = match save(path, &config) {
+                    Ok(()) => None,
+                    Err(mut err) => {
+                        err.msg =
+                            format!("could not create the file ({}); using defaults", err.msg);
+                        Some(err)
+                    }
+                };
+                return Ok(LoadedConfig { config, warning });
             }
             Err(err) => return Err(err),
         };
         match parse::<Self>(path, &text) {
-            Ok(config) if config.version == VERSION => Ok(config),
+            Ok(config) if config.version == VERSION => Ok(LoadedConfig {
+                config,
+                warning: None,
+            }),
             Ok(config) => Err(version_error(path, config.version)),
             // A newer file may have fields this build does not know. Report its
             // version, not the first unknown field.

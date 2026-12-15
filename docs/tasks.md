@@ -63,7 +63,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: RON load/save with version + defaults-on-missing
 - API: config.md `EngineConfig`, `load`, `save`
 - Deps: R-002
-- Accept: Deleting `rinne.ron` beside the executable recreates it. `RINNE_CONFIG` names another file (the tests use it). A typo prints `path:line:col` on stderr and leaves the file. A file with another `version` reports the version, even when it has unknown fields. A failed first-run write is a startup error. A unit test round-trips. A missing `log_filter` loads as `info`. The game passes `EngineConfig.log_filter` to `init_logging`. `RUST_LOG` still overrides. An empty, blank, or bad `log_filter` falls back to `info` with a message
+- Accept: Deleting `rinne.ron` beside the executable recreates it. `RINNE_CONFIG` names another file (the tests use it). A typo prints `path:line:col` on stderr and leaves the file. A file with another `version` reports the version, even when it has unknown fields. A failed first-run write prints a warning and the game continues with the defaults. A unit test round-trips. A missing `log_filter` loads as `info`. The game passes `EngineConfig.log_filter` to `init_logging`. `RUST_LOG` still overrides. An empty, blank, or bad `log_filter` falls back to `info` with a message
 
 ### R-005 mem module: arenas, pools, buffers, budgets · S
 - Goal: FrameArena (tick + frame), Handle/Pool/HandleMap, EventBuf, Scratch, MemBudgets inside EngineConfig

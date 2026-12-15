@@ -11,6 +11,16 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+fn expect_config(path: &Path) -> EngineConfig {
+    let loaded = EngineConfig::load_or_create(path).expect("load");
+    assert!(
+        loaded.warning.is_none(),
+        "{}",
+        loaded.warning.as_ref().unwrap()
+    );
+    loaded.config
+}
+
 fn assert_parse_at(err: &ConfigError, path: &Path, line: usize) {
     assert_eq!(err.kind, ConfigErrorKind::Parse);
     let col = err.col.expect("parse error has a column");
@@ -25,10 +35,7 @@ fn round_trip_defaults() {
     let path = scratch("round-trip").join("engine.ron");
     save(&path, &EngineConfig::default()).unwrap();
     assert!(path.is_file());
-    assert_eq!(
-        EngineConfig::load_or_create(&path).unwrap(),
-        EngineConfig::default()
-    );
+    assert_eq!(expect_config(&path), EngineConfig::default());
 }
 
 #[test]
@@ -68,10 +75,10 @@ fn missing_file_is_not_found_until_load_or_create() {
     let err = load::<EngineConfig>(&path).unwrap_err();
     assert_eq!(err.kind, ConfigErrorKind::NotFound);
     assert!(!path.exists());
-    let first = EngineConfig::load_or_create(&path).unwrap();
+    let first = expect_config(&path);
     assert_eq!(first, EngineConfig::default());
     assert!(path.is_file());
-    let second = EngineConfig::load_or_create(&path).unwrap();
+    let second = expect_config(&path);
     assert_eq!(second, first);
 }
 
@@ -116,9 +123,7 @@ fn overlapping_creates_leave_a_readable_file() {
     let mut handles = Vec::new();
     for _ in 0..8 {
         let path = path.clone();
-        handles.push(std::thread::spawn(move || {
-            EngineConfig::load_or_create(&path).expect("create")
-        }));
+        handles.push(std::thread::spawn(move || expect_config(&path)));
     }
     for handle in handles {
         assert_eq!(handle.join().expect("thread"), EngineConfig::default());
@@ -145,6 +150,24 @@ fn utf8_bom_is_ignored() {
     assert_eq!(err.kind, ConfigErrorKind::Version);
     assert!(err.to_string().contains("found 2"), "{err}");
     assert_eq!(std::fs::read(&newer).unwrap(), body.as_bytes());
+}
+
+#[test]
+fn failed_create_returns_defaults_and_a_warning() {
+    let dir = scratch("unwritable").join("ro");
+    std::fs::create_dir(&dir).unwrap();
+    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&dir, perms).unwrap();
+    let path = dir.join("engine.ron");
+    let loaded = EngineConfig::load_or_create(&path).unwrap();
+    assert_eq!(loaded.config, EngineConfig::default());
+    let warning = loaded.warning.expect("create failure is a warning");
+    assert_eq!(warning.kind, ConfigErrorKind::Io);
+    let shown = warning.to_string();
+    assert!(shown.contains("could not create the file"), "{shown}");
+    assert!(shown.contains("using defaults"), "{shown}");
+    assert!(!path.exists());
 }
 
 #[test]
