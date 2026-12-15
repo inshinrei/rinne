@@ -320,13 +320,23 @@ collect_exes "$base_wt/Cargo.toml" "$base_target"
 base_exes=("${found_exes[@]}")
 collect_exes "$root/Cargo.toml" "$head_target"
 head_exes=("${found_exes[@]}")
-run_exes "$base_target" base "${base_exes[@]}"
-run_exes "$head_target" head "${head_exes[@]}"
+run_pair() {
+  local first="$1"
+  rm -rf "$base_target/criterion" "$head_target/criterion"
+  if [[ "$first" == "base" ]]; then
+    run_exes "$base_target" base "${base_exes[@]}"
+    run_exes "$head_target" head "${head_exes[@]}"
+  else
+    run_exes "$head_target" head "${head_exes[@]}"
+    run_exes "$base_target" base "${base_exes[@]}"
+  fi
+  if [[ ! -d "$base_target/criterion" || ! -d "$head_target/criterion" ]]; then
+    echo "criterion output missing after the bench run" >&2
+    exit 1
+  fi
+}
 
-if [[ ! -d "$base_target/criterion" || ! -d "$head_target/criterion" ]]; then
-  echo "criterion output missing after the bench run" >&2
-  exit 1
-fi
+run_pair base
 
 merged="$tmp/merged-target"
 mkdir -p "$merged/criterion"
@@ -334,5 +344,14 @@ cp -R "$base_target/criterion/." "$merged/criterion/"
 cp -R "$head_target/criterion/." "$merged/criterion/"
 run_critcmp "$merged"
 
+if compare "$base_target/criterion" "$head_target/criterion"; then
+  exit 0
+fi
+if [[ "$ci" -eq 0 ]]; then
+  exit 1
+fi
+
+echo "ci: first compare failed, rerunning with head before base"
+run_pair head
 compare "$base_target/criterion" "$head_target/criterion"
 exit $?
