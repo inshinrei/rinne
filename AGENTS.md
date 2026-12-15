@@ -18,7 +18,7 @@ A cell that lists feature names means `default-features = false` and exactly tho
 | criterion | dev-dependency | `cargo_bench_support` | D21 |
 | dhat | feature `dhat-heap` | defaults | D21, performance.md section 7.1 |
 | egui | always | defaults | D15 |
-| egui-wgpu | always | defaults | D15 |
+| egui-wgpu | always | `macos-window-resize-jitter-fix` | D15 |
 | gilrs | always | defaults | D4 |
 | glam | always | `std` | D7 |
 | gltf | always | defaults | D13 |
@@ -44,7 +44,7 @@ A cell that lists feature names means `default-features = false` and exactly tho
 
 `tracing` is for logs. Tick and frame code does not open tracing spans. The engine crate does not depend on `tracing-subscriber`. The game binary installs that subscriber before `run`.
 
-`image` is PNG only. `kira` decodes OGG Vorbis and plays through `cpal`. `criterion` does not enable `plotters` or `rayon`. `glam` is the f32 types in `std`; `all-types` stays off. `rapier3d` does not enable `parallel`. Its `std` feature turns on `thiserror` transitively, which is not a direct dependency. `wgpu` is the native backends for macOS, Linux, and Windows. `gles` stays off because it pulls `glow`. `webgpu` stays off because it pulls wasm. Do not enable `egui`'s `rayon` feature.
+`image` itself enables `png` only. gltf's default import also enables `image/jpeg`. Authored assets stay PNG, and the validator rejects other formats. `kira` decodes OGG Vorbis and plays through `cpal`. `criterion` does not enable `plotters` or `rayon`. `glam` is the f32 types in `std`; `all-types` stays off. `rapier3d` does not enable `parallel`. Its `std` feature turns on `thiserror` transitively, which is not a direct dependency. `wgpu` is the native backends for macOS, Linux, and Windows. `gles` stays off because it pulls `glow`. `webgpu` stays off because it pulls wasm. `egui-wgpu` defaults turn `wgpu/default` and `wgpu/webgl` back on, so its defaults are off too. Pin `egui-wgpu` to a release whose `wgpu` dependency is the same major as the pinned `wgpu`. Do not enable `egui`'s `rayon` feature. `tracy-client` keeps its defaults; they are compiled only with the `tracy` feature.
 
 `rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies. Physics uses rapier3d's re-exported `parry` and `na` modules.
 

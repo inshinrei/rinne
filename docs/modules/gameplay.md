@@ -14,7 +14,7 @@ impl rinne::Game for TestRange {
     fn ui(&mut self, ctx: &mut Ctx, e: &egui::Context);          // DebugUi + HUD
 }
 fn main() -> Result<(), rinne::RinneError> {
-    let config = rinne::config::load("assets/rinne.ron")?;
+    let config = rinne::config::load("assets/rinne.ron")?; // a load error is before the subscriber; main prints it
     init_logging(&config.log_filter); // tracing-subscriber, this binary only. RUST_LOG overrides.
     rinne::run(config, TestRange::default())
 }

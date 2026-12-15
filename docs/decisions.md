@@ -4,7 +4,7 @@ Only decisions Ivan approved. Newest at the bottom. Proposals live in engine.md 
 
 2026-12-14: Ivan approved the recommended option for every decision D0–D20 ("lets go with yours"). D21 was added the same day ("lets add"). D22 and D23 were added the same day for the reference feel pass: D22 delegated by Ivan to Core, D23 scope asked by Ivan with specifics delegated to Core. D24–D27 were added the same day: Ivan approved Core's recommendations for Q12–Q15 ("lets go with yours proposals").
 
-2026-12-15: D28 was added: Ivan approved the raised hero character budget and two renderer features ("Yes: 40k tris, normal map and alpha-cutout hair cards", answered in the Models chat and confirmed to Core). The same day Ivan approved closing the allowlist gaps: `RinneError` at startup, `bytemuck` for render only, `u32` flag newtypes, hand-built egui input, and rapier3d's re-exported `parry` and `na`. He then approved the features column, moving `tracing-subscriber` to the game binary, and gating `RinneError::Bank` on feature `audio`.
+2026-12-15: D28 was added: Ivan approved the raised hero character budget and two renderer features ("Yes: 40k tris, normal map and alpha-cutout hair cards", answered in the Models chat and confirmed to Core). The same day Ivan approved closing the allowlist gaps: `RinneError` at startup, `bytemuck` for render only, `u32` flag newtypes, hand-built egui input, and rapier3d's re-exported `parry` and `na`. He then approved the features column, moving `tracing-subscriber` to the game binary, and gating `RinneError::Bank` on feature `audio`. He then approved turning `egui-wgpu` defaults off, recording that gltf also enables JPEG, and noting that a config-load error prints before the log subscriber exists.
 
 Format:
 
@@ -258,3 +258,10 @@ Format:
 - Why: unmarked defaults pull rayon, extra image codecs, wasm, and a formatting subscriber into the engine. `main` cannot return an error that does not implement `Debug`. A bank error without the audio feature names a type the stub build does not have.
 - Affects: AGENTS.md, modules/diagnostics.md, modules/gameplay.md, modules/app.md, modules/ui.md, engine.md D17, tasks.md R-003
 - Approved by: Ivan (asked to fix the new findings and F-04 and F-08)
+
+## 2026-12-15 — egui-wgpu features and the image note
+- Decision: `egui-wgpu` uses `default-features = false` and `macos-window-resize-jitter-fix`. The pin task matches its wgpu major to the pinned wgpu. `image` stays `png` only; gltf's default import also enables `image/jpeg`, and authored assets stay PNG. `tracy-client` keeps its defaults. A config load error is returned from `main` before the subscriber exists, and the process prints that error.
+- Options considered: leave `egui-wgpu` on defaults (rejected: it re-enables `wgpu/default`, `gles`, and `webgpu`); decode glTF images only through the `image` crate (not taken: one extra codec, and the validator already requires PNG); trim `tracy-client` now (not taken: the `tracy` feature is off in normal builds).
+- Why: Cargo unifies features, so an `egui-wgpu` default cancels the narrowed wgpu row and pulls `glow` and wasm. The "PNG only" sentence was false while gltf's import feature was on.
+- Affects: AGENTS.md, modules/gameplay.md
+- Approved by: Ivan (asked to land the new findings and nits)
