@@ -27,13 +27,13 @@ pub struct GpuTimings { pub pass_ms: [f32; 8], pub valid: bool }                
 /// ≤ 50 ns. Records into SpanRing and, with feature "tracy", opens a Tracy zone. Not a tracing span.
 #[macro_export] macro_rules! scope { ($name:literal) => { let _s = $crate::diag::ScopeGuard::new($name); } }
 
-// --- allocation accounting (feature "alloc-count": on in dev, test, bench) ---
+// --- allocation accounting (R-006, shipped). The types are always compiled; the `alloc-count` feature gates which binaries install CountingAlloc ---
 pub struct CountingAlloc;                              // unsafe impl GlobalAlloc: wraps System; const thread-local counters
-#[derive(Copy, Clone, Default)] pub struct AllocStats { pub allocs: u64, pub deallocs: u64, pub reallocs: u64, pub bytes: u64 }
-#[derive(Copy, Clone)] pub enum AllocTag { Ours, Wgpu, Ui, Audio }
+#[derive(Copy, Clone, Debug, Default)] pub struct AllocStats { pub allocs: u64, pub deallocs: u64, pub reallocs: u64, pub bytes: u64 }
+#[derive(Copy, Clone, Debug, PartialEq, Eq)] #[repr(u8)] pub enum AllocTag { Ours = 0, Wgpu = 1, Ui = 2, Audio = 3 }
 pub fn alloc_scope<R>(tag: AllocTag, f: impl FnOnce() -> R) -> R;                 // attributes allocations inside f to tag
 pub fn thread_stats(tag: AllocTag) -> AllocStats;
-pub struct NoAllocGuard { /* arms the thread; Drop asserts 0 violations; RINNE_ALLOC_TRAP=1 aborts at the allocation site */ }
+pub struct NoAllocGuard { /* arms this thread, !Send; any alloc, dealloc or realloc while armed counts; Drop panics with the label when the count moved (not while already panicking); RINNE_ALLOC_TRAP=1 (exactly "1") aborts at the allocation site */ }
 impl NoAllocGuard { pub fn new(label: &'static str) -> Self; }
 pub mod testing { pub fn assert_zero_alloc(label: &'static str, warmup: u32, measured: u32, f: impl FnMut()); }   // generic closure form (R-006); tooling wraps it for Sim (R-046)
 ~~~

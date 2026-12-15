@@ -70,14 +70,16 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: FrameArena (tick + frame), Handle/Pool/HandleMap, EventBuf, Scratch, MemBudgets inside EngineConfig
 - API: mem.md all; config.md `EngineConfig.budgets`
 - Deps: R-002, R-004
-- Accept: Unit tests: a stale handle reads None after slot reuse (generation bumped); EventBuf overflow returns false and counts; Scratch push beyond the frozen capacity panics in debug; arena `begin()` takes `&mut self` (a doc-test marked `compile_fail` shows a borrow held across `begin()` is rejected); `size_of::<Handle<T>>() == 8` asserted; bench `arena_alloc` ≤ 10 ns per small alloc
+- Accept: Unit tests: a stale handle reads None after slot reuse (generation bumped); EventBuf overflow returns false and counts; Scratch push beyond the frozen capacity panics in debug; arena `begin()` takes `&mut self` (a doc-test marked `compile_fail` shows a borrow held across `begin()` is rejected); `size_of::<Handle<T>>() == 8` asserted; bench `arena_alloc` ≤ 10 ns per small alloc. Merged in pull request 7 (main `3a23f3b`): `FrameArena` panics past its configured capacity in every build, and the capacity counts alignment padding. The review fixes are in: `Pool::insert` grows the free list with the slab, so `remove` does not allocate after the pool grows; the Scratch panic test runs only with `debug_assertions`, so `cargo test --release` passes; the arena no longer checks capacity twice per allocation. Also shipped: `FrameArena::capacity`, `vec_with_capacity`, `fmt` growing with `try_reserve`, `Handle` implementing `Hash`, and `HandleMap::with_capacity`. `MemBudgets` is `#[serde(deny_unknown_fields, default)]` inside `EngineConfig.budgets`, and a missing `budgets` field loads the defaults. Bench `arena_alloc` reports throughput per 1024 allocs, about 1.2 ns per alloc. Optional: a release-only test that a `Scratch` push past the frozen capacity keeps the value and warns once
 - Perf: this task creates the allocation vocabulary every later task uses; no module may add its own ad-hoc pool
 
 ### R-006 Counting allocator + zero-alloc harness · M
+- Status: completed 2026-12-15 (pull request 8). The capacity-freeze check is not part of R-006: it needs `Sim` and the `Freeze` registry, so it ships with `assert_zero_alloc_ticks` in R-046
 - Goal: `CountingAlloc` (per-thread const thread-locals, never allocates), `AllocTag` scopes, `NoAllocGuard` with `RINNE_ALLOC_TRAP`, closure-form `assert_zero_alloc`, capacity-freeze check
 - API: diagnostics.md `CountingAlloc`, `AllocStats`, `AllocTag`, `alloc_scope`, `NoAllocGuard`, `testing::assert_zero_alloc`
 - Deps: R-005
-- Accept: A test binary with its own `#[global_allocator]` proves: a `Vec::push` growth inside the guard is detected; a pre-sized `Scratch` loop passes; an allocation on another thread is not counted; tagged scopes attribute to the innermost tag; counting overhead ≤ 25 ns per allocation; runs on macOS and Linux CI
+- Accept: A test binary with its own `#[global_allocator]` proves: a `Vec::push` growth inside the guard is detected; a pre-sized `Scratch` loop passes; an allocation on another thread is not counted; tagged scopes attribute to the innermost tag; counting overhead ≤ 25 ns per allocation; runs on macOS and Linux CI; the harness covers `Pool::remove` after the pool has grown past its `with_capacity` reserve and proves it allocates nothing
+- Note: a dealloc while the guard is armed counts, including dropping a `Vec` allocated before the guard. `AllocStats.bytes` is requested size, not bytes still live
 - Perf: this is the instrument for S11 and S12; later tasks may not claim "no allocations" without it
 
 ### R-007 Criterion benches + A/B script · M
@@ -107,7 +109,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: winit window, `run(config, game)`, `Game` trait, close/resize
 - API: app.md `Game`, `Ctx`, `run`; platform.md `Window`, `PlatformEvent`
 - Deps: R-003, R-004
-- Accept: Empty window opens on macOS; resize/close work; Retina scale logged
+- Accept: Empty window opens on macOS; resize/close work; Retina scale logged. Budgets are validated when the config loads: `MemBudgets::check()` runs from `EngineConfig::load_or_create`, and a value out of range (for example `frame_arena_kib` of 0 or `u32::MAX`, which today panics at startup with a bare "out of memory") prints `path: field: value out of range` and exits 1 instead of panicking
 - Perf: the winit callback adds no allocation per event after warm-up (counted, informational)
 
 ### R-011 wgpu surface + clear · S

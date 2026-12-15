@@ -241,10 +241,10 @@ Preconditions we keep now: no global mutable state; thread-locals only for the a
 ## 7. Measurement and enforcement
 
 ### 7.1 Counting allocator and zero-alloc harness (R-006)
-- `diag::CountingAlloc` wraps `System` and counts allocs, deallocs, reallocs and bytes per thread in `const` thread-locals (no lazy init, no destructor, so the allocator never allocates). Built under feature `alloc-count` (on in dev, test and bench-profile builds; off in release).
+- `diag::CountingAlloc` wraps `System` and counts allocs, deallocs, reallocs and bytes per thread in `const` thread-locals (no lazy init, no destructor, so the allocator never allocates). Always compiled; it does nothing until a binary installs it. The `alloc-count` feature gates which binaries install it (the test game under `--features alloc-count`, the zero-alloc test binary always), and release builds leave it uninstalled.
 - Each binary installs it: `#[global_allocator] static A: rinne::diag::CountingAlloc = rinne::diag::CountingAlloc;` (a global allocator is per binary: the test game, the zero-alloc test binary, benches).
 - `AllocTag` (Ours, Wgpu, Ui, Audio) is set with `alloc_scope(tag, || ..)` around calls into foreign code; counts are attributed to the innermost tag. Overlay and CI report each tag separately.
-- `NoAllocGuard::new(label)` arms the current thread; any allocation while armed increments a violation counter and, with `RINNE_ALLOC_TRAP=1`, `abort()`s so lldb shows the call site. `Drop` asserts the counter is 0.
+- `NoAllocGuard::new(label)` arms the current thread; any alloc, dealloc, or realloc while armed increments a violation counter and, with `RINNE_ALLOC_TRAP=1`, writes `rinne: alloc while NoAllocGuard armed` to stderr and aborts at the allocation site. `Drop` asserts the counter is 0. `AllocStats.bytes` is requested size, not bytes still live.
 - `tooling::testing::assert_zero_alloc_ticks(sim, script, warmup_ticks = 240, measured_ticks)` runs the headless `Sim`, arms the guard for the measured part only, then runs the **capacity-freeze check**: snapshot every `Scratch`/`Vec` capacity registered with `Freeze` after warm-up and require equality at the end (catches growth that a count misses).
 - Every scenario test (R-075) and the 10-minute random-input bot (S8) run under the harness. Gate: 0 allocations per tick.
 - Frame-side: a headless frame harness (no GPU) covers camera, propagate, animation, extract, debug draw, audio mapping; the GPU encode part is measured locally on Metal and reported with the `Wgpu` tag.
@@ -354,7 +354,7 @@ Other references used: Mike Acton, "Data-Oriented Design and C++" (https://www.y
 ## 10. Dependencies D21 adds (all small, no transitive surprises)
 `bumpalo` (arena; feature `collections`), `arrayvec` (fixed-capacity buffers), `rustc-hash` (FxHashMap for cold maps keyed by handle/path), `criterion` (dev only), `serde_json` (only for `bank.json`, feature `audio`). `smallvec` stays for cold, rarely-spilling lists (`Children`). Nothing else; R-001 adds them to the allowed list in AGENTS.md and .cursor/rules/rinne.mdc.
 
-### 10.1 Crate allowlist (synced with the repo, main `019e7c7`, D29–D32, D35)
+### 10.1 Crate allowlist (synced with the repo, main `3a23f3b`, D29–D32, D35)
 Mirrors the "Dependencies" section of the repo's `AGENTS.md`.
 
 Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.
