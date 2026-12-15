@@ -195,6 +195,21 @@ fn direct_alloc_dealloc_and_realloc_update_stats() {
     assert_eq!(done.reallocs, resized.reallocs);
 }
 
+#[test]
+fn alloc_zeroed_is_counted_as_one_alloc_and_is_zero() {
+    let layout = Layout::from_size_align(4096, 8).expect("layout");
+    let before = thread_stats(AllocTag::Ours);
+    let ptr = black_box(unsafe { std::alloc::alloc_zeroed(layout) });
+    assert!(!ptr.is_null());
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
+    assert!(bytes.iter().all(|byte| *byte == 0));
+    let after = thread_stats(AllocTag::Ours);
+    unsafe { std::alloc::dealloc(ptr, layout) };
+    assert_eq!(after.allocs, before.allocs + 1);
+    assert_eq!(after.bytes, before.bytes + 4096);
+    assert_eq!(after.reallocs, before.reallocs);
+}
+
 #[cfg(unix)]
 #[test]
 fn trap_child_aborts_on_alloc() {

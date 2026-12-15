@@ -22,6 +22,12 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     #[inline]
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        record(Event::Alloc, layout.size() as u64);
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    #[inline]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         record(Event::Dealloc, 0);
         unsafe { System.dealloc(ptr, layout) }
