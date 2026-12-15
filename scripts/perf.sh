@@ -215,7 +215,9 @@ for ident in sorted(set(base) | set(head)):
             ratio = "inf" if hpoint > 0 else "1"
         else:
             ratio = fmt(hpoint / bpoint)
-        print(f"warning: {ident} ratio {ratio} exceeds warn at +{warn_pct} %")
+        message = f"warning: {ident} ratio {ratio} exceeds warn at +{warn_pct} %"
+        print(message)
+        print(f"::warning::{message}")
     verdict = "fail" if bad else "ok"
     print(
         f"{ident} median {fmt(hpoint)} ns, 95% CI {fmt(hlow)} ns to {fmt(hhigh)} ns ({verdict}), base median {fmt(bpoint)} ns"
@@ -230,7 +232,7 @@ PY
 list_bench_exes() {
   local manifest="$1"
   local target="$2"
-  CARGO_TARGET_DIR="$target" cargo bench -p rinne --no-run --message-format=json --manifest-path "$manifest" \
+  CARGO_TARGET_DIR="$target" cargo bench -p rinne --locked --no-run --message-format=json --manifest-path "$manifest" \
     | python3 -c "$(cat <<'PY'
 import json
 import sys

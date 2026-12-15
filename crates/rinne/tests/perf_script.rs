@@ -60,6 +60,7 @@ fn fifteen_percent_without_overlap_passes_in_ci() {
     assert_bench_line(&output);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("warning:"), "{}", dump(&output));
+    assert!(stdout.contains("::warning::"), "{}", dump(&output));
 }
 
 #[test]
