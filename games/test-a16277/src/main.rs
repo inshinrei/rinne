@@ -1,28 +1,82 @@
+use std::path::PathBuf;
+
+use rinne::config::EngineConfig;
+
 fn main() {
-    init_logging("info");
+    let path = match config_path() {
+        Ok(path) => path,
+        Err(err) => fail(err),
+    };
+    let loaded = match EngineConfig::load_or_create(&path) {
+        Ok(loaded) => loaded,
+        Err(err) => fail(err),
+    };
+    if let Some(warning) = &loaded.warning {
+        eprintln!("{warning}");
+    }
+    init_logging(&loaded.config.log_filter);
     tracing::info!("test-a16277 running on {}", rinne::name());
     tracing::debug!("package version {}", env!("CARGO_PKG_VERSION"));
 }
 
-/// Installs the log subscriber on stderr. `RUST_LOG` overrides `default`; an unset, empty
-/// or invalid `RUST_LOG` uses `default`. Color is on only when stderr is a terminal.
-/// Runs once, before any other output.
-fn init_logging(default: &str) {
-    let from_env = std::env::var("RUST_LOG")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let filter = match from_env.as_deref() {
+/// `rinne.ron` beside the executable, so `cargo run` and a double-click read the same file.
+/// `RINNE_CONFIG`, when set and non-empty, names another file; the tests use it.
+fn config_path() -> Result<PathBuf, String> {
+    if let Ok(path) = std::env::var("RINNE_CONFIG")
+        && !path.is_empty()
+    {
+        return Ok(PathBuf::from(path));
+    }
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    match exe.parent() {
+        Some(dir) => Ok(dir.join("rinne.ron")),
+        None => Err(format!("no parent directory for {}", exe.display())),
+    }
+}
+
+/// Prints `err` and exits 1. Used before the subscriber exists.
+fn fail(err: impl std::fmt::Display) -> ! {
+    eprintln!("{err}");
+    std::process::exit(1);
+}
+
+/// Installs the log subscriber on stderr. `RUST_LOG` overrides `log_filter`, the filter
+/// from `rinne.ron`. An unset, empty or blank `RUST_LOG` uses `log_filter`; an invalid one
+/// prints a message and uses it too. An empty, blank or invalid `log_filter` prints a
+/// message and uses `info`. Color is on only when stderr is a terminal. Runs once, before any
+/// other output, and builds each filter once.
+fn init_logging(log_filter: &str) {
+    let filter = match rust_log_directive() {
         Some(directive) => {
-            tracing_subscriber::EnvFilter::try_new(directive).unwrap_or_else(|err| {
-                eprintln!("RUST_LOG={directive:?} is invalid ({err}); using {default:?}");
-                tracing_subscriber::EnvFilter::new(default)
+            tracing_subscriber::EnvFilter::try_new(&directive).unwrap_or_else(|err| {
+                let fallback = config_filter(log_filter);
+                eprintln!("RUST_LOG={directive:?} is invalid ({err}); using \"{fallback}\"");
+                fallback
             })
         }
-        None => tracing_subscriber::EnvFilter::new(default),
+        None => config_filter(log_filter),
     };
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
+}
+
+fn rust_log_directive() -> Option<String> {
+    std::env::var("RUST_LOG")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
+fn config_filter(log_filter: &str) -> tracing_subscriber::EnvFilter {
+    let trimmed = log_filter.trim();
+    if trimmed.is_empty() {
+        eprintln!("log_filter is empty; using \"info\"");
+        return tracing_subscriber::EnvFilter::new("info");
+    }
+    tracing_subscriber::EnvFilter::try_new(trimmed).unwrap_or_else(|err| {
+        eprintln!("log_filter {trimmed:?} is invalid ({err}); using \"info\"");
+        tracing_subscriber::EnvFilter::new("info")
+    })
 }

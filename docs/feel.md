@@ -1,6 +1,6 @@
 # Feel target
 
-Status: **v4, 2026-12-14.** Scope approved by Ivan (D23); every value below is a starting tunable. Source: `refs/feel/feel-analysis.md` (estimates from reference footage, ±25 %). **Derived from reference footage estimates; tune in R-142 with Ivan.**
+Status: **v4, 2026-12-14.** Scope approved by Ivan (D23); every value below is a starting tunable. Source: `refs/feel-reference/feel-analysis.md` (estimates from reference footage, ±25 %). **Derived from reference footage estimates; tune in R-142 with Ivan.**
 
 We copy feel, not assets or IP. No reference-game models, textures, animations, audio, UI, level layouts, names or marks enter the repo. We take measurable motion numbers, camera behaviour and the idea of neon signposting. Everything is built from our own primitives (movement.md, render.md).
 
@@ -17,7 +17,7 @@ The profile is the feel delta in one readable file and hot-reloads (R-111). Base
 
 ## 2. Findings → tunables
 
-Column "Engine" is the existing default (movement.md §7) or "new" for a tunable v4 adds. "Ref" is a clip and timestamp for the feel check (clip numbers: refs/feel/feel-analysis.md §1).
+Column "Engine" is the existing default (movement.md §7) or "new" for a tunable v4 adds. "Ref" is a clip and timestamp for the feel check (clip numbers: the clip index in refs/feel-reference/feel-analysis.md).
 
 ### 2.1 Ground and air
 

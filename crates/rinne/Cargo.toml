@@ -15,5 +15,9 @@ tracy = []
 alloc-count = []
 parkour = []
 
+[dependencies]
+ron = { workspace = true }
+serde = { workspace = true }
+
 [lints]
 workspace = true

@@ -11,7 +11,11 @@ pub struct EngineConfig { pub version: u32, pub window: WindowConfig, pub tick_h
                           pub log_filter: String, pub budgets: MemBudgets /* mem.md: arena sizes, pool/ring capacities, asset caps */ }
 pub fn load<T: DeserializeOwned>(path: &Path) -> Result<T, ConfigError>;
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError>;   // pretty RON, atomic write (tmp + rename)
-pub struct ConfigError { pub path: PathBuf, pub line: Option<usize>, pub msg: String }
+pub struct ConfigError { pub path: PathBuf, pub line: Option<usize>, pub col: Option<usize>, pub kind: ConfigErrorKind, pub msg: String }
+pub enum ConfigErrorKind { NotFound, Parse, Io, Version }   // Display: `path:line:col: msg` for Parse, `path: msg` otherwise
+pub struct LoadedConfig { pub config: EngineConfig, pub warning: Option<ConfigError> }
+impl EngineConfig { pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError>; }   // missing file: write defaults; permission failure: defaults plus warning, file untouched; missing directory or bad file: error, file untouched
+// R-004 (main): EngineConfig is `version` + `log_filter` with `#[serde(default, deny_unknown_fields)]`; the other fields arrive with their tasks.
 
 // v4 (D22): overrides-only profile. Layering: Tun::default() (engine) <- profile (RON, only the fields it names) -> compiled once into Tun + MomentumTable.
 pub fn load_profile<M: MoveSet>(path: &Path) -> Result<Profile<M::Tun>, ConfigError>;   // serde(default) per group; unknown field = error with line
@@ -23,15 +27,15 @@ No `Box<dyn>` and no maps: `Profile<T>` is a plain struct (≈ 2 KiB) plus the 6
 ## Files (game-side, under `games/test-a16277/assets/`)
 | File | Type | Hot reload |
 |---|---|---|
-| `rinne.ron` | `EngineConfig` | no (restart) |
+| `rinne.ron` | `EngineConfig`; beside the executable (`target/debug/` under `cargo run`); `RINNE_CONFIG` names another file | no (restart) |
 | `input.ron` | `input::Bindings` | yes |
 | `tuning.ron` | `parkour::Tunables` (engine defaults + local edits) | yes + saved from UI |
 | `profiles/feel.ron` | `Profile<ParkourTun>` (overrides only; reference feel, feel.md) | yes (watcher → `apply_profile` at the next tick boundary; parse error keeps the old profile and shows the error in the UI) |
 | `levels/range.ron` | `level::LevelDesc` | yes |
 
 ## Invariants
-- Every file has `version`; mismatch = clear error with path and line.
-- Missing file → write defaults and continue (first run works with no assets edited). A missing profile means engine defaults, not an error.
+- Every file has `version`; a mismatch is an error with the path (a version error has no line). `EngineConfig` reads the version before reporting an unknown field, so a newer file says "found 2".
+- Missing file → write defaults and continue (first run works with no assets edited). If the directory refuses the write, `warning` is set, the file stays missing, and the run continues with the defaults. A missing directory is an error. A missing profile means engine defaults, not an error.
 - Profile compile validates: rule table ≤ 64, every referenced move name exists in the `MoveSet`, every tunable in its range (e.g. `dash.time > 0`, `wallrun.entry_angle_min < max`); errors carry the RON path and line.
 
 ## Left out

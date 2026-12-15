@@ -1,14 +1,14 @@
 # Feel analysis
 
-Reference only. Internal design analysis for Rinne's test game. We copy feel, not assets or IP (see `design/feel.md`). Video files are not in this repository.
+Reference only. Internal design analysis for Rinne's test game. We copy feel, not assets or IP (see `design/feel.md`). The reference video files and contact sheets stay on the box, outside the design pack, in the shared workspace's `refs/` folder; they are not in the design zip.
 
-Written 2026-12-14. Clip metadata and links are kept off-repo.
+Written 2026-12-14. Clip metadata, links and per-clip move notes are kept outside the design pack. The catalog below is merged from them.
 
 ## 0. How to read the numbers
 
 - **Observed** = seen in a contact sheet or strip (clip and timestamp given).
 - **Estimate** = quantitative value from the video analysis pass (frame counting against a ~1.8 m character). Treat as ±25 %. Every estimate is a starting tunable for `feel.ron`, not a fact about the game.
-- **Dev/press** = quoted from the developer or an article (sources kept off-repo).
+- **Dev/press** = quoted from the developer or an article (links kept outside the design pack).
 - Clip timestamps are local clip time. Clip 03 source time = local + 1:48.
 - **No air dash was seen in any clip** and none is documented. The Rinne air dash is our own design (movement.md §5.15).
 
