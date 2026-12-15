@@ -79,6 +79,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: diagnostics.md `CountingAlloc`, `AllocStats`, `AllocTag`, `alloc_scope`, `NoAllocGuard`, `testing::assert_zero_alloc`
 - Deps: R-005
 - Accept: A test binary with its own `#[global_allocator]` proves: a `Vec::push` growth inside the guard is detected; a pre-sized `Scratch` loop passes; an allocation on another thread is not counted; tagged scopes attribute to the innermost tag; counting overhead ≤ 25 ns per allocation; runs on macOS and Linux CI; the harness covers `Pool::remove` after the pool has grown past its `with_capacity` reserve and proves it allocates nothing
+- Note: a dealloc while the guard is armed counts, including dropping a `Vec` allocated before the guard. `AllocStats.bytes` is requested size, not bytes still live
 - Perf: this is the instrument for S11 and S12; later tasks may not claim "no allocations" without it
 
 ### R-007 Criterion benches + A/B script · M

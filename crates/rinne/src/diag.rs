@@ -43,7 +43,8 @@ unsafe impl GlobalAlloc for CountingAlloc {
 
 /// Counts for one tag on one thread.
 ///
-/// `bytes` sums the requested size of alloc and realloc. Dealloc leaves it unchanged.
+/// `bytes` sums the requested size of alloc and realloc, not bytes still live.
+/// Dealloc leaves it unchanged.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct AllocStats {
     pub allocs: u64,
@@ -97,7 +98,8 @@ pub fn thread_stats(tag: AllocTag) -> AllocStats {
 /// was armed, unless this thread is already panicking. Drop disarms first.
 /// `panic!` allocates, and that allocation must not count and must not abort.
 ///
-/// `RINNE_ALLOC_TRAP=1` aborts at the allocation instead of waiting for drop.
+/// `RINNE_ALLOC_TRAP=1` writes `rinne: alloc while NoAllocGuard armed` to stderr
+/// and aborts at the allocation instead of waiting for drop.
 ///
 /// The guard arms one thread's counters, so it is not `Send`:
 ///
@@ -238,7 +240,7 @@ fn record(event: Event, bytes: u64) {
                 .violations
                 .set(thread.violations.get().wrapping_add(1));
             if trap_enabled() {
-                std::process::abort();
+                abort_armed();
             }
         }
     });
@@ -252,6 +254,18 @@ static TRAP: AtomicU8 = AtomicU8::new(TRAP_UNKNOWN);
 
 unsafe extern "C" {
     fn getenv(name: *const c_char) -> *mut c_char;
+    #[cfg(unix)]
+    fn write(fd: i32, buf: *const std::ffi::c_void, count: usize) -> isize;
+}
+
+fn abort_armed() -> ! {
+    // `writeln!` allocates. The allocator cannot call it.
+    #[cfg(unix)]
+    unsafe {
+        let message = b"rinne: alloc while NoAllocGuard armed\n";
+        let _ = write(2, message.as_ptr().cast(), message.len());
+    }
+    std::process::abort();
 }
 
 fn trap_enabled() -> bool {

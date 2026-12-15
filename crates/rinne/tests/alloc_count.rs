@@ -19,14 +19,14 @@ static ALLOC: rinne::diag::CountingAlloc = rinne::diag::CountingAlloc;
 #[test]
 fn vec_allocation_inside_the_guard_is_detected() {
     let before = thread_stats(AllocTag::Ours);
-    let grown = vec![1u32];
+    let grown = black_box(vec![1u32]);
     assert_eq!(grown.as_slice(), &[1]);
     let mid = thread_stats(AllocTag::Ours);
     assert_eq!(mid.allocs, before.allocs + 1);
 
     let caught = catch_unwind(AssertUnwindSafe(|| {
         let _guard = NoAllocGuard::new("vec growth");
-        let values = vec![1u32];
+        let values = black_box(vec![1u32]);
         assert_eq!(values.as_slice(), &[1]);
     }));
     let payload = caught.expect_err("guard panics on drop");
@@ -80,7 +80,7 @@ fn warmup_may_allocate_and_the_measured_run_may_not() {
     assert_zero_alloc("warmup", 1, 2, || {
         if !warmed {
             warmed = true;
-            let values = vec![1u32];
+            let values = black_box(vec![1u32]);
             assert_eq!(values.as_slice(), &[1]);
         }
     });
@@ -213,6 +213,7 @@ fn alloc_zeroed_is_counted_as_one_alloc_and_is_zero() {
 #[cfg(unix)]
 #[test]
 fn trap_child_aborts_on_alloc() {
+    // `RINNE_ALLOC_TRAP=1` for a whole `cargo test` run aborts at the first guard violation, including this test.
     let trap = std::env::var_os("RINNE_ALLOC_TRAP");
     if trap.as_deref() != Some(std::ffi::OsStr::new("1")) {
         return;
@@ -228,14 +229,20 @@ fn trap_child_aborts_on_alloc() {
 #[test]
 fn trap_aborts_instead_of_unwinding() {
     let exe = std::env::current_exe().expect("test executable");
-    let status = Command::new(exe)
+    let output = Command::new(exe)
         .args(["--exact", "trap_child_aborts_on_alloc"])
         .env("RINNE_ALLOC_TRAP", "1")
-        .status()
+        .output()
         .expect("spawn child");
     assert!(
-        status.code().is_none(),
-        "abort has no exit code, got {status}"
+        output.status.code().is_none(),
+        "abort has no exit code, got {}",
+        output.status
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("rinne: alloc while NoAllocGuard armed"),
+        "{stderr}"
     );
 }
 
