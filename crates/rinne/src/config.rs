@@ -1,3 +1,8 @@
+//! Engine configuration: `EngineConfig` and the RON `load` and `save` helpers.
+//!
+//! Cold path. Everything here runs at startup or on an explicit save, so it may allocate.
+//! Headless: this module does not import `render`, `audio` or `platform` (D35).
+
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -6,12 +11,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+/// The file version this build reads and writes. A file with another version is rejected.
 pub const VERSION: u32 = 1;
 
+/// The engine's startup settings. Missing fields take their `Default` value; unknown
+/// fields are an error, so a typo never passes silently.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct EngineConfig {
     pub version: u32,
+    /// A `tracing` filter directive. Checked by the game when it installs the subscriber.
     pub log_filter: String,
 }
 
@@ -25,6 +34,8 @@ impl Default for EngineConfig {
 }
 
 impl EngineConfig {
+    /// Loads `path`. A missing file is created with the defaults. A file that fails to
+    /// parse, or has another `version`, is an error and is left untouched.
     pub fn load_or_create(path: &Path) -> Result<Self, ConfigError> {
         let text = match read_text(path) {
             Ok(text) => text,
@@ -48,9 +59,12 @@ impl EngineConfig {
     }
 }
 
+/// A load or save failure. `Display` is `path:line:col: msg` for a parse error and
+/// `path: msg` otherwise.
 #[derive(Debug)]
 pub struct ConfigError {
     pub path: PathBuf,
+    /// 1-based, for parse errors only.
     pub line: Option<usize>,
     pub col: Option<usize>,
     pub kind: ConfigErrorKind,
@@ -78,6 +92,7 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// Reads and parses a RON file. A missing file is `ConfigErrorKind::NotFound`.
 pub fn load<T: DeserializeOwned>(path: &Path) -> Result<T, ConfigError> {
     parse(path, &read_text(path)?)
 }
@@ -110,6 +125,7 @@ fn version_error(path: &Path, found: u32) -> ConfigError {
     }
 }
 
+/// Writes pretty RON to a unique tmp file beside `path`, then renames it over `path`.
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
     let body = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
         .map_err(|err| from_ron(path, err))?;
