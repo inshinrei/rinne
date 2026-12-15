@@ -130,6 +130,24 @@ fn overlapping_creates_leave_a_readable_file() {
 }
 
 #[test]
+fn utf8_bom_is_ignored() {
+    let path = scratch("bom").join("engine.ron");
+    std::fs::write(&path, "\u{feff}(version: 1, log_filter: \"info\")").unwrap();
+    assert_eq!(
+        load::<EngineConfig>(&path).unwrap(),
+        EngineConfig::default()
+    );
+
+    let newer = scratch("bom-newer").join("engine.ron");
+    let body = "\u{feff}(version: 2, log_filter: \"info\", new_field: 1)";
+    std::fs::write(&newer, body).unwrap();
+    let err = EngineConfig::load_or_create(&newer).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::Version);
+    assert!(err.to_string().contains("found 2"), "{err}");
+    assert_eq!(std::fs::read(&newer).unwrap(), body.as_bytes());
+}
+
+#[test]
 fn save_twice_leaves_the_file_and_no_tmp() {
     let dir = scratch("save-twice");
     let path = dir.join("engine.ron");

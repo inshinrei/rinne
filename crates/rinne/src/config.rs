@@ -98,7 +98,12 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Result<T, ConfigError> {
 }
 
 fn read_text(path: &Path) -> Result<String, ConfigError> {
-    std::fs::read_to_string(path).map_err(|err| from_io(path, err))
+    let mut text = std::fs::read_to_string(path).map_err(|err| from_io(path, err))?;
+    // U+FEFF is a UTF-8 BOM. Left in place, ron reports a missing `(`.
+    if text.starts_with('\u{feff}') {
+        text.replace_range(..'\u{feff}'.len_utf8(), "");
+    }
+    Ok(text)
 }
 
 fn parse<T: DeserializeOwned>(path: &Path, text: &str) -> Result<T, ConfigError> {
