@@ -171,6 +171,17 @@ fn failed_create_returns_defaults_and_a_warning() {
 }
 
 #[test]
+fn missing_parent_directory_is_an_error() {
+    let path = scratch("missing-parent").join("nope").join("engine.ron");
+    let err = EngineConfig::load_or_create(&path).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::NotFound);
+    let shown = err.to_string();
+    assert!(shown.contains("No such file"), "{shown}");
+    assert!(!shown.contains("using defaults"), "{shown}");
+    assert!(!path.exists());
+}
+
+#[test]
 fn save_twice_leaves_the_file_and_no_tmp() {
     let dir = scratch("save-twice");
     let path = dir.join("engine.ron");

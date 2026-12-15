@@ -34,7 +34,8 @@ impl Default for EngineConfig {
 }
 
 /// Config read by `EngineConfig::load_or_create`. `warning` is set only when the
-/// file was missing and creating it failed. The caller prints it and continues.
+/// file was missing and the directory refused the write. The caller prints it
+/// and continues. Any other create failure is an error.
 #[derive(Debug)]
 pub struct LoadedConfig {
     pub config: EngineConfig,
@@ -42,24 +43,15 @@ pub struct LoadedConfig {
 }
 
 impl EngineConfig {
-    /// Loads `path`. A missing file is created with the defaults. If that write fails,
-    /// the defaults come back in `LoadedConfig::warning` and the file stays missing.
-    /// A file that fails to parse, or has another `version`, is an error and is left
-    /// untouched.
+    /// Loads `path`. A missing file is created with the defaults. If the directory
+    /// refuses that write, the defaults come back in `LoadedConfig::warning` and the
+    /// file stays missing. A missing directory, a parse error, or another `version`
+    /// is an error and leaves the path untouched.
     pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError> {
         let text = match read_text(path) {
             Ok(text) => text,
             Err(err) if err.kind == ConfigErrorKind::NotFound => {
-                let config = Self::default();
-                let warning = match save(path, &config) {
-                    Ok(()) => None,
-                    Err(mut err) => {
-                        err.msg =
-                            format!("could not create the file ({}); using defaults", err.msg);
-                        Some(err)
-                    }
-                };
-                return Ok(LoadedConfig { config, warning });
+                return create_default(path);
             }
             Err(err) => return Err(err),
         };
@@ -154,11 +146,46 @@ fn version_error(path: &Path, found: u32) -> ConfigError {
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
     let body = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
         .map_err(|err| from_ron(path, err))?;
+    persist(path, body).map_err(|err| from_io(path, err))
+}
+
+fn create_default(path: &Path) -> Result<LoadedConfig, ConfigError> {
+    let config = EngineConfig::default();
+    let body = ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default())
+        .map_err(|err| from_ron(path, err))?;
+    match persist(path, body) {
+        Ok(()) => Ok(LoadedConfig {
+            config,
+            warning: None,
+        }),
+        Err(err) if soft_create_failure(&err) => {
+            let mut warning = from_io(path, err);
+            warning.msg = format!(
+                "could not create the file ({}); using defaults",
+                warning.msg
+            );
+            Ok(LoadedConfig {
+                config,
+                warning: Some(warning),
+            })
+        }
+        Err(err) => Err(from_io(path, err)),
+    }
+}
+
+fn soft_create_failure(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+    )
+}
+
+fn persist(path: &Path, body: impl AsRef<[u8]>) -> Result<(), io::Error> {
     let tmp = tmp_path(path);
     let written = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path));
     if let Err(err) = written {
         let _ = std::fs::remove_file(&tmp);
-        return Err(from_io(path, err));
+        return Err(err);
     }
     Ok(())
 }

@@ -173,3 +173,16 @@ fn unwritable_directory_warns_and_continues() {
     );
     assert!(!path.exists());
 }
+
+#[test]
+fn missing_config_directory_exits() {
+    let path = scratch("missing-dir").join("nope").join("rinne.ron");
+    let out = run(Some(&path), None, None);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
+    let err = stderr(&out);
+    assert!(err.contains("No such file"), "{err}");
+    assert!(!err.contains("using defaults"), "{err}");
+    assert!(!err.contains("INFO"), "{err}");
+    assert!(!path.exists());
+}

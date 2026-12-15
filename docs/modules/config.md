@@ -14,7 +14,7 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError>;   
 pub struct ConfigError { pub path: PathBuf, pub line: Option<usize>, pub col: Option<usize>, pub kind: ConfigErrorKind, pub msg: String }
 pub enum ConfigErrorKind { NotFound, Parse, Io, Version }   // Display: `path:line:col: msg` for Parse, `path: msg` otherwise
 pub struct LoadedConfig { pub config: EngineConfig, pub warning: Option<ConfigError> }
-impl EngineConfig { pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError>; }   // missing file: write defaults; failed write: defaults plus warning, file untouched; bad file: error, file untouched
+impl EngineConfig { pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError>; }   // missing file: write defaults; permission failure: defaults plus warning, file untouched; missing directory or bad file: error, file untouched
 // R-004 (main): EngineConfig is `version` + `log_filter` with `#[serde(default, deny_unknown_fields)]`; the other fields arrive with their tasks.
 
 // v4 (D22): overrides-only profile. Layering: Tun::default() (engine) <- profile (RON, only the fields it names) -> compiled once into Tun + MomentumTable.
@@ -35,7 +35,7 @@ No `Box<dyn>` and no maps: `Profile<T>` is a plain struct (≈ 2 KiB) plus the 6
 
 ## Invariants
 - Every file has `version`; a mismatch is an error with the path (a version error has no line). `EngineConfig` reads the version before reporting an unknown field, so a newer file says "found 2".
-- Missing file → write defaults and continue (first run works with no assets edited). If that write fails, `warning` is set, the file stays missing, and the run continues with the defaults. A missing profile means engine defaults, not an error.
+- Missing file → write defaults and continue (first run works with no assets edited). If the directory refuses the write, `warning` is set, the file stays missing, and the run continues with the defaults. A missing directory is an error. A missing profile means engine defaults, not an error.
 - Profile compile validates: rule table ≤ 64, every referenced move name exists in the `MoveSet`, every tunable in its range (e.g. `dash.time > 0`, `wallrun.entry_angle_min < max`); errors carry the RON path and line.
 
 ## Left out
