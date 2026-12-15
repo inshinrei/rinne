@@ -7,7 +7,7 @@ Layer L4. Depends on: input, character, level, config. Status: APPROVED 2026-12-
 ```rust
 #[derive(Serialize, Deserialize)] pub struct Replay { pub version: u32, pub tick_hz: u32, pub level: String, pub tuning: Tunables,
                                                        pub start: Spawn, pub frames: Vec<InputFrame> }
-pub struct Recorder { frames: Vec<InputFrame> }   impl Recorder { pub fn with_capacity(ticks: usize) -> Self; /* 10 min at 120 Hz = 72,000 frames = 2.9 MB */ pub fn push(&mut self, f: InputFrame); pub fn finish(self, meta: ReplayMeta) -> Replay; }
+pub struct Recorder { frames: Vec<InputFrame> }   impl Recorder { pub fn with_capacity(ticks: usize) -> Self; /* 10 min at 120 Hz = 72,000 frames = 2.7 MiB */ pub fn push(&mut self, f: InputFrame); pub fn finish(self, meta: ReplayMeta) -> Replay; }
 pub struct Player { replay: Replay, cursor: usize } impl Player { pub fn next(&mut self) -> Option<InputFrame>; }
 
 /// Headless: no window, no GPU. Used by cargo test.

@@ -42,6 +42,6 @@ Contexts/layers, chords, rebinding UI (edit `input.ron`), touch.
 ## Performance & memory
 - **Hot path:** Input::handle (about 5-20 raw events per frame), Input::latch (once per tick). Mouse delta events are summed into one accumulator, not queued.
 - **Allocation policy:** zero. Bindings (HashMap, Vec) exist only for load/save; the compiled BindingTable is a fixed ArrayVec scanned linearly (at most 64 entries, tens of ns per event). latch returns InputFrame by value (Copy).
-- **Data layout:** InputFrame 40 B Copy (recorded at 120 Hz = 4.8 KB/s, 2.9 MB per 10 minutes); ActionSet is one u32.
+- **Data layout:** InputFrame 40 B Copy (recorded at 120 Hz = 4.7 KiB/s, 2.7 MiB per 10 minutes); ActionSet is one u32.
 - **Budget share:** T1 = 0.02 ms per tick, F1 input part <= 0.02 ms per frame.
 - **Measured by:** unit test under NoAllocGuard (latch + 1,000 events), scope input.latch; too small to bench on its own.

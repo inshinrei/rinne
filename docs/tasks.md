@@ -550,7 +550,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: config.md `load_profile`, `apply_profile`; character.md `Profile<T>`; ui.md Tuning panel
 - Deps: R-110, R-032
 - Accept: Edit `profiles/feel.ron` while running: change visible within 1 s (S6); a parse or range error keeps the old profile and shows path:line; a missing profile = engine defaults; Save writes only differing fields
-- Perf: apply = struct move + ≤ 2 KB copy at a tick boundary; the tick after a reload allocates 0 (`assert_zero_alloc`); profile ≤ 2 KB asserted
+- Perf: apply = struct move + ≤ 2 KiB copy at a tick boundary; the tick after a reload allocates 0 (`assert_zero_alloc`); profile ≤ 2 KiB asserted
 
 ### R-112 Momentum rule table · S
 - Goal: `Momentum` enum and `Rule` table applied by the runtime on every mode change, default Keep
@@ -659,7 +659,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: render.md `fx_step`, `FxTun`
 - Deps: R-080, R-123
 - Accept: Trails on hands and feet above 9.5 m/s and during dash (ref 04 0:07–0:09, 0:24–0:27); dust on landings ≥ 6 m/s, slides and wall-run starts; overflow overwrites oldest and counts `FxOverflow`; removing FX does not change the sim hash
-- Perf: pools fixed at init (7.5 KB + 2 KB), 0 allocations per frame; F9 ≤ 0.05 ms, G6 ≤ 0.10 ms (timestamps R-085); 2 draw calls
+- Perf: pools fixed at init (7.5 KiB + 2 KiB), 0 allocations per frame; F9 ≤ 0.05 ms, G6 ≤ 0.10 ms (timestamps R-085); 2 draw calls
 
 ### R-128 Speed lines · S
 - Goal: `fx_speed.wgsl` fullscreen procedural radial streaks, intensity from speed and kicks (start 9.5, full 14 m/s, max alpha 0.35, 48 streaks)

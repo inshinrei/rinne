@@ -18,7 +18,7 @@ pub fn load_profile<M: MoveSet>(path: &Path) -> Result<Profile<M::Tun>, ConfigEr
 pub fn apply_profile<M: MoveSet>(ctrl: &mut Controller<M>, p: Profile<M::Tun>);          // between ticks only; no allocation (fixed ArrayVec tables)
 ```
 Profile groups (one RON struct per module group, each `#[serde(default)]`): `ground`, `air`, `jump`, `landing`, `wallrun`, `dash`, `slide`, `traversal`, `pad`, `momentum` (rule table), `camera` (CameraFeel), `anim` (AnimTun), `fx` (FxTun), plus game-defined extra groups for custom moves (`#[serde(flatten)] extra: M::Extra`). The exact keys and reference values are in feel.md §2 and the profile example in modules/character.md.
-No `Box<dyn>` and no maps: `Profile<T>` is a plain struct (≈ 2 KB) plus the 64-rule momentum table.
+No `Box<dyn>` and no maps: `Profile<T>` is a plain struct (≈ 2 KiB) plus the 64-rule momentum table.
 
 ## Files (game-side, under `games/test-a16277/assets/`)
 | File | Type | Hot reload |
@@ -42,5 +42,5 @@ Save games, user settings UI, migrations beyond a version check.
 - **Allocation policy:** cold path, allocation allowed. Loaded structs are moved into their owners (Tunables is assigned between ticks, not cloned per tick). EngineConfig.budgets is the single source of capacities for every pre-sized buffer, so changing a budget never needs a code change.
 - **Data layout:** Tunables is one flat struct of f32/bool groups (about 450 B) read by reference in the tick; no maps, no strings after parsing.
 - **Budget share:** 0 per frame; tuning.ron hot reload applies within 1 s (S6) and costs one parse (< 1 ms) off the tick.
-- **v4:** profile apply is a struct move + one `ArrayVec` copy (< 2 KB) at a tick boundary; parse ≤ 1 ms; the S6 1-second reload gate covers profiles. The profile editor panel (tooling.md) writes only the fields that differ from the defaults.
+- **v4:** profile apply is a struct move + one `ArrayVec` copy (< 2 KiB) at a tick boundary; parse ≤ 1 ms; the S6 1-second reload gate covers profiles. The profile editor panel (tooling.md) writes only the fields that differ from the defaults.
 - **Measured by:** unit tests; a reload test asserts the tick after a profile reload still allocates 0 and the replay hash of an input recording changes only when the profile changes.

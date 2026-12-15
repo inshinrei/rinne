@@ -192,7 +192,7 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `Visible` | 1 B | |
 | `DrawItem` | ≤ 72 B | model 48 + handles 16 + sort key/flags/palette base |
 | GPU per-instance transform | 48 B | three vec4 rows, not mat4 |
-| `InputFrame` | 40 B | Copy; 4.8 KB/s recorded |
+| `InputFrame` | 40 B | Copy; 4.7 KiB/s recorded |
 | `MovementEvent` | ≤ 48 B | Copy |
 | `Character` | ≤ 512 B | one entity; no SoA gain, just don't bloat |
 | `LocomotionPose` | ≤ 224 B | Copy (v4: dash, wall normal, heading rate, predicted airtime) |
@@ -200,7 +200,7 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `Controller<ParkourSet>` / `CharCore` | ≤ 512 B / ≤ 288 B | one entity; runtime + local state |
 | `Rule` (momentum) / `Momentum` | ≤ 24 B / ≤ 12 B | table is `ArrayVec<Rule, 64>` ≤ 1.6 KiB |
 | `FeelState` / `AnimOut` | ≤ 80 B / ≤ 160 B | Copy, stack |
-| `Dust` / `TrailPoint` | 40 B / 20 B | pools: 7.5 KB, 2 KB |
+| `Dust` / `TrailPoint` | 40 B / 20 B | pools: 7.5 KiB, 2 KiB |
 | `Contact` / `SlideHit` / `RayHit` | ≤ 32 B / 32 B / 40 B | |
 | `DebugLine` | 32 B (a: Vec3, b: Vec3, color: u32 + pad) | GPU vertex 16 B |
 

@@ -1,6 +1,6 @@
 # Needs — engine side (Rinne)
 
-Status of every item: **draft — not sent**. Nothing here is requested until Ivan approves; game-content needs are added by Design. N-E01–N-E09 support milestone 2 (real character); N-E10–N-E11 support P9 audio in milestone 1. **v4 (reference feel pass, D23):** N-E12–N-E15 support P12–P15. **v5:** N-E16 is Ivan's character model. **v6 (D28, approved by Ivan 2026-12-15):** the hero budget is raised to 40k triangles with a normal map and alpha-cutout hair cards; N-E02, N-E03, N-E08 and N-E16 updated. The heroine work in progress is in `<shared-workspace>/models/char-heroine/`; statuses unchanged.
+Status of every item: **draft — not sent**. Nothing here is requested until Ivan approves; game-content needs are added by Design. N-E01–N-E09 support milestone 2 (real character); N-E10–N-E11 support P9 audio in milestone 1. **v4 (reference feel pass, D23):** N-E12–N-E15 support P12–P15. **v5:** N-E16 is Ivan's character model. **v6 (D28, approved by Ivan 2026-12-15):** the hero budget is raised to 40k triangles with a normal map and alpha-cutout hair cards; N-E02, N-E03, N-E08 and N-E16 updated. The heroine work in progress is in `<shared-workspace>/models/char-heroine/`; statuses unchanged. `<shared-workspace>` is the team workspace outside this repository; paths that use it are delivery folders there.
 
 | id | owner | brief | status |
 |---|---|---|---|
