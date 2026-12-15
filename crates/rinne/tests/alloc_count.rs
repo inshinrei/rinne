@@ -54,16 +54,24 @@ fn frozen_scratch_passes_assert_zero_alloc() {
 
 #[test]
 fn pool_remove_after_growth_allocates_nothing() {
+    const N: usize = 64;
     let mut pool = Pool::with_capacity(1);
-    let mut handle = pool.insert(0u32);
-    for value in 1..64 {
-        handle = pool.insert(value);
+    let mut handles = Vec::with_capacity(N);
+    for value in 0..N as u32 {
+        handles.push(pool.insert(value));
     }
-    assert_zero_alloc("pool reuse", 1, 3, || {
-        let value = pool.remove(handle).expect("live slot");
-        handle = pool.insert(value);
+    // No warm-up: the first removals are where an un-grown free list would allocate.
+    assert_zero_alloc("pool drain", 0, 1, || {
+        for handle in &handles {
+            assert!(pool.remove(*handle).is_some());
+        }
     });
-    assert_eq!(pool.get(handle).copied(), Some(63));
+    assert_zero_alloc("pool refill", 0, 1, || {
+        for handle in &mut handles {
+            *handle = pool.insert(0);
+        }
+    });
+    assert_eq!(pool.get(handles[N - 1]).copied(), Some(0));
 }
 
 #[test]
