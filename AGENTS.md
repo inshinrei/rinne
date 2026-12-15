@@ -56,7 +56,7 @@ The app builds `egui::RawInput` from winit events. `Game::init` and `run` return
 
 Do not add a direct dependency on `anyhow`, `assert_no_alloc`, `ash`, `avian`, `bevy_ecs`, `bitflags`, `egui-winit`, `env_logger`, `glow`, `hot-lib-reloader`, `mlua`, `nalgebra`, `parry3d`, `puffin`, `rhai`, `rodio`, `thiserror`, or `ultraviolet`. Do not add an SDL or glfw binding.
 
-Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, and `alloc-count` are gates on this list. Create a flag in the task that first needs it.
+Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, `alloc-count`, and `parkour` are gates on this list. `audio` and `parkour` are on by default. R-002 creates `audio`, `dev`, `tracy`, `alloc-count`, and `parkour`. The task that first needs `dhat-heap` creates it.
 
 ## Performance
 

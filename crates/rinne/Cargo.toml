@@ -8,10 +8,12 @@ publish.workspace = true
 repository.workspace = true
 
 [features]
+default = ["audio", "parkour"]
 audio = []
 dev = []
 tracy = []
 alloc-count = []
+parkour = []
 
 [lints]
 workspace = true

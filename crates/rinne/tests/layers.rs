@@ -24,6 +24,10 @@ const LAYERS: &[(&str, u8)] = &[
     ("tooling", 4),
 ];
 
+/// Modules the headless simulation links (engine.md D1, option C): no GPU, window or audio.
+const HEADLESS: &[&str] = &["physics", "character", "parkour"];
+const HEADLESS_FORBIDDEN: &[&str] = &["render", "audio", "platform"];
+
 #[test]
 fn import_of_a_higher_layer_fails() {
     assert_eq!(
@@ -69,6 +73,84 @@ fn block_comment_is_not_an_import() {
 }
 
 #[test]
+fn inline_path_to_a_higher_layer_fails() {
+    assert_eq!(
+        import_offenders("pub fn f() -> Option<crate::app::App> { None }", 0),
+        names(&["app"])
+    );
+    assert_eq!(
+        import_offenders("fn f() { crate::render::draw(); }", 2),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        import_offenders("macro_rules! m { () => { $crate::app::run() } }", 0),
+        names(&["app"])
+    );
+}
+
+#[test]
+fn restricted_visibility_is_not_an_import() {
+    assert_eq!(
+        import_offenders("pub(crate) fn f() {}\npub(crate) use crate::time::Time;", 0),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn nested_block_comment_is_not_an_import() {
+    assert_eq!(
+        import_offenders(
+            "/* a /* b */ use crate::app::run; */ use crate::time::Time;",
+            0
+        ),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn string_literal_is_not_code() {
+    assert_eq!(
+        import_offenders("const S: &str = \"use crate::app::run;\";", 0),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        import_offenders("const S: &str = r#\"use crate::app::run;\"#;", 0),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn comment_marker_inside_a_literal_does_not_hide_an_import() {
+    assert_eq!(
+        import_offenders(
+            "const A: &str = \"/*\";\nuse crate::app::run;\nconst B: &str = \"*/\";",
+            0
+        ),
+        names(&["app"])
+    );
+    assert_eq!(
+        import_offenders("const A: &str = \"//\"; use crate::app::run;", 0),
+        names(&["app"])
+    );
+}
+
+#[test]
+fn char_literal_and_lifetime_do_not_confuse_the_lexer() {
+    assert_eq!(
+        import_offenders("const Q: char = '\"';\nuse crate::app::run;", 0),
+        names(&["app"])
+    );
+    assert_eq!(
+        import_offenders("fn f<'a>(x: &'a str) {}\nuse crate::app::run;", 0),
+        names(&["app"])
+    );
+    assert_eq!(
+        import_offenders("const N: char = '\\n'; use crate::app::run;", 0),
+        names(&["app"])
+    );
+}
+
+#[test]
 fn group_of_lower_layers_passes() {
     assert_eq!(
         import_offenders("use crate::{time, mem};", 0),
@@ -106,6 +188,41 @@ fn unknown_module_fails() {
         import_offenders("use crate::gameplay::State;", 4),
         names(&["gameplay"])
     );
+}
+
+#[test]
+fn headless_module_importing_render_fails() {
+    assert_eq!(
+        headless_offenders("character", "use crate::render::Mesh;"),
+        names(&["render"])
+    );
+    assert_eq!(
+        headless_offenders("physics", "use crate::{world, audio};"),
+        names(&["audio"])
+    );
+}
+
+#[test]
+fn headless_module_importing_a_sim_layer_passes() {
+    assert_eq!(
+        headless_offenders("parkour", "use crate::{character, physics, input, world};"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn gpu_module_importing_render_passes() {
+    assert_eq!(
+        headless_offenders("app", "use crate::render::Mesh;"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn headless_tables_name_real_modules() {
+    for name in HEADLESS.iter().chain(HEADLESS_FORBIDDEN) {
+        assert!(rank(name).is_some(), "{name} is not in LAYERS");
+    }
 }
 
 #[test]
@@ -167,6 +284,18 @@ fn import_offenders(source: &str, importer_rank: u8) -> Vec<String> {
     offenders
 }
 
+fn headless_offenders(importer: &str, source: &str) -> Vec<String> {
+    let mut offenders = Vec::new();
+    if HEADLESS.contains(&importer) {
+        for module in imported_modules(&tokenize(&strip_comments(source))) {
+            if HEADLESS_FORBIDDEN.contains(&module.as_str()) {
+                push_unique(&mut offenders, module);
+            }
+        }
+    }
+    offenders
+}
+
 fn structure_offenders(declared: &[String], file_modules: &[String]) -> Vec<String> {
     let mut offenders = Vec::new();
     for &(name, _) in LAYERS {
@@ -198,6 +327,7 @@ fn tree_offenders() -> Vec<String> {
             let source = fs::read_to_string(&file)
                 .unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
             imports.extend(import_offenders(&source, importer_rank));
+            imports.extend(headless_offenders(&module, &source));
         }
         push_unique(&mut file_modules, module);
     }
@@ -273,6 +403,11 @@ fn imported_modules(tokens: &[Tok]) -> Vec<String> {
     let mut index = 0;
     while index < tokens.len() {
         if !is_use_crate(tokens, index) {
+            if is_crate_path(tokens, index)
+                && let Some(Tok::Ident(name)) = tokens.get(index + 2)
+            {
+                modules.push(name.clone());
+            }
             index += 1;
             continue;
         }
@@ -339,6 +474,14 @@ fn item_module(tokens: &[Tok], start: usize) -> (Option<String>, usize) {
         }
     }
     (module, index)
+}
+
+/// `crate::name` anywhere outside a `use` item: a type, a call or a macro path.
+fn is_crate_path(tokens: &[Tok], index: usize) -> bool {
+    tokens
+        .get(index)
+        .is_some_and(|token| is_ident(token, "crate"))
+        && matches!(tokens.get(index + 1), Some(Tok::PathSep))
 }
 
 fn is_use_crate(tokens: &[Tok], index: usize) -> bool {
@@ -409,32 +552,107 @@ fn is_ident_continue(current: char) -> bool {
     current.is_ascii_alphanumeric() || current == '_'
 }
 
+/// Replaces comments (nested block comments included) and string, raw string and
+/// char literals with a space, so text inside them is never read as code.
 fn strip_comments(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut stripped = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'/') {
-            index += 2;
-            while index < bytes.len() && bytes[index] != b'\n' {
-                index += 1;
-            }
-            stripped.push(b' ');
-        } else if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
-            index += 2;
-            while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
-                index += 1;
-            }
-            if index + 1 < bytes.len() {
-                index += 2;
-            } else {
-                index = bytes.len();
-            }
-            stripped.push(b' ');
+        let rest = &bytes[index..];
+        let skipped = if rest.starts_with(b"//") {
+            Some(line_comment_len(rest))
+        } else if rest.starts_with(b"/*") {
+            Some(block_comment_len(rest))
+        } else if let Some(len) = raw_string_len(rest) {
+            Some(len)
+        } else if rest[0] == b'"' {
+            Some(string_len(rest))
+        } else if rest[0] == b'\'' {
+            char_literal_len(rest)
         } else {
-            stripped.push(bytes[index]);
+            None
+        };
+        match skipped {
+            Some(len) => {
+                stripped.push(b' ');
+                index += len;
+            }
+            None => {
+                stripped.push(rest[0]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(stripped).expect("stripping ASCII-delimited spans keeps utf-8")
+}
+
+fn line_comment_len(rest: &[u8]) -> usize {
+    rest.iter()
+        .position(|&byte| byte == b'\n')
+        .unwrap_or(rest.len())
+}
+
+fn block_comment_len(rest: &[u8]) -> usize {
+    let mut depth = 0;
+    let mut index = 0;
+    while index < rest.len() {
+        if rest[index..].starts_with(b"/*") {
+            depth += 1;
+            index += 2;
+        } else if rest[index..].starts_with(b"*/") {
+            depth -= 1;
+            index += 2;
+            if depth == 0 {
+                return index;
+            }
+        } else {
             index += 1;
         }
     }
-    String::from_utf8(stripped).expect("comment strip keeps utf-8")
+    rest.len()
+}
+
+fn string_len(rest: &[u8]) -> usize {
+    let mut index = 1;
+    while index < rest.len() {
+        match rest[index] {
+            b'\\' => index += 2,
+            b'"' => return index + 1,
+            _ => index += 1,
+        }
+    }
+    rest.len()
+}
+
+fn raw_string_len(rest: &[u8]) -> Option<usize> {
+    if rest[0] != b'r' {
+        return None;
+    }
+    let hashes = rest[1..].iter().take_while(|&&byte| byte == b'#').count();
+    if rest.get(1 + hashes) != Some(&b'"') {
+        return None;
+    }
+    let mut closing = vec![b'"'];
+    closing.resize(1 + hashes, b'#');
+    let body = &rest[2 + hashes..];
+    let end = body
+        .windows(closing.len())
+        .position(|window| window == closing.as_slice())
+        .map_or(rest.len(), |at| 2 + hashes + at + closing.len());
+    Some(end)
+}
+
+fn char_literal_len(rest: &[u8]) -> Option<usize> {
+    if rest.get(1) == Some(&b'\\') {
+        let limit = rest.len().min(14);
+        return (3..limit).find(|&at| rest[at] == b'\'').map(|at| at + 1);
+    }
+    (1..=4)
+        .find(|&width| {
+            rest.get(1 + width) == Some(&b'\'')
+                && std::str::from_utf8(&rest[1..1 + width])
+                    .is_ok_and(|text| text.chars().count() == 1)
+        })
+        .map(|width| width + 2)
 }
