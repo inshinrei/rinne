@@ -627,6 +627,7 @@ pub struct ScopeGuard {
 
 impl ScopeGuard {
     #[inline]
+    #[doc(hidden)]
     pub fn new(name: &'static str, #[cfg(feature = "tracy")] _zone: tracy_client::Span) -> Self {
         open_scope(name);
         Self {
@@ -642,16 +643,6 @@ impl Drop for ScopeGuard {
     fn drop(&mut self) {
         close_scope();
     }
-}
-
-#[cfg(feature = "tracy")]
-#[doc(hidden)]
-pub fn start_tracy() {
-    use std::sync::Once;
-    static START: Once = Once::new();
-    START.call_once(|| {
-        let _started = tracy_client::Client::start();
-    });
 }
 
 #[cfg(feature = "tracy")]
@@ -697,10 +688,7 @@ macro_rules! scope {
                 const _: () = $crate::diag::assert_scope_name($name);
                 $name
             },
-            {
-                $crate::diag::start_tracy();
-                $crate::diag::tracy_span!($name, 0)
-            },
+            $crate::diag::tracy_span!($name, 0),
         );
     };
 }
@@ -797,7 +785,10 @@ fn now_ns() -> u64 {
         if cached == 0 {
             CNTFRQ.store(freq, Ordering::Relaxed);
         }
-        ((ticks as u128 * 1_000_000_000) / freq as u128) as u64
+        // u64 division. `ticks as u128 * 1e9 / freq` emits `___udivti3`.
+        let whole = ticks / freq;
+        let frac = (ticks % freq) * 1_000_000_000 / freq;
+        whole * 1_000_000_000 + frac
     }
     #[cfg(not(target_arch = "aarch64"))]
     {
