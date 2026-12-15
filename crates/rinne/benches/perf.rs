@@ -2,7 +2,9 @@ use std::hint::black_box;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
+use rinne::diag::Diagnostics;
 use rinne::mem::{FrameArena, Pool};
+use rinne::scope;
 
 fn arena_alloc(c: &mut Criterion) {
     let mut arena = FrameArena::with_capacity("bench", 256 * 1024);
@@ -51,5 +53,25 @@ fn pool_churn_1024(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, arena_alloc, pool_insert_remove, pool_churn_1024);
+fn scope_overhead(c: &mut Criterion) {
+    let diag = Diagnostics::new();
+    let mut group = c.benchmark_group("scope_overhead");
+    group.bench_function("scope_overhead", |b| {
+        b.iter(|| {
+            {
+                scope!("tick");
+            }
+            black_box(diag.span(diag.span_len().saturating_sub(1)));
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    arena_alloc,
+    pool_insert_remove,
+    pool_churn_1024,
+    scope_overhead
+);
 criterion_main!(benches);

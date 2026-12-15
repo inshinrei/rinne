@@ -58,7 +58,7 @@ pub mod testing { pub fn assert_zero_alloc(label: &'static str, warmup: u32, mea
 ## Performance & memory
 - **Hot path:** `scope!` (twice per system per tick/frame, ~30 scopes per frame), `Diagnostics::set`, `record_frame`.
 - **Allocation policy:** zero. Rings, counters and the sort scratch are allocated once in `Diagnostics::new`. Counters are an enum-indexed array, not a map (a map allocates on first insert and compares strings per update). The counting allocator keeps its counters in `const` thread-locals (no lazy init, so it never allocates), and costs two thread-local increments per allocation.
-- **Data layout:** `SpanRec` 32 B × 4,096 = 128 KiB; rings 32 KiB each; counters 160 B. Everything is flat arrays.
+- **Data layout:** `SpanRec` is 40 B on 64-bit (`&'static str` plus two `u64`s plus a `u8`). 4,096 records are 160 KiB. The frame and tick rings are 32 KiB each. Counters are 24 × 8 = 192 B. The earlier 32 B and 160 B figures do not fit these fields. Everything is flat arrays.
 - **Budget share:** F8 = 0.04 ms per frame (0.5 %) including scopes (≤ 50 ns × ~30 = 1.5 µs).
 - **Measured by:** bench `scope_overhead` (≤ 50 ns), test that `scope!` and `set` run under `NoAllocGuard`, overlay shows its own cost (scope `frame.diag`).
 

@@ -263,17 +263,17 @@ Criterion (https://github.com/bheisler/criterion.rs) in `crates/rinne/benches/` 
 | `anim_advance_64` | up to 128 joints (D34; bench name kept), 2 clips, palette | ≤ 0.05 ms |
 | `hair_step_40` | 40 hair bones, 5 colliders, 0.10 D34 (R-160) | ≤ 20 µs |
 | `events_to_sounds` | 32 events through the bank | ≤ 5 µs |
-| `scope_overhead` | one `scope!` | ≤ 50 ns |
 
-Shipped in R-007 (main `2f4fab4`, PR #9), all in `crates/rinne/benches/perf.rs` (`[[bench]] name = "perf"`). `[profile.bench]` inherits `release` with `debug = 1`. Criterion reports each id as `<group>/<function>`, so the ids are doubled (`arena_alloc/arena_alloc`).
+The other rows above arrive with their modules.
+
+Shipped in R-007 (main `2f4fab4`, PR #9), plus `scope_overhead` with `scope!` in R-008. All of them live in `crates/rinne/benches/perf.rs` (`[[bench]] name = "perf"`). `[profile.bench]` inherits `release` with `debug = 1`. Criterion reports each id as `<group>/<function>`, so the ids are doubled (`arena_alloc/arena_alloc`).
 
 | Bench (shipped) | Measures | Gate |
 |---|---|---|
 | `arena_alloc` | `FrameArena::begin` plus 1024 `alloc(1u32)` calls in a 256 KiB arena; throughput reported per 1024 allocs | ≤ 10 ns per small alloc (modules/mem.md) |
 | `pool_insert_remove` | one `Pool<u32>::insert` + `remove` on a pool of capacity 1, so the same slot is reused: the best case | no absolute target; compared base vs head by `scripts/perf.sh` |
 | `pool_churn_1024` | `remove` + `insert` cycling through 1024 live slots (setup outside the timed loop) | no absolute target; compared base vs head by `scripts/perf.sh` |
-
-`scope_overhead` arrives with `scope!` in R-008. The other rows above arrive with their modules.
+| `scope_overhead` | one `scope!` | ≤ 50 ns |
 
 `scripts/perf.sh` as shipped:
 - `scripts/perf.sh <base-ref> [--ci]` (run mode): makes a fresh temp dir, checks out `<base-ref>` into a detached git worktree inside it, builds the bench executables of base and head with `cargo bench -p rinne --locked --no-run` into separate target dirs, then runs all base benches (`--save-baseline base`) and then all head benches (`--save-baseline head`). Base runs before head; they are not interleaved. The worktree and temp dir are removed on exit.
