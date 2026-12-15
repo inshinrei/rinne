@@ -92,6 +92,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Note: `scope_overhead` is not in this change. `scope!` is R-008. Shipped benches are `arena_alloc`, `pool_insert_remove`, and `pool_churn_1024`. `[profile.bench]` is set. The other profiles in performance.md §7.7 stay with R-009. `critcmp` is not installed in CI. The job's median lines come from this script. The critcmp table is printed only when `critcmp` is on `PATH`.
 
 ### R-008 Profiling scopes core · S
+- Status: completed 2026-12-15 (pull request 10)
 - Goal: `scope!` → `SpanRing` record (+ Tracy zone with feature `tracy`), `Counter` enum, `Diagnostics` with 8,192-sample rings; no tracing spans in the tick
 - API: diagnostics.md `scope!`, `SpanRing`, `Counter`, `Diagnostics::{set, record_frame, percentile}`
 - Deps: R-005, R-006
