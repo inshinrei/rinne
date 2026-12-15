@@ -241,7 +241,7 @@ Preconditions we keep now: no global mutable state; thread-locals only for the a
 ## 7. Measurement and enforcement
 
 ### 7.1 Counting allocator and zero-alloc harness (R-006)
-- `diag::CountingAlloc` wraps `System` and counts allocs, deallocs, reallocs and bytes per thread in `const` thread-locals (no lazy init, no destructor, so the allocator never allocates). Built under feature `alloc-count` (on in dev, test and bench-profile builds; off in release).
+- `diag::CountingAlloc` wraps `System` and counts allocs, deallocs, reallocs and bytes per thread in `const` thread-locals (no lazy init, no destructor, so the allocator never allocates). Always compiled; it does nothing until a binary installs it. The `alloc-count` feature gates which binaries install it (the test game under `--features alloc-count`, the zero-alloc test binary always), and release builds leave it uninstalled.
 - Each binary installs it: `#[global_allocator] static A: rinne::diag::CountingAlloc = rinne::diag::CountingAlloc;` (a global allocator is per binary: the test game, the zero-alloc test binary, benches).
 - `AllocTag` (Ours, Wgpu, Ui, Audio) is set with `alloc_scope(tag, || ..)` around calls into foreign code; counts are attributed to the innermost tag. Overlay and CI report each tag separately.
 - `NoAllocGuard::new(label)` arms the current thread; any allocation while armed increments a violation counter and, with `RINNE_ALLOC_TRAP=1`, `abort()`s so lldb shows the call site. `Drop` asserts the counter is 0.

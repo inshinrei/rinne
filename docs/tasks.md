@@ -74,7 +74,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: this task creates the allocation vocabulary every later task uses; no module may add its own ad-hoc pool
 
 ### R-006 Counting allocator + zero-alloc harness · M
-- Status: completed 2026-12-15 (pull request 8)
+- Status: completed 2026-12-15 (pull request 8). The capacity-freeze check is not part of R-006: it needs `Sim` and the `Freeze` registry, so it ships with `assert_zero_alloc_ticks` in R-046
 - Goal: `CountingAlloc` (per-thread const thread-locals, never allocates), `AllocTag` scopes, `NoAllocGuard` with `RINNE_ALLOC_TRAP`, closure-form `assert_zero_alloc`, capacity-freeze check
 - API: diagnostics.md `CountingAlloc`, `AllocStats`, `AllocTag`, `alloc_scope`, `NoAllocGuard`, `testing::assert_zero_alloc`
 - Deps: R-005
