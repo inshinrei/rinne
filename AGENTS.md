@@ -2,7 +2,56 @@
 
 Rinne is a game engine in Rust. The workspace also contains one test game, which exists to exercise the engine.
 
-Architecture is not chosen. Design docs live outside this repository. The repo owner approves architecture decisions. Do not add engine dependencies. Do not choose an ECS, a renderer, a windowing crate, or any other engine architecture unless that decision is already approved.
+Decisions D0 through D28 are approved. The log is `docs/decisions.md`. The design docs live in `docs/`.
+
+## Dependencies
+
+Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version.
+
+| Crate | Gate | Decision |
+| --- | --- | --- |
+| arrayvec | always | D21 |
+| bumpalo | always, feature `collections` | D21 |
+| criterion | dev-dependency | D21 |
+| dhat | feature `dhat-heap` | D21, performance.md section 7.1 |
+| egui | always | D15 |
+| egui-wgpu | always | D15 |
+| gilrs | always | D4 |
+| glam | always | D7 |
+| gltf | always | D13 |
+| hecs | always | D3 |
+| image | always | D13 |
+| kira | feature `audio` | D18 |
+| notify | feature `dev` | D13 |
+| rapier3d | always | D8 |
+| ron | always | D16 |
+| rustc-hash | always | D21 |
+| serde | always | D16 |
+| serde_json | feature `audio` | D21 |
+| smallvec | always | D21, performance.md section 10 |
+| tracy-client | feature `tracy` | D17 |
+| tracing | always | D17 |
+| tracing-subscriber | always | D17 |
+| wgpu | always | D5 |
+| winit | always | D4 |
+
+`serde_json` parses `bank.json` only. Human-edited files stay RON.
+
+`smallvec` is for cold lists that rarely spill. `Children` is the example in the design.
+
+`tracing` is for logs. Tick and frame code does not open tracing spans.
+
+`rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies.
+
+`tracy-client` is the crates.io name of the `rust_tracy_client` repository named in D17.
+
+Do not add a direct dependency on `assert_no_alloc`, `ash`, `avian`, `bevy_ecs`, `env_logger`, `glow`, `hot-lib-reloader`, `mlua`, `nalgebra`, `parry3d`, `puffin`, `rhai`, `rodio`, or `ultraviolet`. Do not add an SDL or glfw binding.
+
+Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, and `alloc-count` are gates on this list. Create a flag in the task that first needs it.
+
+## Performance
+
+Every PR answers the checklist in `docs/performance.md` section 8. `n/a` is an answer.
 
 ## Layout
 
