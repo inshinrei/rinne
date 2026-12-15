@@ -11,6 +11,11 @@ repository = "https://github.com/inshinrei/rinne"
 
 [workspace.dependencies]
 rinne = { path = "crates/rinne" }
+ron = "0.12.3"
+serde = { version = "1.0.230", default-features = false, features = [
+    "std",
+    "derive",
+] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = [
     "ansi",

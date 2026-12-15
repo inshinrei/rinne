@@ -1,0 +1,114 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rinne::config::{ConfigError, ConfigErrorKind, EngineConfig, load, save};
+
+fn scratch(name: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rinne-r004-{name}-{n}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    dir
+}
+
+fn tmp_beside(path: &Path) -> PathBuf {
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(".tmp");
+    PathBuf::from(tmp)
+}
+
+fn assert_parse_at(err: &ConfigError, path: &Path, line: usize) {
+    assert_eq!(err.kind, ConfigErrorKind::Parse);
+    let col = err.col.expect("parse error has a column");
+    let shown = err.to_string();
+    let prefix = format!("{}:{line}:{col}: ", path.display());
+    assert!(shown.starts_with(&prefix), "{shown}");
+    assert!(shown.contains(&path.display().to_string()), "{shown}");
+}
+
+#[test]
+fn round_trip_defaults() {
+    let path = scratch("round-trip").join("engine.ron");
+    save(&path, &EngineConfig::default()).unwrap();
+    assert!(path.is_file());
+    assert_eq!(
+        EngineConfig::load_or_create(&path).unwrap(),
+        EngineConfig::default()
+    );
+}
+
+#[test]
+fn missing_log_filter_defaults_to_info() {
+    let path = scratch("missing-filter").join("engine.ron");
+    std::fs::write(&path, "(version: 1,)").unwrap();
+    let loaded = load::<EngineConfig>(&path).unwrap();
+    assert_eq!(loaded.log_filter, "info");
+    assert_eq!(loaded, EngineConfig::default());
+}
+
+#[test]
+fn empty_struct_uses_defaults() {
+    let path = scratch("empty").join("engine.ron");
+    std::fs::write(&path, "()").unwrap();
+    let loaded = load::<EngineConfig>(&path).unwrap();
+    assert_eq!(loaded.version, 1);
+    assert_eq!(loaded.log_filter, "info");
+}
+
+#[test]
+fn unknown_field_is_a_parse_error_and_keeps_the_file() {
+    let path = scratch("unknown").join("engine.ron");
+    let body = "(version: 1,\n    not_a_field: true)";
+    std::fs::write(&path, body).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let err = load::<EngineConfig>(&path).unwrap_err();
+    assert_parse_at(&err, &path, 2);
+    let err = EngineConfig::load_or_create(&path).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::Parse);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn missing_file_is_not_found_until_load_or_create() {
+    let path = scratch("missing").join("engine.ron");
+    let err = load::<EngineConfig>(&path).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::NotFound);
+    assert!(!path.exists());
+    let first = EngineConfig::load_or_create(&path).unwrap();
+    assert_eq!(first, EngineConfig::default());
+    assert!(path.is_file());
+    let second = EngineConfig::load_or_create(&path).unwrap();
+    assert_eq!(second, first);
+}
+
+#[test]
+fn wrong_version_is_reported_and_kept() {
+    let path = scratch("version").join("engine.ron");
+    let body = "(version: 99, log_filter: \"info\")";
+    std::fs::write(&path, body).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let loaded = load::<EngineConfig>(&path).unwrap();
+    assert_eq!(loaded.version, 99);
+    let err = EngineConfig::load_or_create(&path).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::Version);
+    let shown = err.to_string();
+    assert!(shown.contains(&path.display().to_string()), "{shown}");
+    assert!(shown.contains("expected version 1, found 99"), "{shown}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn save_twice_leaves_the_file_and_no_tmp() {
+    let path = scratch("save-twice").join("engine.ron");
+    let tmp = tmp_beside(&path);
+    save(&path, &EngineConfig::default()).unwrap();
+    assert!(path.is_file());
+    assert!(!tmp.exists());
+    save(&path, &EngineConfig::default()).unwrap();
+    assert!(path.is_file());
+    assert!(!tmp.exists());
+    assert_eq!(
+        load::<EngineConfig>(&path).unwrap(),
+        EngineConfig::default()
+    );
+}
