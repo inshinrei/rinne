@@ -23,9 +23,11 @@ serde = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+ron = { workspace = true }
+serde = { workspace = true }
 
 [[bench]]
-name = "arena_alloc"
+name = "perf"
 harness = false
 
 [lints]

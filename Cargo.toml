@@ -37,3 +37,7 @@ unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
+
+[profile.bench]
+inherits = "release"
+debug = 1
