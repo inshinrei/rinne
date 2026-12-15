@@ -6,6 +6,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ffi::c_char;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Forwards to [`System`] and counts the calling thread.
@@ -97,10 +98,18 @@ pub fn thread_stats(tag: AllocTag) -> AllocStats {
 /// `panic!` allocates, and that allocation must not count and must not abort.
 ///
 /// `RINNE_ALLOC_TRAP=1` aborts at the allocation instead of waiting for drop.
+///
+/// The guard arms one thread's counters, so it is not `Send`:
+///
+/// ```compile_fail,E0277
+/// fn send<T: Send>(_: T) {}
+/// send(rinne::diag::NoAllocGuard::new("x"));
+/// ```
 #[must_use = "the guard disarms when dropped"]
 pub struct NoAllocGuard {
     label: &'static str,
     start: u64,
+    _thread: PhantomData<*const ()>,
 }
 
 impl NoAllocGuard {
@@ -109,7 +118,11 @@ impl NoAllocGuard {
             thread.guard.set(thread.guard.get().saturating_add(1));
             thread.violations.get()
         });
-        Self { label, start }
+        Self {
+            label,
+            start,
+            _thread: PhantomData,
+        }
     }
 }
 
