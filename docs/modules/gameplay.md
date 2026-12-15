@@ -14,11 +14,11 @@ impl rinne::Game for TestRange {
     fn ui(&mut self, ctx: &mut Ctx, e: &egui::Context);          // DebugUi + HUD
 }
 fn main() -> Result<(), rinne::RinneError> {
-    let config = rinne::config::load("assets/rinne.ron")?; // a load error is before the subscriber; main prints it
+    let config = rinne::config::EngineConfig::load_or_create(&config_path()?)?; // rinne.ron beside the executable, or $RINNE_CONFIG; a load error is before the subscriber; main prints it and exits 1
     init_logging(&config.log_filter); // tracing-subscriber, this binary only. RUST_LOG overrides.
     rinne::run(config, TestRange::default())
 }
-fn init_logging(default: &str); // fmt + env-filter, writes to stderr; colour only when stderr is a terminal. RUST_LOG overrides `default`; an unset, empty, blank or invalid RUST_LOG uses `default`. Not an engine function. (main 38ded5d: called as init_logging("info"); R-004 passes &config.log_filter)
+fn init_logging(default: &str); // fmt + env-filter, writes to stderr; colour only when stderr is a terminal. RUST_LOG overrides `default`; an unset, empty, blank or invalid RUST_LOG uses `default` (the config's `log_filter`; an empty, blank or invalid `log_filter` prints a message and uses `info`). Not an engine function. Called as init_logging(&config.log_filter) since R-004.
 ```
 - Gameplay code = plain functions over `Ctx`. Zone triggers come from `physics::Sensor::Zone(id)`.
 - Iteration speed comes from data hot reload (level, tuning, bindings, shaders).

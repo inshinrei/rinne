@@ -55,7 +55,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: `init_logging` in the game binary installs tracing-subscriber with the default filter `info`; `RUST_LOG` overrides it. The subscriber is a game-binary dependency, not an engine dependency. The filter from config (`EngineConfig.log_filter`) comes in R-004
 - API: gameplay.md `init_logging`; diagnostics.md `scope!`
 - Deps: R-002
-- Accept: `RUST_LOG=debug cargo run` prints startup lines with module targets on stderr, and stdout stays empty. Logs go to stderr; colour is on only when stderr is a terminal (`NO_COLOR` is not honoured on main `38ded5d`, because `.with_ansi` overrides it). An unset, empty or blank `RUST_LOG` uses `info`; an invalid `RUST_LOG` prints a message to stderr and uses `info`. 6 tests in `games/test-a16277/tests/logging.rs` spawn the binary and cover the default, `debug`, `warn`, empty, blank and invalid `RUST_LOG`
+- Accept: `RUST_LOG=debug cargo run` prints startup lines with module targets on stderr, and stdout stays empty. Logs go to stderr; colour is on only when stderr is a terminal (`NO_COLOR` is not honoured on main `38ded5d`, because `.with_ansi` overrides it). An unset, empty or blank `RUST_LOG` uses the default filter (`info` in R-003; the config's `log_filter` since R-004); an invalid `RUST_LOG` prints a message to stderr and uses it too. 6 tests in `games/test-a16277/tests/logging.rs` spawn the binary and cover the default, `debug`, `warn`, empty, blank and invalid `RUST_LOG`
 - Perf: no tracing events above trace level in tick or frame code (performance.md M6); installing the subscriber is the only allocation site
 
 ### R-004 Config load/save · S
@@ -63,7 +63,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: RON load/save with version + defaults-on-missing
 - API: config.md `EngineConfig`, `load`, `save`
 - Deps: R-002
-- Accept: Deleting `rinne.ron` beside the executable recreates it. A typo prints `path:line:col` on stderr and leaves the file. A unit test round-trips. A missing `log_filter` loads as `info`. The game passes `EngineConfig.log_filter` to `init_logging`. `RUST_LOG` still overrides. An empty, blank, or bad `log_filter` falls back to `info` with a message
+- Accept: Deleting `rinne.ron` beside the executable recreates it. `RINNE_CONFIG` names another file (the tests use it). A typo prints `path:line:col` on stderr and leaves the file. A file with another `version` reports the version, even when it has unknown fields. A failed first-run write is a startup error. A unit test round-trips. A missing `log_filter` loads as `info`. The game passes `EngineConfig.log_filter` to `init_logging`. `RUST_LOG` still overrides. An empty, blank, or bad `log_filter` falls back to `info` with a message
 
 ### R-005 mem module: arenas, pools, buffers, budgets · S
 - Goal: FrameArena (tick + frame), Handle/Pool/HandleMap, EventBuf, Scratch, MemBudgets inside EngineConfig
