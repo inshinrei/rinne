@@ -69,6 +69,27 @@ fn panicked_scope_is_recorded_and_the_next_depth_is_zero() {
 }
 
 #[test]
+fn the_33rd_open_scope_panics_and_the_depth_recovers() {
+    let diag = Diagnostics::new();
+    let caught = catch_unwind(AssertUnwindSafe(|| nest(33)));
+    assert!(caught.is_err());
+    assert_eq!(diag.span_len(), 32);
+    {
+        scope!("frame");
+    }
+    let next = diag.span(32).expect("next scope");
+    assert_eq!(next.name, "frame");
+    assert_eq!(next.depth, 0);
+}
+
+fn nest(remaining: u32) {
+    scope!("tick");
+    if remaining > 1 {
+        nest(remaining - 1);
+    }
+}
+
+#[test]
 fn scope_without_diagnostics_does_not_panic_or_allocate() {
     assert_zero_alloc("no diagnostics", 1, 1, || {
         for _ in 0..40 {
