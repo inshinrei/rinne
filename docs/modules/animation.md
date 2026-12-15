@@ -1,6 +1,6 @@
 # module: animation (seam + skeletal basics)
 
-Layer L3. Depends on: assets, world, character (LocomotionPose, MovementEvent). Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds Part 3, the feel bridge (lean, hand/foot IK, flourish slots), scoped by D23; **v5: player model handoff, timing and spec in [character-model.md](../character-model.md) (import check R-096)**; **v6: D28 hero budget 40k tris, normal map, cutout hair**; **v10 (D34): `MAX_JOINTS` = 128 for spring-bone hair, see [hair.md](hair.md) (R-160)**; `AnimBridge` is the animation-bridge events layer named in D22.** Signatures are sketches (no bodies).
+Layer L3. Depends on: assets, world, character (LocomotionPose, MovementEvent). Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds Part 3, the feel bridge (lean, hand/foot IK, flourish slots), scoped by D23; **0.5: player model handoff, timing and spec in [character-model.md](../character-model.md) (import check R-096)**; **0.6: D28 hero budget 40k tris, normal map, cutout hair**; **0.10 (D34): `MAX_JOINTS` = 128 for spring-bone hair, see [hair.md](hair.md) (R-160)**; `AnimBridge` is the animation-bridge events layer named in D22.** Signatures are sketches (no bodies).
 
 
 ## Part 1 — the seam (milestone)
@@ -12,7 +12,7 @@ pub struct LocomotionPose {
     pub grounded: bool, pub ground_normal: Vec3, pub facing: Vec3, pub wall: Option<(Side, Vec3)>,
     pub ledge: Option<Vec3>, pub traversal: Option<(TraversalKind, f32 /*progress 0..1*/)>, pub balance: f32, pub mode_time: f32,
     pub hand_targets: [Option<Vec3>; 2],   // IK targets for vault/ledge/bar (consumed by Part 3)
-    // v4:
+    // 0.4:
     pub dash: Option<(Vec3 /*dir*/, f32 /*progress 0..1*/)>, pub wall_normal: Vec3 /*smoothed, curved walls*/,
     pub heading_rate: f32 /*deg/s of velocity direction*/, pub lateral_accel: f32 /*m/s², signed, + right*/, pub airtime_predicted: f32 /*s until ground at current v, 0 if grounded or unknown*/,
 }
@@ -46,11 +46,11 @@ impl Animator { pub fn play(&mut self, clip: ClipId, crossfade: f32); pub fn set
 pub fn advance(world: &mut World, assets: &Assets, dt: f32, scratch: &mut AnimScratch);   // sample → blend 2 → global → palette = global * inverse_bind, written in place
 pub struct RootMotionCurve { /* clip root track warped so its end lands on the detected ledge point */ }   // impl TraversalCurve
 ```
-- GPU skinning: `lit_skinned.wgsl`, 4 joints/vertex, palette in a storage buffer; `DrawItem.palette_base` offset into the palette ring (NO_SKIN when unskinned). **v6 (D28):** the skinned vertex is 48 B and carries a tangent; variants `lit_skinned_normal` (normal map) and `lit_skinned_cutout` (hair cards, alpha test + alpha-to-coverage, two-sided) are render pipelines picked per material (render.md §Hero character). Skinning itself is unchanged: the tangent is skinned as a direction with the same blend.
+- GPU skinning: `lit_skinned.wgsl`, 4 joints/vertex, palette in a storage buffer; `DrawItem.palette_base` offset into the palette ring (NO_SKIN when unskinned). **0.6 (D28):** the skinned vertex is 48 B and carries a tangent; variants `lit_skinned_normal` (normal map) and `lit_skinned_cutout` (hair cards, alpha test + alpha-to-coverage, two-sided) are render pipelines picked per material (render.md §Hero character). Skinning itself is unchanged: the tangent is skinned as a direction with the same blend.
 - Test assets: Khronos glTF-Sample-Assets (CesiumMan, Fox) — https://github.com/KhronosGroup/glTF-Sample-Assets.
 - Player model: described by `assets/character.ron` (model path, bone map, clip map), so swapping the stand-in for Ivan's model is a data change. Spec, clip list and validator: [character-model.md](../character-model.md). Not needed before P9; wanted by R-095; needed for a meaningful R-129 and R-142.
 
-## Part 3 — feel bridge (v4, D22/D23): events → cues, lean, IK, flourishes
+## Part 3 — feel bridge (0.4, D22/D23): events → cues, lean, IK, flourishes
 The "animation bridge" turns movement events and the pose into presentation cues. It never feeds sim (S10 stays: replay hash identical with Placeholder and Skinned). Closed enums, fixed arrays, no `Box<dyn>`.
 ~~~rust
 pub struct AnimBridge { cfg: AnimTun, st: BridgeState }               // cfg from the profile (anim group); st is ~200 B, Copy-like
@@ -84,7 +84,7 @@ Anim graph/state machine, blend spaces, additive layers, general IK solver (only
 - **Hot path:** Part 1: LocomotionPose copy per tick, CharacterAnimator::on_event per event. Part 2: advance once per frame per skinned character: sample 2 clips x joints x (T, R, S), blend, walk the parent array, multiply by inverse bind.
 - **Allocation policy:** zero in advance. Palettes are allocated once at spawn (len = joint count); temporaries live in AnimScratch (fixed arrays, MAX_JOINTS = 128 since D34); clip lookup by name happens at setup (ClipId), never per frame; no Box<dyn CharacterAnimator> (Visual enum); animation never feeds sim (S10), so it may later move to a worker (performance.md §6 J1).
 - **Data layout:** Track<T> is SoA already (times[], values[]); sampling uses partition_point on times (about 8 steps for 300 keys). Skin keeps parents/inverse_bind/rest as parallel Vecs; joint names are a cold boxed table. Joints are topologically sorted so the global pass is one forward loop over contiguous arrays. Palette is 64 B per joint (8 KiB per character at 128 joints; was 4 KiB at 64), uploaded into the palette ring.
-- **Budget share:** F3 = 0.13 ms per frame for one character of up to 128 joints (budgeted at 64; the joint cap rose in D34 and F3 is unchanged until measured) with 2 clips plus the feel bridge (target about 0.07 ms; was 0.10, +0.03 in v4, see performance.md §2.2); placeholder visual 0.01 ms. Cap 8 skinned characters.
-- **v4 (Part 3):** `AnimBridge::update` + four analytic two-bone solves + lean ≈ 0.02 ms per character (included in F3 = 0.13 ms; bench `anim_bridge`); `AnimOut` is Copy (≈ 140 B) and lives on the stack; `AnimTun.flourishes` is a fixed array (no Vec). IK adds 0 physics queries (goals are analytic from the pose).
-- **v10 (D34):** spring-bone hair (R-160) runs after `advance` samples and applies IK, writes hair joint local rotations, and is counted in F3 (≤ 20 µs for 40 bones). Types and step: [hair.md](hair.md).
+- **Budget share:** F3 = 0.13 ms per frame for one character of up to 128 joints (budgeted at 64; the joint cap rose in D34 and F3 is unchanged until measured) with 2 clips plus the feel bridge (target about 0.07 ms; was 0.10, +0.03 in 0.4, see performance.md §2.2); placeholder visual 0.01 ms. Cap 8 skinned characters.
+- **0.4 (Part 3):** `AnimBridge::update` + four analytic two-bone solves + lean ≈ 0.02 ms per character (included in F3 = 0.13 ms; bench `anim_bridge`); `AnimOut` is Copy (≈ 140 B) and lives on the stack; `AnimTun.flourishes` is a fixed array (no Vec). IK adds 0 physics queries (goals are analytic from the pose).
+- **0.10 (D34):** spring-bone hair (R-160) runs after `advance` samples and applies IK, writes hair joint local rotations, and is counted in F3 (≤ 20 µs for 40 bones). Types and step: [hair.md](hair.md).
 - **Measured by:** bench anim_advance_64 and anim_bridge, scope frame.anim, alloc harness (headless animation step on CesiumMan with IK on), test that sim trace hash is identical with Placeholder vs Skinned visual (S10).

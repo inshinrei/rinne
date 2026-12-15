@@ -1,6 +1,6 @@
 # module: tooling (editor-less workflow, replay, scenarios)
 
-Layer L4. Depends on: input, character, level, config. Status: APPROVED 2026-12-14 (see decisions.md); **v4: `Sim` and `Replay` are generic over the MoveSet (`Sim<M: MoveSet>`) and store the active profile name + hash.** Signatures are sketches (no bodies).
+Layer L4. Depends on: input, character, level, config. Status: APPROVED 2026-12-14 (see decisions.md); **0.4: `Sim` and `Replay` are generic over the MoveSet (`Sim<M: MoveSet>`) and store the active profile name + hash.** Signatures are sketches (no bodies).
 
 
 ## Types
@@ -11,7 +11,7 @@ pub struct Recorder { frames: Vec<InputFrame> }   impl Recorder { pub fn with_ca
 pub struct Player { replay: Replay, cursor: usize } impl Player { pub fn next(&mut self) -> Option<InputFrame>; }
 
 /// Headless: no window, no GPU. Used by cargo test.
-pub struct Sim { /* v4: Sim<M: MoveSet = ParkourSet> */ pub physics: PhysicsWorld, pub character: Character /* Controller<M> */, pub tun: Tunables /* + Profile<M::Tun> */, pub tick_hz: u32, pub events: MoveEvents, pub trace: Vec<TraceRow> /* pre-reserved: Sim::with_trace_capacity */, pub scratch: QueryScratch }
+pub struct Sim { /* 0.4: Sim<M: MoveSet = ParkourSet> */ pub physics: PhysicsWorld, pub character: Character /* Controller<M> */, pub tun: Tunables /* + Profile<M::Tun> */, pub tick_hz: u32, pub events: MoveEvents, pub trace: Vec<TraceRow> /* pre-reserved: Sim::with_trace_capacity */, pub scratch: QueryScratch }
 impl Sim {
     pub fn from_level(desc: &LevelDesc, spawn: Spawn, tun: Tunables, tick_hz: u32) -> Self;
     pub fn step(&mut self, input: InputFrame);

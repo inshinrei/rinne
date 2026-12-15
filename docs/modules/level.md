@@ -1,6 +1,6 @@
 # module: level (greybox format + loader)
 
-Layer L4. Depends on: world, physics, render (primitives), assets, config. Status: APPROVED 2026-12-14 (see decisions.md); **v4: curved wall, boost pad, accent kinds, AO mask at load, optional fog/sky (D23); rail entry is STRETCH.** Signatures are sketches (no bodies).
+Layer L4. Depends on: world, physics, render (primitives), assets, config. Status: APPROVED 2026-12-14 (see decisions.md); **0.4: curved wall, boost pad, accent kinds, AO mask at load, optional fog/sky (D23); rail entry is STRETCH.** Signatures are sketches (no bodies).
 
 
 ## Types
@@ -14,7 +14,7 @@ pub struct Spawn { pub pos: Vec3, pub yaw_deg: f32 }
     Stairs { at: Vec3, steps: u32, step_h: f32, step_d: f32, width: f32, yaw_deg: f32, mat: String, smooth_collider: bool },
     Cylinder { at: Vec3, r: f32, h: f32, mat: String, tag: SurfaceTag },
     Beam   { from: Vec3, to: Vec3, width: f32, height: f32 },                   // tag narrow
-    // v4 (D23). Any entry may carry `accent: Option<AccentKind>` (default: derived from role, below).
+    // 0.4 (D23). Any entry may carry `accent: Option<AccentKind>` (default: derived from role, below).
     ArcWall { center: Vec3, radius: f32, from_deg: f32, to_deg: f32, height: f32, thickness: f32, mat: String, tag: SurfaceTag },   // concave or convex (radius sign); collider = chain of box segments, one per ≤ 7.5°, wall run follows it per tick
     Pad    { at: Vec3, size: Vec3, yaw_deg: f32, boost: f32 /*m/s added along the facing*/, lift: f32 /*m/s up*/ },               // sensor volume + neon pad mesh; fires BoostPad
     Rail   { path: RailPath, kind: RailKind, /* STRETCH (movement.md §5.17) */ },                                                 // visual + sensor; compiled to a RailDef
@@ -44,5 +44,5 @@ Streaming, prefabs beyond Group/Repeat, CSG, editor gizmos.
 - **Allocation policy:** load allocates (allowed phase) but pre-reserves from the description: world entities, colliders, level handle lists. reload = unload then load so peak memory is the larger of the two, not the sum; on a parse error the old level stays and nothing is freed. Steady state after load allocates nothing.
 - **Data layout:** one shared unit mesh per primitive kind (cuboid, wedge, cylinder, capsule) with size in Transform.scale (non-uniform); about 8 materials, not one per entry. Level entities are Static: Transform + GlobalTransform + MeshRenderer + Visible (about 120 B), no PrevTransform. Stairs and glTF entries are the only per-entry meshes. Colliders are analytic cuboids/ramps (convex hull for wedges), tags in a Vec by collider index.
 - **Budget share:** 0 per frame; the stress field (2,000 boxes) must change CPU frame time by < 0.05 ms outside extract (performance.md L4) and draw calls by < 20 (instance merge).
-- **v4:** ArcWall adds ≤ 48 box colliders per 360° at 7.5° steps (the test course has ≤ 6 arcs, ≤ 120 colliders); AO mask pass is 6 overlap tests per static box at load (≈ 40 ms for 2,000 boxes; the stress-level load target moves from 100 ms to ≤ 140 ms with AO on, still far inside the S7 1 s reload gate; measured in R-135).
+- **0.4:** ArcWall adds ≤ 48 box colliders per 360° at 7.5° steps (the test course has ≤ 6 arcs, ≤ 120 colliders); AO mask pass is 6 overlap tests per static box at load (≈ 40 ms for 2,000 boxes; the stress-level load target moves from 100 ms to ≤ 140 ms with AO on, still far inside the S7 1 s reload gate; measured in R-135).
 - **Measured by:** load-time bench in the scenario harness (2,000-box Repeat), instance and draw-call counts on the stress level (tier-1 gate), CPU asset bytes after load, a reload-twice test checks RSS does not grow.

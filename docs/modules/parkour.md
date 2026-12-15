@@ -1,6 +1,6 @@
 # module: parkour (the default moveset)
 
-Layer L3, feature `parkour` (default on). Depends on: character (Move runtime, motor), physics, input (InputFrame), time, config. Status: APPROVED 2026-12-14 (see decisions.md); **v4 (D22, D23): re-expressed as `Move` impls composed by `moveset!`, plus AirDash, boost pad, wall-run v4, rail family sketch.** Signatures are sketches (no bodies).
+Layer L3, feature `parkour` (default on). Depends on: character (Move runtime, motor), physics, input (InputFrame), time, config. Status: APPROVED 2026-12-14 (see decisions.md); **0.4 (D22, D23): re-expressed as `Move` impls composed by `moveset!`, plus AirDash, boost pad, wall-run 0.4, rail family sketch.** Signatures are sketches (no bodies).
 
 A game uses this set as is, tunes it (`tuning.ron` / a profile), overrides single moves, or replaces the whole set. The spec of every move is `movement.md`.
 
@@ -10,8 +10,8 @@ A game uses this set as is, tunes it (`tuning.ron` / a profile), overrides singl
 pub struct Ground;     pub struct GroundState { pub stance: Stance }                    // Stand / Crouch / Slide are sub-state: shared motor path (D10 two-level)
 pub struct Airborne;   pub struct AirState { pub jumped: bool }
 pub struct Jump;       // Instant: v.y = v0, consume buffer + coyote, then Airborne{jumped}
-pub struct AirDash;    pub struct DashState { pub dir: Vec3, pub t: f32, pub v_start: f32, pub v_end: f32 }          // v4, movement.md §5.15
-pub struct WallRun;    pub struct WallRunState { pub side: Side, pub wall: WallId, pub normal: Vec3, pub tangent: Vec3, pub turned: f32 }   // v4: smoothed normal, curved walls
+pub struct AirDash;    pub struct DashState { pub dir: Vec3, pub t: f32, pub v_start: f32, pub v_end: f32 }          // 0.4, movement.md §5.15
+pub struct WallRun;    pub struct WallRunState { pub side: Side, pub wall: WallId, pub normal: Vec3, pub tangent: Vec3, pub turned: f32 }   // 0.4: smoothed normal, curved walls
 pub struct WallJump;   // Instant
 pub struct WallClimb;  pub struct WallClimbState { pub wall: WallId, pub normal: Vec3 }
 pub struct Ledge;      pub struct LedgeState { pub ledge: LedgeInfo }
@@ -27,7 +27,7 @@ pub struct WallId { pub collider: ColliderId, pub normal_q: [i8; 3] }   // same-
 // ---- the default set (generated; the macro is rinne::character::moveset!) ----
 moveset! {
     pub struct ParkourSet {
-        tun = Tunables;                           // movement.md §7 groups, plus the v4 groups
+        tun = Tunables;                           // movement.md §7 groups, plus the 0.4 groups
         local = ParkourLocal;                     // dash charges, last_wall, walljumps_left
         moves { Ground, Airborne, Jump, AirDash, WallRun, WallJump, WallClimb, Ledge, Ladder, Traversal }
         order [ Ladder, Ledge, Traversal, WallClimb, WallRun, WallJump, AirDash, Jump ]    // Ground / Airborne are entered by flow (ground contact / leaving it)
@@ -56,7 +56,7 @@ impl Detect<'_, '_> {
     pub fn mantle(&mut self, c: &CharCore, i: &MoveIntent, t: &MantleTun) -> Option<MantlePlan>;
     pub fn ledge(&mut self, c: &CharCore, i: &MoveIntent, t: &LedgeTun) -> Option<LedgeInfo>;
     pub fn wall_side(&mut self, c: &CharCore, t: &WallRunTun) -> Option<(Side, RayHit)>;
-    pub fn wall_follow(&mut self, c: &CharCore, st: &WallRunState, t: &WallRunTun) -> WallFollow;   // v4: re-probe: inward ray, fan rays, look-ahead
+    pub fn wall_follow(&mut self, c: &CharCore, st: &WallRunState, t: &WallRunTun) -> WallFollow;   // 0.4: re-probe: inward ray, fan rays, look-ahead
     pub fn wall_ahead(&mut self, c: &CharCore, reach: f32) -> Option<RayHit>;
     pub fn ladder(&mut self, c: &CharCore) -> Option<(ColliderId, Vec3, f32)>;
 }

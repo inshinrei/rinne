@@ -1,6 +1,6 @@
 # Tasks — ordered implementation plan
 
-Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds P11–P16 (D22/D23). P11–P15 land before the P10 gate; P16 is STRETCH (v5, D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred). v6 adds R-156 and R-157 (D28: hero normal map and cutout hair) after R-096 and amends R-094 and R-096. v10 adds P17 (D34): R-160 spring-bone hair after R-142, and R-161 GPU strand hair prototype, post-milestone and deferred; R-093, R-094 and R-096 use 128 joints. v11 syncs with main `339fb07` after PR #4 merged: R-002 completed, default features audio and parkour, the headless layer rule (D35). v12 syncs with main `38ded5d` after PR #5 merged: R-003 completed (logs on stderr, `RUST_LOG` fallback to `info`), R-004 accepts the `log_filter` wiring. v13 syncs with main `019e7c7` after PR #6 merged: R-004 completed, needs.md owner names shortened.** Do in order unless deps say otherwise. Sizes: S ≤ half a day, M ≈ 1–2 days, L ≈ 3–5 days. ★ = first playable. Each task ends green on `cargo fmt --check`, clippy -D warnings, `cargo test`.
+Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds P11–P16 (D22/D23). P11–P15 land before the P10 gate; P16 is STRETCH (0.5, D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred). 0.6 adds R-156 and R-157 (D28: hero normal map and cutout hair) after R-096 and amends R-094 and R-096. 0.10 adds P17 (D34): R-160 spring-bone hair after R-142, and R-161 GPU strand hair prototype, post-milestone and deferred; R-093, R-094 and R-096 use 128 joints. 0.11 syncs with main `339fb07` after PR #4 merged: R-002 completed, default features audio and parkour, the headless layer rule (D35). 0.12 syncs with main `38ded5d` after PR #5 merged: R-003 completed (logs on stderr, `RUST_LOG` fallback to `info`), R-004 accepts the `log_filter` wiring. 0.13 syncs with main `019e7c7` after PR #6 merged: R-004 completed, needs.md owner names shortened.** Do in order unless deps say otherwise. Sizes: S ≤ half a day, M ≈ 1–2 days, L ≈ 3–5 days. ★ = first playable. Each task ends green on `cargo fmt --check`, clippy -D warnings, `cargo test`.
 
 ## Overview
 
@@ -23,12 +23,12 @@ Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds P11–P16 (D22/D23). P
 | P14 Grey-box look (D23) | R-134…R-136 (3) | 1 m / 4 m grid, flat sky + fog, crease AO, neon accents |
 | P15 Feel course, checks, sign-off (D23) | R-140…R-143 (4) | feel course scene, F1–F10 checks, Ivan's feel pass, perf gate |
 | P16 STRETCH: rail interactables | R-150…R-155 (6) | approved stretch after R-142 (D24): R-150, R-151 swing bar, R-153 zipline, R-155; deferred: R-152 pole, R-154 pipe slide |
-| P9 add-on (v5) | R-096 (1) | player model import + validation |
-| P9 add-on (v6, D28) | R-156, R-157 (2) | normal-mapped skinned shader + tangent import; cutout hair + alpha-tested shadows |
-| P15 add-on (v5, D26) | R-144 (1) | ghost-run overlay, only after R-142 sign-off |
-| P17 Hair (v10, D34) | R-160, R-161 (2) | R-160 spring-bone hair, after R-142; R-161 GPU strand hair prototype, post-milestone, deferred |
+| P9 add-on (0.5) | R-096 (1) | player model import + validation |
+| P9 add-on (0.6, D28) | R-156, R-157 (2) | normal-mapped skinned shader + tangent import; cutout hair + alpha-tested shadows |
+| P15 add-on (0.5, D26) | R-144 (1) | ghost-run overlay, only after R-142 sign-off |
+| P17 Hair (0.10, D34) | R-160, R-161 (2) | R-160 spring-bone hair, after R-142; R-161 GPU strand hair prototype, post-milestone, deferred |
 
-**Totals: 107 tasks = 69 (v3) + 26 core new (P11–P15) + 6 STRETCH (P16) + 2 (v5: R-096, R-144) + 2 (v6: R-156, R-157) + 2 (v10: R-160, R-161).** Core = 99 (95 + R-096 + R-144 + R-156 + R-157). P16: 4 approved stretch, 2 deferred. P17: R-160 approved after R-142, R-161 deferred.
+**Totals: 107 tasks = 69 (0.3) + 26 core new (P11–P15) + 6 STRETCH (P16) + 2 (0.5: R-096, R-144) + 2 (0.6: R-156, R-157) + 2 (0.10: R-160, R-161).** Core = 99 (95 + R-096 + R-144 + R-156 + R-157). P16: 4 approved stretch, 2 deferred. P17: R-160 approved after R-142, R-161 deferred.
 
 Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the gate). P8 rest and P9 (+ R-096, + R-156, R-157) are the "real engine" basics. P10 closes (R-100 engine defaults, R-102 acceptance). R-144 (ghost overlay) runs after R-142 sign-off and is not a gate for R-102. P16 approved stretch (R-150, R-151, R-153, R-155) runs after R-142 and is outside the milestone gate; R-152 and R-154 are deferred. P17: R-160 (spring-bone hair) runs after R-142 and is outside the milestone gate; R-161 (GPU strand hair prototype) is post-milestone and deferred.
 
@@ -63,7 +63,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: RON load/save with version + defaults-on-missing. `rinne.ron` is resolved beside the executable (`target/debug/` under `cargo run`), and `RINNE_CONFIG`, when set and non-empty, names another file
 - API: config.md `EngineConfig` (`load_or_create`), `LoadedConfig`, `ConfigError`, `ConfigErrorKind`, `load`, `save`; gameplay.md `config_path`
 - Deps: R-002
-- Accept: Deleting `rinne.ron` beside the executable recreates it. `RINNE_CONFIG` names another file (the tests use it). `EngineConfig` is `#[serde(default, deny_unknown_fields)]`, so a missing `version` or `log_filter` takes its default and a missing `log_filter` loads as `info`. A leading UTF-8 BOM is ignored. A typo prints `path:line:col: msg` on stderr with `eprintln!` and exits 1, and leaves the file. A file with another `version` reports the version, even when it has unknown fields. `save` writes a unique tmp file beside the target and renames it; the tmp file is removed when the write or rename fails. A first-run write refused with a permission or read-only error prints a warning and the game continues with the defaults, and the file stays missing. A missing directory, or a parent that is a file, is a startup error that exits 1. A unit test round-trips. The game passes `EngineConfig.log_filter` to `init_logging`. `RUST_LOG` still overrides. `log_filter` is checked with `EnvFilter::try_new`; an empty, blank, or bad `log_filter` falls back to `info` with a message. An invalid `RUST_LOG` falls back to the config's `log_filter`. Config is cold startup code: nothing on the tick or frame path
+- Accept: Deleting `rinne.ron` beside the executable recreates it. `RINNE_CONFIG` names another file (the tests use it). `EngineConfig` is `#[serde(default, deny_unknown_fields)]`, so a missing `version` or `log_filter` takes its default and a missing `log_filter` loads as `info`. A leading UTF-8 BOM is ignored. A typo prints `path:line:col: msg` on stderr with `eprintln!` and exits 1, and leaves the file. A file with another `version` reports the version, even when it has unknown fields. `save` writes a unique tmp file beside the target and renames it; the tmp file is removed when the write or rename fails. A first-run write refused with a permission or read-only error prints a warning and the game continues with the defaults, and the file stays missing. A missing directory, or a parent that is a file, is a startup error that exits 1. A unit test round-trips. The game passes `EngineConfig.log_filter` to `init_logging`. `RUST_LOG` still overrides. `log_filter` is checked with `EnvFilter::try_new`; an empty, blank, or bad `log_filter` falls back to `info` with a message. An invalid `RUST_LOG` falls back to the config's `log_filter`. Config is cold startup code: nothing on the tick or frame path. Follow-up: `config_is_beside_the_executable_not_the_working_directory` in `games/test-a16277/tests/config.rs` copies the binary and then execs it, and in a parallel release test run on Linux it can fail with `ETXTBSY` ("Text file busy"). Fix: retry the spawn a few times on `ETXTBSY`, or hard-link the binary instead of copying it
 
 ### R-005 mem module: arenas, pools, buffers, budgets · S
 - Status: completed 2026-12-15 (pull request 7)
@@ -78,20 +78,21 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: `CountingAlloc` (per-thread const thread-locals, never allocates), `AllocTag` scopes, `NoAllocGuard` with `RINNE_ALLOC_TRAP`, closure-form `assert_zero_alloc`, capacity-freeze check
 - API: diagnostics.md `CountingAlloc`, `AllocStats`, `AllocTag`, `alloc_scope`, `NoAllocGuard`, `testing::assert_zero_alloc`
 - Deps: R-005
-- Accept: A test binary with its own `#[global_allocator]` proves: a `Vec::push` growth inside the guard is detected; a pre-sized `Scratch` loop passes; an allocation on another thread is not counted; tagged scopes attribute to the innermost tag; counting overhead ≤ 25 ns per allocation; runs on macOS and Linux CI; the harness covers `Pool::remove` after the pool has grown past its `with_capacity` reserve and proves it allocates nothing
+- Accept: A test binary with its own `#[global_allocator]` proves: a `Vec::push` growth inside the guard is detected; a pre-sized `Scratch` loop passes; an allocation on another thread is not counted; tagged scopes attribute to the innermost tag; counting overhead ≤ 25 ns per allocation; runs on macOS and Linux CI; the harness covers `Pool::remove` after the pool has grown past its `with_capacity` reserve and proves it allocates nothing. Merged in pull request 8 (main `6102588`): `CountingAlloc` forwards `alloc_zeroed` to `System` and counts it as one alloc; `NoAllocGuard` is `!Send` and `#[must_use]`, and its drop panics with the label unless the thread is already panicking; `RINNE_ALLOC_TRAP=1` writes `rinne: alloc while NoAllocGuard armed` to stderr on unix, then aborts; `CountingAlloc` is always compiled, and the `alloc-count` feature only decides which binaries install it (the test game under `--features alloc-count`, `tests/alloc_count.rs` always; CI runs both). `pool_remove_after_growth_allocates_nothing` drains the whole pool under the guard and fails if the R-005 free-list fix is reverted. The capacity-freeze check moved to R-046
 - Note: a dealloc while the guard is armed counts, including dropping a `Vec` allocated before the guard. `AllocStats.bytes` is requested size, not bytes still live
 - Perf: this is the instrument for S11 and S12; later tasks may not claim "no allocations" without it
 
 ### R-007 Criterion benches + A/B script · M
 - Status: completed 2026-12-15 (pull request 9)
-- Goal: criterion in `crates/rinne/benches/` (dev-dependency, `harness = false`), `[profile.bench]`, `scripts/perf.sh <base-ref>` (build base and head, run interleaved, compare medians and CIs with critcmp), `perf/baseline.ron` (query counts per scenario, size table), CI tier-2 job (same-job A/B)
+- Goal: criterion in `crates/rinne/benches/` (dev-dependency, `harness = false`), `[profile.bench]`, `scripts/perf.sh <base-ref>` (build base and head, run base then head, compare criterion medians and 95 % CIs; critcmp table only when installed), `perf/baseline.ron` (query counts per scenario, size table), CI tier-2 job (same-job A/B)
 - API: performance.md §7.2, §7.6, §7.8; first benches: `scope_overhead`, `arena_alloc`, `pool_insert_remove` (others arrive with their modules)
 - Deps: R-005, R-008, R-009
-- Accept: `cargo bench` runs on macOS; `scripts/perf.sh main` prints median ± 95 % CI per bench and fails on > +10 % with non-overlapping CIs (local) or > +30 % (CI mode); the script prints the benchmark-honesty checklist; a CI job runs A/B on a PR
+- Accept: `cargo bench` runs on macOS; `scripts/perf.sh main` prints median ± 95 % CI per bench and fails on > +10 % with non-overlapping CIs (local) or > +30 % (CI mode); the script prints the benchmark-honesty checklist; a CI job runs A/B on a PR. Merged in pull request 9 (main `2f4fab4`): `crates/rinne/benches/perf.rs` holds `arena_alloc`, `pool_insert_remove` and `pool_churn_1024`; `[profile.bench]` inherits release with `debug = 1`. `scripts/perf.sh <base-ref> [--ci]` builds base and head with `--locked` in separate temp target dirs, runs base then head (not interleaved), and compares criterion medians and 95 % CIs itself; `scripts/perf.sh --check <base-dir> <head-dir> [--ci]` compares existing criterion dirs. Local mode fails on > +10 % with non-overlapping CIs, `--ci` fails on > +30 % and prints a `::warning::` annotation above +10 %; a bench missing on head fails, a bench only on head passes, and no benches at all fails. `--ci` mode runs in the `perf-tier2` job on pull requests, with a 20-minute timeout. `perf/baseline.ron` is an empty scaffold (`queries: {}, sizes: {}`) that rejects unknown fields. The thresholds are read from the §7.6 table. Optional follow-ups from the review: N8, run base and head interleaved or in a reverse-order second round, because the same base code measured 1083 ns in one session and 1459 ns in the next; N10, move the two inline Python programs out of bash heredocs (a quoting risk on macOS bash 3.2) into a separate script; N11, the bench ids are doubled (`arena_alloc/arena_alloc`), so rename them in one PR if at all; N14, the CI annotation reads `::warning::warning: …`
 - Perf: thresholds live in performance.md §7.6 and nowhere else
 - Note: `scope_overhead` is not in this change. `scope!` is R-008. Shipped benches are `arena_alloc`, `pool_insert_remove`, and `pool_churn_1024`. `[profile.bench]` is set. The other profiles in performance.md §7.7 stay with R-009. `critcmp` is not installed in CI. The job's median lines come from this script. The critcmp table is printed only when `critcmp` is on `PATH`.
 
 ### R-008 Profiling scopes core · S
+- Status: completed 2026-12-15 (pull request 10), except the manual Tracy check. R-033 is the first task with real phases, and it confirms the zones appear in Tracy.
 - Goal: `scope!` → `SpanRing` record (+ Tracy zone with feature `tracy`), `Counter` enum, `Diagnostics` with 8,192-sample rings; no tracing spans in the tick
 - API: diagnostics.md `scope!`, `SpanRing`, `Counter`, `Diagnostics::{set, record_frame, percentile}`
 - Deps: R-005, R-006
@@ -102,7 +103,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: `[profile.*]` from performance.md §7.7, `.cargo/config.toml` (`target-cpu=apple-m1` on aarch64-apple-darwin), size-assert test scaffold (each type in §4.1 gets its `const _: () = assert!(..)` when the type is created), CI job `perf-tier1` (zero-alloc harness, size asserts, capacity freeze, `Box<dyn` grep)
 - API: performance.md §4.1, §7.6, §7.7
 - Deps: R-002, R-006
-- Accept: `cargo build --release` uses lto fat, 1 codegen unit, panic abort (a test reads the resolved profile); `cargo test` runs on macOS and Linux with the default test profile (unwind); lto fat vs thin build time and runtime difference recorded in the task notes; tier-1 job green
+- Accept: `cargo build --release` uses lto fat, 1 codegen unit, panic abort (a test reads the resolved profile); `cargo test` runs on macOS and Linux with the default test profile (unwind); lto fat vs thin build time and runtime difference recorded in the task notes; tier-1 job green. From R-007 (N13): `perf/baseline.ron` is still the empty scaffold (`queries: {}, sizes: {}`); fill its `sizes` table with the §4.1 sizes here. The `queries` counts are filled by the first task that counts queries. From R-008 (N10): a Miri job next to tier-1 runs `cargo +nightly miri test -p rinne --test scopes`
 - Perf: any later PR that changes a §4.1 size edits the table in the same PR
 
 ## P1 — Window and first pixels
@@ -136,7 +137,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: first GPU timings of the opaque pass at 2560×1440 recorded in the task notes (target ≤ 2.0 ms p99 with MSAA, performance.md §2.3)
 
 ### R-014 Greybox grid material · S
-- Goal: Triplanar world grid in lit.wgsl (v3 spec 1 m / 0.25 m; **superseded by R-134 to 1 m minor / 4 m major**; build it with the v4 `GridParams` fields from the start)
+- Goal: Triplanar world grid in lit.wgsl (0.3 spec 1 m / 0.25 m; **superseded by R-134 to 1 m minor / 4 m major**; build it with the 0.4 `GridParams` fields from the start)
 - API: render.md `GridParams`
 - Deps: R-013
 - Accept: Grid lines continuous across adjacent boxes; 1 m squares measurable
@@ -210,14 +211,14 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: Wrap every phase and system in performance.md §2.2 with `scope!` using the table's names; tracy feature on
 - API: diagnostics.md `scope!`
 - Deps: R-031, R-008
-- Accept: `cargo run --features tracy` shows frame with phases in Tracy
+- Accept: `cargo run --features tracy` shows frame with phases in Tracy. This is the manual Tracy check left from R-008. A new phase name is added to `SCOPE_NAMES` and to performance.md §2.2 in the same PR; the const check rejects any other literal
 
 ### R-034 Frame, alloc and budget overlay · M
 - Goal: Stats panel perf rows: CPU rows vs budget bars (§2.2), p50/p99 over 8,192 frames, allocs per tick and per frame by tag, arena high-water, ring usage, queries/tick, draw calls, instances, asset bytes, RSS, overflow drops; red when over budget
 - API: ui.md Stats panel; diagnostics.md `Counter`, `Diagnostics`
 - Deps: R-031, R-006, R-008
 - Accept: F1 shows the rows; a scope made artificially slow turns its row red; with the UI hidden, frame allocs outside the Wgpu tag are 0; with panels open the Ui-tagged allocs per frame are measured and written to `perf/baseline.ron` (cap = baseline + 10 %); a headless 600-frame UI draw shows no alloc growth
-- Perf: the overlay's own cost is a row (`frame.diag` ≤ 0.05 ms)
+- Perf: the overlay's own cost is a row (`frame.diag` ≤ 0.05 ms). `percentile` on a full 8,192-sample ring is about 15 µs (copy plus `select_nth`). p50 and p99 every frame spend about 30 µs of the 40 µs diagnostics budget. Refresh those two at 4 Hz or less, or add one `percentiles` call that copies the ring once
 
 ## P4 — Physics and controller core
 
@@ -267,13 +268,13 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: Sim without window, ScriptStep runner, trace hash, run at 60/120 Hz
 - API: tooling.md `Sim`, `ScriptStep`, `TraceRow`
 - Deps: R-045
-- Accept: `cargo test` runs walk/slope/step scenarios headless on macOS + Linux CI
+- Accept: `cargo test` runs walk/slope/step scenarios headless on macOS + Linux CI. With feature `tracy`, the zero-alloc warm-up hits every `scope!` call site first: the Tracy location allocates once on first use. Capacity-freeze check (moved from R-006): `tooling::testing::assert_zero_alloc_ticks` snapshots every `Scratch`/`Vec` capacity registered with `Freeze` after warm-up and requires equality at the end (performance.md §7.1). Deferred from R-006 (N2): a nested `NoAllocGuard` whose drop sees a violation sets the guard depth to 0, which disarms the outer guard; if the inner panic is caught, the outer guard no longer detects anything. Fix it here if nested guards are used after a caught failure: restore the depth from before the inner guard and exclude the panic allocation another way. Deferred from R-006 (N7): `thread_stats` has no total across tags and no reset, and `AllocStats` has no `PartialEq` or `Sub`, so callers diff snapshots by hand; add them here or in R-008 if needed
 - Perf: `Sim::step` passes `assert_zero_alloc_ticks` on every scenario (warm-up 240 ticks); `perf/baseline.ron` records queries per scenario; trace and recorder buffers are pre-reserved
 
 ## P5 — Base moves
 
 ### R-050 Mode FSM + events + LocomotionPose · M
-- Goal: First two moves (Ground, Airborne) as `Move` impls in `ParkourSet` on the D22 runtime, MovementEvent stream, pose (v4: no hand-written mode fn; no `Mode` match outside `moveset!`)
+- Goal: First two moves (Ground, Airborne) as `Move` impls in `ParkourSet` on the D22 runtime, MovementEvent stream, pose (0.4: no hand-written mode fn; no `Mode` match outside `moveset!`)
 - API: character.md `Move`, `MoveSet`; parkour.md `ParkourSet`, `MovementEvent`; animation.md `LocomotionPose`, `PlaceholderVisual`
 - Deps: R-046, R-110, R-112, R-113
 - Accept: Character panel shows mode + last 20 events; capsule colour changes by mode
@@ -347,7 +348,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: Z5: shimmy stops at gap and at 30°+ bend; climb-up blocked under ceiling; crouch drops; back+jump kicks off
 
 ### R-065 Wall run · M
-- Goal: movement.md §5.9 baseline wall run on straight walls, engine defaults (**v4 upgrades are R-118 and R-119**)
+- Goal: movement.md §5.9 baseline wall run on straight walls, engine defaults (**0.4 upgrades are R-118 and R-119**)
 - API: `Detect::wall_side`, `Mode::WallRun`, `WallRunTun`
 - Deps: R-051
 - Accept: Z7: run ≥ 1.0 s along wall; ends at gap; `no_wallrun` wall rejects; timeout drops
@@ -438,7 +439,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: assets.md `load_gltf`, `spawn_gltf`; level.md `Entry::Gltf`
 - Deps: R-041
 - Accept: A Khronos sample (e.g. Duck/Box) shows in the range with correct orientation/scale
-- Perf: shared vertex/index buffers per format (performance.md G-6); CPU mesh data freed after upload and collider build (A2); GPU vertex 32 B static, 48 B skinned (v6, was 40 B)
+- Perf: shared vertex/index buffers per format (performance.md G-6); CPU mesh data freed after upload and collider build (A2); GPU vertex 32 B static, 48 B skinned (0.6, was 40 B)
 
 ### R-083 Hot reload: shaders, textures, glTF · S
 - Goal: Rebuild pipelines / re-upload on change, keep old on error
@@ -489,7 +490,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: `advance` allocates 0 and takes ≤ 0.10 ms for up to 128 joints × 2 clips (D34; was 64) (bench `anim_advance_64` target 0.05 ms); `AnimScratch` is fixed arrays
 
 ### R-094 GPU skinning · M
-- Goal: lit_skinned.wgsl, palette storage buffer. v6 (D28): use the 48 B skinned vertex with the tangent attribute (Snorm16x4 at offset 32; default (1, 0, 0, 1) when the GLB has none) and add `PipelineKey` with `LitSkinned` / `ShadowSkinned`; the normal-mapped and cutout variants come in R-156 and R-157
+- Goal: lit_skinned.wgsl, palette storage buffer. 0.6 (D28): use the 48 B skinned vertex with the tangent attribute (Snorm16x4 at offset 32; default (1, 0, 0, 1) when the GLB has none) and add `PipelineKey` with `LitSkinned` / `ShadowSkinned`; the normal-mapped and cutout variants come in R-156 and R-157
 - API: render.md `DrawItem.palette_base`, `PipelineKey`; skinned vertex layout (render.md §Hero character)
 - Deps: R-093
 - Accept: CesiumMan renders skinned and matches debug skeleton
@@ -499,18 +500,18 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: `CharacterAnimator` impl mapping LocomotionPose → idle/walk/run clips on a sample model. Player model timing and spec: [character-model.md](character-model.md); Ivan's model is wanted (not required) by this task and plugs in by changing `character.ron` only. Missing minimum clips fall back to the nearest clip with a warning
 - API: animation.md `CharacterAnimator`
 - Deps: R-094, R-050
-- Accept: Sample model replaces the capsule visual; walks/runs with speed; sim unchanged (replay hash identical). v4: IK and lean arrive in R-129, flourishes in R-123
+- Accept: Sample model replaces the capsule visual; walks/runs with speed; sim unchanged (replay hash identical). 0.4: IK and lean arrive in R-129, flourishes in R-123
 - Perf: sim trace hash identical with Placeholder and Skinned visual; `Visual` is an enum, no Box<dyn>
 
 ### R-096 Player model import + validation · S
 - Goal: data-only player visual: `assets/character.ron` names the GLB, clip map and bone map; a debug-build subcommand `validate-character <file.glb>` (feature `dev`) checks the model against [character-model.md](character-model.md) §2 and §4 and prints a report
 - API: character-model.md `CharacterDesc`, validator checks; animation.md `MAX_JOINTS`
 - Deps: R-092, R-093, R-095
-- Accept: swapping the model or the stand-in is a change of `character.ron` (or the GLB file) and needs no code change; the validator fails with a named check on: > 128 joints (D34; was 64), > 4 weights per vertex, height outside 1.80 m ±5 %, non-unit scale, wrong facing, missing required bone or socket, forbidden extension (incl. KHR_mesh_quantization and EXT_meshopt_compression), missing minimum clip (`idle`, `walk`, `run`, `jump_start`, `fall`, `land`), **v6 (D28): > 40,000 triangles, > 2 materials, texture > 2048², a normal map without `TANGENT`, a cutout hair material that is not `alphaMode` MASK + `doubleSided`, `alphaMode` BLEND on any material**; warns on missing full-set clips and non-PNG images; prints an info note when triangles < 30,000 (below the 30–40k target). Unit tests use one fixture per error. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record
+- Accept: swapping the model or the stand-in is a change of `character.ron` (or the GLB file) and needs no code change; the validator fails with a named check on: > 128 joints (D34; was 64), > 4 weights per vertex, height outside 1.80 m ±5 %, non-unit scale, wrong facing, missing required bone or socket, forbidden extension (incl. KHR_mesh_quantization and EXT_meshopt_compression), missing minimum clip (`idle`, `walk`, `run`, `jump_start`, `fall`, `land`), **0.6 (D28): > 40,000 triangles, > 2 materials, texture > 2048², a normal map without `TANGENT`, a cutout hair material that is not `alphaMode` MASK + `doubleSided`, `alphaMode` BLEND on any material**; warns on missing full-set clips and non-PNG images; prints an info note when triangles < 30,000 (below the 30–40k target). Unit tests use one fixture per error. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record
 - Perf: validator is offline (no runtime cost); skinned model load ≤ 50 ms including PNG decode of 2 × 2048² (measure; if PNG decode alone exceeds it, record the number and raise it here with a reason); the model stays inside the D28 character budget (≤ 40k tris, ≤ 2 materials, ≤ 2048² textures); textures are decoded, uploaded and released one at a time (CPU cache ≤ 32 MiB, performance.md §3.3)
 
 ### R-156 Normal-mapped skinned shader + tangent import · M
-- Status: v6, D28 (extends D6, does not overturn it)
+- Status: 0.6, D28 (extends D6, does not overturn it)
 - Goal: import glTF `TANGENT` and `normalTexture`; `lit_skinned_normal` variant that skins the tangent, builds the TBN and applies the tangent-space normal to the existing Lambert + hemisphere lighting; linear (non-sRGB) upload of the normal map; mips generated at load if absent. No runtime tangent generation: a normal map without tangents is a load error
 - API: assets.md `MeshData.tangents`, `AssetError::MissingTangents`; render.md `Material.normal_tex`, `PipelineKey::LitSkinnedNormal`, `pick_pipeline`; 48 B skinned vertex
 - Deps: R-094, R-092
@@ -518,7 +519,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: 0 allocations per frame in extract/encode (Ours tag); no per-frame GPU creation (`GpuCreations` = 0); G9 (hero body skinning + normal-mapped shading) ≤ 0.08 ms GPU p99 at 2560×1440 MSAA 4× on M1; hero textures ≤ 42.7 MiB with mips; load uploads and releases one texture at a time
 
 ### R-157 Cutout hair pipeline + alpha-tested shadows · M
-- Status: v6, D28
+- Status: 0.6, D28
 - Goal: material flags from glTF (`alphaMode` MASK + `alphaCutoff`, `doubleSided`; BLEND rejected); `lit_skinned_cutout`: alpha test, alpha-to-coverage under MSAA 4×, two-sided with flipped normal/tangent on back faces, depth write on; `shadow_skinned_cutout`: alpha test with the same cutoff in the shadow pass, no culling
 - API: render.md `AlphaMode`, `Material.alpha`, `Material.double_sided`, `PipelineKey::LitSkinnedCutout`, `PipelineKey::ShadowSkinnedCutout`; assets.md `AssetError::BlendedTransparency`
 - Deps: R-156, R-080, R-081
@@ -544,7 +545,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: —
 - Deps: all core tasks (P0–P15; P16 only if picked)
 - Accept: Every criterion in goals.md checked with evidence (video/replay file), including feel goals S19–S26 (R-141 report)
-- Perf: performance.md §2.2 and §2.3 filled with measured numbers (incl. rows F9, G6–G8); S11–S18 checked with evidence
+- Perf: performance.md §2.2 and §2.3 filled with measured numbers (incl. rows F9, G6–G8); S11–S18 checked with evidence. The tier-3 run checks `scope_overhead` ≤ 50 ns on aarch64 macOS. Hosted Linux is not that gate: the x86 path is two `Instant` reads and measured about 50 ns in CI and higher on a loaded box
 
 ## P11 — Customizable character core (D22)
 
@@ -587,12 +588,12 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 
 ### R-115 Ground, air and jump feel · M
 - Goal: movement.md §4.1: heading turn rate, air steering, overspeed decay, auto_run, jump apex hang, all in the feel profile
-- API: `GroundTun`, `AirTun`, `JumpTun` v4 fields; feel.md §2.1–2.2
+- API: `GroundTun`, `AirTun`, `JumpTun` 0.4 fields; feel.md §2.1–2.2
 - Deps: R-051, R-111, R-112
 - Accept: Feel checks F1–F3 pass on `feel.ron`: steady 8.0 ±3 % m/s (ref 01 0:15); 90 % speed in ≤ 0.2 s (ref 02 0:24); jump apex 2.6 ±0.1 m, airtime 1.1–1.3 s (ref 02 0:12–0:14); engine-default zones Z1–Z11 still pass
 - Perf: 0 new queries; added step cost ≤ 0.01 ms; scenario runs under `assert_zero_alloc_ticks`
 
-### R-116 Landing classes v4 and landing roll · S
+### R-116 Landing classes 0.4 and landing roll · S
 - Goal: movement.md §5.5/§4.1: soft ≤ 10, free zone 10–11.5, hard ≥ 11.5 m/s; roll window 0.25 s, 100 % speed kept, roll pops to run, `RollIn` flourish hook
 - API: `LandTun`, `Landed(LandKind)`; feel.md §2.3
 - Deps: R-052, R-115
@@ -601,14 +602,14 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 
 ### R-117 Level entries: ArcWall, Pad, accent field · M
 - Goal: level.md `ArcWall` (7.5° facets, mesh and collider from one table), `Pad` (sensor volume), optional `accent`, `SensorKind::BoostPad`
-- API: level.md v4 entries; physics.md `SensorKind`
+- API: level.md 0.4 entries; physics.md `SensorKind`
 - Deps: R-041, R-040
 - Accept: A 90° concave and a 90° convex ArcWall (R = 6 m) load, render and collide with matching numbers; hot reload keeps the player; ≤ 48 colliders per 360°; a validation error for radius ≤ 0 shows path
 - Perf: load adds 0 steady-state allocations; collider chain pre-reserved from the description; stress level load ≤ 140 ms (level.md)
 
-### R-118 Wall run v4: gravity curve, entry window, kick · M
-- Goal: movement.md §5.9 v4: three-phase gravity (arc 0.35, plateau, smoothstep to 1.0 at τ=1), entry window 20–45°, entry kick ≥ 60° with jump, speed floor (never reduces speed), `wallrun.fall_exit_vy`
-- API: `WallRunTun` v4; feel.md §2.4
+### R-118 Wall run 0.4: gravity curve, entry window, kick · M
+- Goal: movement.md §5.9 0.4: three-phase gravity (arc 0.35, plateau, smoothstep to 1.0 at τ=1), entry window 20–45°, entry kick ≥ 60° with jump, speed floor (never reduces speed), `wallrun.fall_exit_vy`
+- API: `WallRunTun` 0.4; feel.md §2.4
 - Deps: R-065, R-111, R-112, R-115
 - Accept: F4: entry at 30° gives 1.8–2.4 s of wall run with speed loss ≤ 5 % (ref 02 0:04–0:07); the character rises along an arc then plateaus then drops (compare the three phases with 02 0:04–0:07 frame by frame); entry at 15° or 60° is rejected as specified; wall-jump chain of 5 works (ref 03 0:43–0:47)
 - Perf: ≤ 2 rays per tick on straight walls (unchanged); no per-tick allocation
@@ -732,7 +733,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: no budget row changes without the PR buying them back
 
 ### R-143 Feel perf gate · S
-- Goal: measure the v4 rows (F9, G6–G8, T3/F2/F3 changes), stress field with FX on, size asserts, soak
+- Goal: measure the 0.4 rows (F9, G6–G8, T3/F2/F3 changes), stress field with FX on, size asserts, soak
 - API: performance.md §2.2, §2.3, §4.1
 - Deps: R-141, R-084, R-085
 - Accept: Measured values written next to the targets; T/F rows ≤ budget, GPU ≤ 3.43 ms planned (cap 4.0); RSS growth ≤ 1 MiB per 10 min with FX running; size asserts for `Mode`, `FeelState`, `AnimOut`, `Dust`, `TrailPoint` present
@@ -788,7 +789,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: Swing bar and zipline are reachable in Z17 and have a scenario test at 60 and 120 Hz; deferred kinds are absent from the zone
 - Perf: scenarios under `assert_zero_alloc_ticks`
 
-## P15 add-on (v5) — after R-142
+## P15 add-on (0.5) — after R-142
 
 ### R-144 Ghost-run overlay · S
 - Status: approved, only after R-142 sign-off (D26)
@@ -798,7 +799,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: the ghost follows the recorded path frame-accurately and never changes the live sim (replay hash identical with and without it); toggle hides it
 - Perf: 1 extra draw call (≤ 150 cap holds), 0 allocations per frame, ghost pose sampled from the replay buffer, no physics
 
-## P17 — Hair (v10, D34)
+## P17 — Hair (0.10, D34)
 
 ### R-160 Spring-bone hair · after R-142 · M
 - Status: approved (D34), after the R-142 feel sign-off; outside the milestone gate. Until then hair bones follow the head rigidly (bind pose)

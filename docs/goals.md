@@ -1,13 +1,13 @@
-# Goals — milestone 1 "Parkour on a grey range" (v4: reference-feel pass, D22/D23)
+# Goals — milestone 1 "Parkour on a grey range" (0.4: reference-feel pass, D22/D23)
 
 ## Goal
 A Rinne build where a placeholder capsule character performs the full base parkour moveset (movement.md) on the test range (game.md), with every subsystem a real engine needs present in its smallest solid form, and a clean seam for a skinned character later.
 
 ## In scope
-- Moves: walk, sprint, crouch, slide, jump (coyote, buffer, variable height), fall, landing (soft/hard/roll), vault, mantle, ledge grab/hang/shimmy/climb-up/drop, wall run (v4: arc gravity, curved walls, camera roll), wall jump, wall climb, ladder, beam, step-up/stairs, slopes, **air dash (our own design), boost pads**.
-- Feel (v4, D23): the test game's movement, animation and traversal match the reference feel on `profiles/feel.ron` (feel.md): momentum rules, camera feel (elastic lag, FOV kick, roll, tight pull-in, impact shake), feel FX (speed lines, trails, dust), procedural lean + hand/foot IK, flourish slots. Numbers are estimates from reference footage, tuned with Ivan (R-142).
-- Customization (v4, D22): a game changes feel by a RON profile and adds moves by a `Move` impl composed with `moveset!`, with no engine edit and no runtime cost.
-- Look (v4): grey-box world, grid 1 m / 4 m, neon accents per interactable type, one shadow, flat sky, optional fog, crease AO.
+- Moves: walk, sprint, crouch, slide, jump (coyote, buffer, variable height), fall, landing (soft/hard/roll), vault, mantle, ledge grab/hang/shimmy/climb-up/drop, wall run (0.4: arc gravity, curved walls, camera roll), wall jump, wall climb, ladder, beam, step-up/stairs, slopes, **air dash (our own design), boost pads**.
+- Feel (0.4, D23): the test game's movement, animation and traversal match the reference feel on `profiles/feel.ron` (feel.md): momentum rules, camera feel (elastic lag, FOV kick, roll, tight pull-in, impact shake), feel FX (speed lines, trails, dust), procedural lean + hand/foot IK, flourish slots. Numbers are estimates from reference footage, tuned with Ivan (R-142).
+- Customization (0.4, D22): a game changes feel by a RON profile and adds moves by a `Move` impl composed with `moveset!`, with no engine edit and no runtime cost.
+- Look (0.4): grey-box world, grid 1 m / 4 m, neon accents per interactable type, one shadow, flat sky, optional fog, crease AO.
 - Engine basics: app loop + fixed tick, platform window, world/ECS + hierarchy, assets (sync + hot reload), forward renderer (Lambert, grid, one shadow map, debug lines, glTF static meshes), input action map, cameras (TP/FP/Fly), physics queries (Rapier), config/RON, logging/profiling, debug UI + live tuning, level format + hot reload, replay + headless scenario tests.
 - After the movement gate: audio one-shots, skeletal playback basics on a sample model (P9).
 - Performance and memory standard (performance.md, D21): numeric CPU/GPU budgets, zero heap allocations per tick and per frame in steady state, counting allocator, criterion benches, overlay, CI gates.

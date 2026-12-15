@@ -19,7 +19,7 @@ pub enum ColliderShape { Cuboid { half: Vec3 }, Capsule { radius: f32, half_heig
 
 pub struct Sensor { pub kind: SensorKind, pub shape: ColliderShape, pub pose: Affine3A }
 #[derive(Copy, Clone)] pub enum SensorKind { Ladder { face_normal: Vec3, top_y: f32 }, Zone(u16), KillVolume,
-                       BoostPad { dir: Vec3, boost: f32, lift: f32 },     // v4: pad volume; the character reads it from SensorBuf, no query
+                       BoostPad { dir: Vec3, boost: f32, lift: f32 },     // 0.4: pad volume; the character reads it from SensorBuf, no query
                        Rail { id: u16 } /* STRETCH: index into the level's RailDef table */ }
 
 /// Reusable traversal stacks / hit buffers owned by PhysicsWorld (one per thread later). Cleared per query, capacity kept.
@@ -69,7 +69,7 @@ pub struct QueryFilter { pub exclude_sensors: bool, pub only_tags: Option<Surfac
 - **Budget share:** T4 = 0.25 ms per tick (3.0 % of 8.33 ms): ≤ 64 queries at ≤ 4 µs average. Per query on the range (~700 colliders, M1): ray ≤ 1 µs, capsule cast ≤ 5 µs, overlap ≤ 3 µs, contacts ≤ 8 µs (targets).
 - **Measured by:** `QueryStats` → `Counter::QueriesPerTick` (overlay + tier-1 baseline), scope `physics.queries`, bench `queries`, alloc harness (`0 allocs per tick`).
 
-## v4 notes (D22/D23)
+## 0.4 notes (D22/D23)
 - ArcWall = a chain of cuboid colliders (≤ 7.5° per segment); wall-run follow uses only rays and the existing sweep, so no new collider kind. Curved-wall per-tick follow costs ≤ 4 rays (movement.md §5.9): typical queries 24 → ≤ 28, cap 64 unchanged (performance.md §2.5).
 - Sensors: `SensorBuf` stays `ArrayVec<_, 8>`; a pad overlap is a pure AABB test inside the existing sensor loop (T5 0.02 ms).
 

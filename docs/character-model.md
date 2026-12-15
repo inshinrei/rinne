@@ -1,6 +1,6 @@
 # Character model handoff — player model and clips
 
-Status: v10, 2026-12-15 (D33: triangle cap suspended for authoring; D34: spring-bone hair, joint cap 128). v6, 2026-12-15 (D28: hero budget raised to 40k triangles, normal map and alpha-cutout hair cards added). v5 2026-12-14. Answers Ivan's question: **on what task do I need to give the character model?** Owner of the model: Ivan (needs.md N-E16). Conventions: meters, Y-up, right-handed, **-Z forward** ([engine.md §0](engine.md#0-conventions-d0)).
+Status: 0.10, 2026-12-15 (D33: triangle cap suspended for authoring; D34: spring-bone hair, joint cap 128). 0.6, 2026-12-15 (D28: hero budget raised to 40k triangles, normal map and alpha-cutout hair cards added). 0.5 2026-12-14. Answers Ivan's question: **on what task do I need to give the character model?** Owner of the model: Ivan (needs.md N-E16). Conventions: meters, Y-up, right-handed, **-Z forward** ([engine.md §0](engine.md#0-conventions-d0)).
 
 ## 1. When it is needed
 
@@ -81,7 +81,7 @@ Rules for every clip: 30 fps, named exactly as below, root motion policy per row
 | `idle` | yes | in-place | |
 | `walk` | yes | in-place | ≈ 3 m/s stride |
 | `run` | yes | in-place | 8 m/s target stride (feel.md) |
-| `sprint` | yes | in-place | optional in v4 (`auto_run`); may equal `run` |
+| `sprint` | yes | in-place | optional in 0.4 (`auto_run`); may equal `run` |
 | `jump_start` | no | in-place | take-off, ≈ 0.15 s |
 | `fall` | yes | in-place | airborne loop |
 | `land` | no | in-place | soft landing; hard landing may reuse it with squash |
@@ -108,7 +108,7 @@ Rules for every clip: 30 fps, named exactly as below, root motion policy per row
 
 Missing minimum clips fail the validator; missing full-set clips are warnings and fall back to the nearest clip (e.g. `wall_run_l` → `run`), so R-142 can start with a partial set.
 
-**Reference videos:** Motion reference videos and timing sheets (N-E05, N-E06, N-E07) and the v4 air dash and landing roll references (N-E13) help author the clips: contact frames, apex, hand-plant frame and total duration should match movement.md tunables.
+**Reference videos:** Motion reference videos and timing sheets (N-E05, N-E06, N-E07) and the 0.4 air dash and landing roll references (N-E13) help author the clips: contact frames, apex, hand-plant frame and total duration should match movement.md tunables.
 
 ## 4. Acceptance: import check (R-096)
 

@@ -6,7 +6,7 @@ Layer L1. Depends on: platform, serde. Status: APPROVED 2026-12-14 (see decision
 ## Types
 ```rust
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
-pub enum Action { Jump, Crouch, Sprint, Dash /*v4: air dash; default key Q, gamepad RB / R1; rebindable in input.ron*/, Interact, CameraToggle, Reset, Pause, Step, SlowMo, ToggleUi }
+pub enum Action { Jump, Crouch, Sprint, Dash /*0.4: air dash; default key Q, gamepad RB / R1; rebindable in input.ron*/, Interact, CameraToggle, Reset, Pause, Step, SlowMo, ToggleUi }
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub enum Axis2 { Move, Look }
 

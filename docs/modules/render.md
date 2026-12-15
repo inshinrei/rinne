@@ -1,6 +1,6 @@
 # module: render
 
-Layer L2. Depends on: wgpu, egui-wgpu, world, assets, platform. Status: APPROVED 2026-12-14 (see decisions.md); **v4 extends D6 (not overturns): grey-box look, neon accents, fog, flat sky, crease AO, and a small FX set (speed lines, trails, dust), scoped by D23. v6 extends D6 again (not overturns): normal-mapped skinned meshes and alpha-cutout two-sided hair, scoped by D28 (§Hero character below).** Signatures are sketches (no bodies).
+Layer L2. Depends on: wgpu, egui-wgpu, world, assets, platform. Status: APPROVED 2026-12-14 (see decisions.md); **0.4 extends D6 (not overturns): grey-box look, neon accents, fog, flat sky, crease AO, and a small FX set (speed lines, trails, dust), scoped by D23. 0.6 extends D6 again (not overturns): normal-mapped skinned meshes and alpha-cutout two-sided hair, scoped by D28 (§Hero character below).** Signatures are sketches (no bodies).
 
 
 ## Types
@@ -25,9 +25,9 @@ pub struct Hemisphere { pub sky: Vec3, pub ground: Vec3 }
 pub struct MeshRenderer { pub mesh: Handle<MeshData>, pub material: Handle<Material>, pub cast_shadow: bool }  // component
 #[derive(Clone)] pub struct Material { pub base_color: Vec4, pub base_color_tex: Option<Handle<TextureData>>,
     pub roughness: f32, pub metallic: f32, pub grid: Option<GridParams>, pub accent: AccentKind, pub unlit: bool,   // roughness/metallic still ignored (D6 A)
-    pub normal_tex: Option<Handle<TextureData>>, pub alpha: AlphaMode, pub double_sided: bool }   // v6 (D28): skinned meshes only for normal_tex and Mask
+    pub normal_tex: Option<Handle<TextureData>>, pub alpha: AlphaMode, pub double_sided: bool }   // 0.6 (D28): skinned meshes only for normal_tex and Mask
 #[derive(Copy, Clone, PartialEq)] pub enum AlphaMode { Opaque, Mask { cutoff: f32 } }   // from glTF alphaMode/alphaCutoff; BLEND is rejected at load (no blended transparency)
-pub struct GridParams { pub minor: f32 /*1.0 m*/, pub major: f32 /*4.0 m*/, pub minor_strength: f32 /*0.06*/, pub major_strength: f32 /*0.14*/, pub fade_start: f32 /*40 m: minor lines fade out*/ }   // v4: was major 1 m / minor 0.25 m
+pub struct GridParams { pub minor: f32 /*1.0 m*/, pub major: f32 /*4.0 m*/, pub minor_strength: f32 /*0.06*/, pub major_strength: f32 /*0.14*/, pub fade_start: f32 /*40 m: minor lines fade out*/ }   // 0.4: was major 1 m / minor 0.25 m
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize)] pub enum AccentKind { None, BoostPad, WallRun, Rail, Ledge, Ladder, Beam, Hazard }   // 4 bits in DrawItem.flags; colour from the palette table (below)
 pub struct Fog { pub color: Vec3, pub density: f32 /*exp2; 0 = off; default 0.004*/ , pub start: f32 /*40 m*/ }
 
@@ -58,7 +58,7 @@ pub struct GpuRings { pub transforms: FrameRing /* 4,096 x 48 B */, pub lines: F
 pub struct GpuFactory { creations: u32 }   // all create_buffer/texture/bind_group/pipeline calls go through it; Counter::GpuCreations must be 0 per frame in steady state
 pub struct GpuTimers { /* QuerySet + resolve buffer + 3-slot readback ring; feature TIMESTAMP_QUERY */ }
 
-// ---- v4 FX (presentation only; fixed capacities; never feeds sim) ----
+// ---- 0.4 FX (presentation only; fixed capacities; never feeds sim) ----
 pub struct FxApi { pub speed_lines: SpeedLines, pub trails: [TrailEmitter; 4], pub dust: DustPool }
 pub struct SpeedLines { pub intensity: f32 /*0..1, from speed and kicks*/, pub tint: Vec3, pub count: u32 /*48*/ }         // procedural radial streaks in a fullscreen draw, no texture
 pub struct TrailEmitter { pub points: [TrailPoint; 24], pub head: u8, pub len: u8, pub life: f32 /*0.35 s*/, pub color: Vec3, pub emitting: bool }   // ring of ribbon points
@@ -75,10 +75,10 @@ pub mod primitives { pub fn cuboid(size: Vec3) -> MeshData; pub fn wedge(size: V
 ## Passes (fixed, no graph)
 | # | Pass | Target | Notes |
 |---|---|---|---|
-| 1 | Shadow | 2048² Depth32Float | sun ortho, 60 m box snapped to texels around camera; front-face culling + slope bias. **v6:** skinned casters use `shadow_skinned`; cutout hair uses `shadow_skinned_cutout` (samples base-colour alpha, discards below the cutoff, no culling) |
-| 2 | Opaque | MSAA 4× color (sRGB) + Depth32Float | **v6:** skinned draws first among the opaque draws: `lit_skinned` / `lit_skinned_normal` (body), then `lit_skinned_cutout` (hair: alpha test + alpha-to-coverage, two-sided, depth write on). `lit.wgsl`: Lambert + hemisphere ambient + 3×3 PCF; triplanar world grid when `grid` set; emissive accent; crease AO from the instance mask; exp2 fog. **v4:** after the opaque draws, in the same pass: `fx_trail.wgsl` (additive ribbons) and `fx_dust.wgsl` (alpha billboards), depth-tested, no depth write, 2 draw calls; then the AO contact decals (1 instanced draw, multiply) |
+| 1 | Shadow | 2048² Depth32Float | sun ortho, 60 m box snapped to texels around camera; front-face culling + slope bias. **0.6:** skinned casters use `shadow_skinned`; cutout hair uses `shadow_skinned_cutout` (samples base-colour alpha, discards below the cutoff, no culling) |
+| 2 | Opaque | MSAA 4× color (sRGB) + Depth32Float | **0.6:** skinned draws first among the opaque draws: `lit_skinned` / `lit_skinned_normal` (body), then `lit_skinned_cutout` (hair: alpha test + alpha-to-coverage, two-sided, depth write on). `lit.wgsl`: Lambert + hemisphere ambient + 3×3 PCF; triplanar world grid when `grid` set; emissive accent; crease AO from the instance mask; exp2 fog. **0.4:** after the opaque draws, in the same pass: `fx_trail.wgsl` (additive ribbons) and `fx_dust.wgsl` (alpha billboards), depth-tested, no depth write, 2 draw calls; then the AO contact decals (1 instanced draw, multiply) |
 | 3 | Debug lines | same | `lines.wgsl`, depth-tested, then x-ray pass at 30 % alpha |
-| 4 | egui | swapchain | egui-wgpu. **v4:** `fx_speed.wgsl`, a fullscreen alpha-blended triangle with procedural radial streaks, is drawn first in the same swapchain pass (1 draw call) |
+| 4 | egui | swapchain | egui-wgpu. **0.4:** `fx_speed.wgsl`, a fullscreen alpha-blended triangle with procedural radial streaks, is drawn first in the same swapchain pass (1 draw call) |
 
 No new render pass and no render graph: the FX are extra pipelines inside passes 2 and 4 (D6 stays option A).
 
@@ -89,7 +89,7 @@ Bind groups: 0 frame (view_proj, eye, sun, hemisphere, light_view_proj, shadow t
 - Shader reload failure keeps the old pipeline (log error).
 - Linear lighting, sRGB swapchain, no tonemapping (values stay ≤ 1 by design).
 
-## Look for the range: grey-box polygon (v4, D23)
+## Look for the range: grey-box polygon (0.4, D23)
 Goal: readable speed and distance, flat light, one shadow, neon accents on interactables. Everything below extends D6 option A; it adds no pass, no graph, no PBR. We do not copy any reference-game asset; only the idea of grey blocks plus a subtle grid plus neon signposting (feel.md §4).
 
 **Palette** (albedo, sRGB hex and linear; the shader works in linear):
@@ -112,7 +112,7 @@ Goal: readable speed and distance, flat light, one shadow, neon accents on inter
 | `Ladder` | ladder rails | #F2E14B yellow | 0.888, 0.753, 0.070 |
 | `Beam` | beam edge | #25D9C0 teal | 0.019, 0.694, 0.527 |
 | `Hazard` | kill volume, pit rim | #FF4040 red | 1.000, 0.051, 0.051 |
-(Replaces the v3 accent tints in this section; N-E09's palette sheet should follow these colours. Bloom is out: the accent reads by being brighter than any grey, not by glow. An optional pulse of ±10 % over 1.2 s is a shader constant.)
+(Replaces the 0.3 accent tints in this section; N-E09's palette sheet should follow these colours. Bloom is out: the accent reads by being brighter than any grey, not by glow. An optional pulse of ±10 % over 1.2 s is a shader constant.)
 
 **Grid.** Triplanar world-space grid in `lit.wgsl`: **minor lines every 1 m, major every 4 m**. Albedo is multiplied by `1 − minor_strength·L_minor − major_strength·L_major` (0.06 and 0.14: subtle). Use the dominant axis plane when `max|n| > 0.9` (all level boxes), blend three planes otherwise (ramps). Line width is 1.2 px via `fwidth` so it antialiases; minor lines fade out between `fade_start` and 2×`fade_start` (no moiré at distance). Cost ≈ 20 ALU.
 
@@ -130,7 +130,7 @@ Goal: readable speed and distance, flat light, one shadow, neon accents on inter
 **Budget (performance.md §2.3, G2 inside 2.0 ms, new rows G6–G8):** grid + AO + fog + emissive ≈ +0.10 ms inside the opaque pass; FX draws (trail + dust) ≈ 0.10 ms; speed lines ≈ 0.08 ms; AO decals ≈ 0.05 ms. No other change to the passes. 1440p MSAA 4× targets are unchanged (≈ 150 MiB).
 
 
-## Hero character: normal maps and cutout hair (v6, D28)
+## Hero character: normal maps and cutout hair (0.6, D28)
 Extends D6 option A; does not overturn it. Same passes, same Lambert + hemisphere + 3×3 PCF, one shadow map, MSAA 4×. Only skinned meshes use these variants; the level stays untextured grey-box.
 
 **Skinned vertex, 48 B** (was 40 B):
@@ -186,7 +186,7 @@ PBR (D6 option B later), IBL, point/spot lights, cascades, bloom and general pos
 ## Performance & memory
 - **Hot path:** extract (query, interpolate, build sort key), sort_unstable_by_key, instance-run merge, ring writes, encode of 3 passes, submit/present. Debug line recording is a branch on DebugDraw.enabled first.
 - **Allocation policy:** zero in our code. RenderFrame/DebugDraw are Scratch buffers sized from MemBudgets and reused; the sort is in place; all GPU resources are created at init, asset upload, resize or shader reload through GpuFactory (Counter::GpuCreations = 0 per frame in steady state); per-frame GPU data goes into FrameRings (2 frames in flight); bind groups over the rings are built once per slot. Allocations inside wgpu calls run under AllocTag::Wgpu (target <= 150 per frame, measured baseline ratcheted down in R-006/R-034).
-- **Data layout:** DrawItem <= 72 B; instance data is 48 B (three vec4 rows, not mat4); the vertex shader derives the normal matrix from the 3x3 (cofactor) because boxes use non-uniform scale on one shared unit mesh. GPU vertices: static 32 B (pos f32x3, normal f32x3, uv f32x2), skinned 48 B (+ tangent Snorm16x4, joints Uint8x4, weights Unorm8x4; v6, was 40 B). Meshes share one vertex and one index buffer per format, addressed by (offset, count) (G-6). DebugLine 32 B CPU, 16 B per GPU vertex.
-- **Budget share (v4 re-plan, performance.md §2.2/§2.3):** F5 extract+sort+merge 0.18 ms, F6 encode+submit 0.77 ms, F7 lines+egui part of 0.55 ms, F9 FX sim 0.05 ms; GPU G1-G8 = 3.43 ms of a 4.0 ms cap; v6 adds G9 0.08 + G10 0.05 + shadow +0.03 = 3.59 ms (D28). Draw calls <= 150 (stress 300) after merging (FX add 4: trail, dust, speed lines, AO decals; the hero adds up to 4: body + hair in opaque and shadow). Render targets at 1440p about 150 MiB (MSAA 4x).
+- **Data layout:** DrawItem <= 72 B; instance data is 48 B (three vec4 rows, not mat4); the vertex shader derives the normal matrix from the 3x3 (cofactor) because boxes use non-uniform scale on one shared unit mesh. GPU vertices: static 32 B (pos f32x3, normal f32x3, uv f32x2), skinned 48 B (+ tangent Snorm16x4, joints Uint8x4, weights Unorm8x4; 0.6, was 40 B). Meshes share one vertex and one index buffer per format, addressed by (offset, count) (G-6). DebugLine 32 B CPU, 16 B per GPU vertex.
+- **Budget share (0.4 re-plan, performance.md §2.2/§2.3):** F5 extract+sort+merge 0.18 ms, F6 encode+submit 0.77 ms, F7 lines+egui part of 0.55 ms, F9 FX sim 0.05 ms; GPU G1-G8 = 3.43 ms of a 4.0 ms cap; 0.6 adds G9 0.08 + G10 0.05 + shadow +0.03 = 3.59 ms (D28). Draw calls <= 150 (stress 300) after merging (FX add 4: trail, dust, speed lines, AO decals; the hero adds up to 4: body + hair in opaque and shadow). Render targets at 1440p about 150 MiB (MSAA 4x).
 - **FX memory:** DustPool 192 × 40 B = 7.5 KiB, 4 trails × 24 × 20 B = 2 KiB, FxRing ≈ 14 KiB per frame slot, instance-flags ring 16 KiB per slot. All fixed at init; overflow = drop oldest, counted (`OverflowDrops`).
 - **Measured by:** benches extract_600 / extract_2000 and fx_step, scopes render.extract, render.encode and frame.fx, counters DrawCalls, Instances, GpuCreations, RingUsedPct, per-pass timestamps (R-085), headless extract test on the stress level (tier-1 gate on instance and draw-call counts).

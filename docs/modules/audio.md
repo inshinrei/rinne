@@ -23,7 +23,7 @@ pub enum EventKey { Jumped, LandedSoft, LandedHard, LandedRoll, FootstepLeft, Fo
     TraversalStartVault, TraversalStartMantle, TraversalStartClimbUp, TraversalStartLadderTop,
     TraversalEndVault, TraversalEndMantle, TraversalEndClimbUp, TraversalEndLadderTop,
     LedgeGrabbed, LedgeReleased, Shimmy, WallRunStart, WallRunEnd, WallJumped, WallClimbStart, LadderEnter, LadderExit, Roll, Respawned,
-    AirDashStart, AirDashEnd, BoostPad, WallRunCurve /*v4: loop swap on curved walls*/, Custom0, Custom1, Custom2, Custom3, Custom4, Custom5, Custom6, Custom7 }   // Custom* map from MovementEvent::Custom(id) so a game's own moves can have sound without engine changes
+    AirDashStart, AirDashEnd, BoostPad, WallRunCurve /*0.4: loop swap on curved walls*/, Custom0, Custom1, Custom2, Custom3, Custom4, Custom5, Custom6, Custom7 }   // Custom* map from MovementEvent::Custom(id) so a game's own moves can have sound without engine changes
 impl EventKey { pub const COUNT: usize; pub fn from_event(e: &MovementEvent) -> Option<(Self, f32 /*impact, 0 if n/a*/)>; }
 
 /// Compiled from bank.json at load (cold path). Hot path indexes cues by EventKey.
