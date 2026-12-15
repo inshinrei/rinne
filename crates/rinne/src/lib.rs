@@ -1,7 +1,7 @@
 //! Rinne game engine.
 //!
-//! Placeholder library. No subsystems are implemented. Architecture, including
-//! the ECS and the renderer, is not chosen yet.
+//! Placeholder library. No subsystems are implemented yet. Approved decisions
+//! are in the repository's docs/decisions.md.
 
 /// Returns the engine name.
 ///

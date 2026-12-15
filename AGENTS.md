@@ -2,7 +2,65 @@
 
 Rinne is a game engine in Rust. The workspace also contains one test game, which exists to exercise the engine.
 
-Architecture is not chosen. Design docs live outside this repository. The repo owner approves architecture decisions. Do not add engine dependencies. Do not choose an ECS, a renderer, a windowing crate, or any other engine architecture unless that decision is already approved.
+Decisions D0 through D28 are approved. The log is `docs/decisions.md`. The design docs live in `docs/`.
+
+## Dependencies
+
+Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.
+
+A cell that lists feature names means `default-features = false` and exactly those features. `defaults` means the crate's own defaults and no further features.
+
+| Crate | Gate | Features | Decision |
+| --- | --- | --- | --- |
+| arrayvec | always | defaults | D21 |
+| bumpalo | always | `collections` | D21 |
+| bytemuck | always, render only | defaults | render.md `FrameRing::push` |
+| criterion | dev-dependency | `cargo_bench_support` | D21 |
+| dhat | feature `dhat-heap` | defaults | D21, performance.md section 7.1 |
+| egui | always | defaults | D15 |
+| egui-wgpu | always | `macos-window-resize-jitter-fix` | D15 |
+| gilrs | always | defaults | D4 |
+| glam | always | `std` | D7 |
+| gltf | always | defaults | D13 |
+| hecs | always | defaults | D3 |
+| image | always | `png` | D13 |
+| kira | feature `audio` | `cpal`, `ogg`, `vorbis` | D18 |
+| notify | feature `dev` | defaults | D13 |
+| rapier3d | always | `dim3`, `f32`, `std` | D8 |
+| ron | always | defaults | D16 |
+| rustc-hash | always | defaults | D21 |
+| serde | always | `std`, `derive` | D16 |
+| serde_json | feature `audio` | defaults | D21 |
+| smallvec | always | defaults | D21, performance.md section 10 |
+| tracy-client | feature `tracy` | defaults | D17 |
+| tracing | always | defaults | D17 |
+| tracing-subscriber | game binary | `std`, `fmt`, `ansi`, `env-filter` | D17 |
+| wgpu | always | `std`, `metal`, `dx12`, `vulkan`, `wgsl` | D5 |
+| winit | always | defaults | D4 |
+
+`serde_json` parses `bank.json` only. Human-edited files stay RON.
+
+`smallvec` is for cold lists that rarely spill. `Children` is the example in the design.
+
+`tracing` is for logs. Tick and frame code does not open tracing spans. The engine crate does not depend on `tracing-subscriber`. The game binary installs that subscriber before `run`.
+
+`image` itself enables `png` only. gltf's default import also enables `image/jpeg`. Authored assets stay PNG, and the validator warns on other formats. `kira` decodes OGG Vorbis and plays through `cpal`. `criterion` does not enable `plotters` or `rayon`. `glam` is the f32 types in `std`; `all-types` stays off. `rapier3d` does not enable `parallel`. Its `std` feature turns on `thiserror` transitively, which is not a direct dependency. `wgpu` is the native backends for macOS, Linux, and Windows. `gles` stays off because it pulls `glow`. `webgpu` stays off because it pulls wasm. `egui-wgpu` defaults turn `wgpu/default` and `wgpu/webgl` back on, so its defaults are off too. R-011 pins `wgpu` 30, the major `egui-wgpu` 0.38 depends on, so the build has one `wgpu`. Move to 31 when an `egui-wgpu` release depends on it. Do not enable `egui`'s `rayon` feature. `tracy-client` keeps its defaults; they are compiled only with the `tracy` feature.
+
+`rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies. Physics uses rapier3d's re-exported `parry` and `na` modules.
+
+`bytemuck` is for `Pod` casts when render writes GPU rings. Other modules do not use it.
+
+The app builds `egui::RawInput` from winit events. `Game::init` and `run` return `RinneError`. `PanelFlags` and `OverlayFlags` are `u32` newtypes.
+
+`tracy-client` is the crates.io name of the `rust_tracy_client` repository named in D17.
+
+Do not add a direct dependency on `anyhow`, `assert_no_alloc`, `ash`, `avian`, `bevy_ecs`, `bitflags`, `egui-winit`, `env_logger`, `glow`, `hot-lib-reloader`, `mlua`, `nalgebra`, `parry3d`, `puffin`, `rhai`, `rodio`, `thiserror`, or `ultraviolet`. Do not add an SDL or glfw binding.
+
+Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, and `alloc-count` are gates on this list. Create a flag in the task that first needs it.
+
+## Performance
+
+Every PR answers the checklist in `docs/performance.md` section 8. `n/a` is an answer.
 
 ## Layout
 

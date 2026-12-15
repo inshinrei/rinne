@@ -1,0 +1,65 @@
+# module: app (core loop)
+
+Layer L4. Depends on: everything below; winit via platform. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
+
+
+## Types
+```rust
+#[derive(Debug)]
+pub enum RinneError {
+    Config(ConfigError),
+    Asset(AssetError),
+    Level(LevelError),
+    Render(RenderError),
+    #[cfg(feature = "audio")]
+    Bank(BankError),
+}
+// `From` for each wrapped error, so `?` works at startup.
+// `From<BankError>` exists only with feature `audio`.
+// Also implements `Display` and `std::error::Error`; `main` returns it, and `Termination` needs `Debug`.
+
+pub trait Game: 'static {
+    fn init(&mut self, ctx: &mut Ctx) -> Result<(), RinneError>;
+    fn fixed_update(&mut self, ctx: &mut Ctx) {}          // once per tick, before engine sim systems
+    fn update(&mut self, ctx: &mut Ctx) {}                // once per frame
+    fn ui(&mut self, ctx: &mut Ctx, ui: &egui::Context) {}
+    fn shutdown(&mut self, ctx: &mut Ctx) {}
+}
+
+pub struct Ctx {                       // the only handle games get; no globals
+    pub world: World,
+    pub assets: Assets,
+    pub input: Input,
+    pub physics: PhysicsWorld,
+    pub render: RenderApi,             // camera, sun, debug draw; never wgpu types
+    pub audio: Audio,                  // no-op stub without feature "audio"
+    pub time: Time,
+    pub config: EngineConfig,
+    pub diag: Diagnostics,
+    pub mem: Arenas,                   // tick + frame bump arenas, reset at the start of each tick / frame (mem.md)
+    pub events: MoveEvents,            // movement events of this frame's ticks; cleared after audio/animation consumed them
+}
+
+pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError>;
+```
+
+## Responsibilities
+- Owns the winit `ApplicationHandler`, the accumulator, and the phase order (engine.md D2).
+- Fills `egui::RawInput` from those winit events for `Game::ui`.
+- Engine sim systems per tick, fixed order: `mem.tick.begin()` → `world::store_prev` → `input::latch` → `game.fixed_update` → `parkour::tick_all` → `physics::sync_sensors`. Events accumulate in `ctx.events` across the frame's ticks (cap 128, overflow counted).
+- Per frame: `mem.frame.begin()` → `game.update` → `camera::update` → `animation::advance` → `audio::sync` → `ctx.events.clear()` → `assets::poll_reload` → `world::propagate_transforms` → `render::extract` (into the reused `RenderFrame`) → `render::draw` → end-of-frame flush (command buffer, deferred unloads).
+
+## Invariants
+- Systems are plain functions; order lives in one function you can read top to bottom. Glue (`tick_all`) takes `&mut Ctx`; hot systems take only the fields they use (`&mut Character, &Tunables, &mut Queries`).
+- Nothing in a tick reads frame time.
+- A panic in `Game` propagates; no catch-unwind magic.
+
+## Left out
+Plugins, schedules, parallel systems, multiple windows, `Box<dyn Game>` (generic is enough).
+
+## Performance & memory
+- **Hot path:** the phase loop itself (one tick + one frame per 8.33 ms): it owns the CPU total of 2.39 ms (cap 3.0 ms) from performance.md §2.2.
+- **Allocation policy:** Ctx is built once in run(); Ctx::new pre-sizes every pool, arena, ring and Scratch from EngineConfig.budgets, then runs a warm-up (240 ticks, 60 frames, flagged in the overlay). After warm-up the allocation gates are armed: 0 per tick, 0 per frame outside the Wgpu/Ui/Audio tags. No Box<dyn Game> (generic), no per-frame closures that capture by Box.
+- **Data layout:** Ctx fields are separate owners so systems can borrow them disjointly (performance.md O5). ctx.mem holds the two arenas; ctx.events is a fixed 128-slot buffer.
+- **Budget share:** this module adds nothing itself; it enforces the table: each phase is wrapped in scope!, and the overlay marks a row red when over budget.
+- **Measured by:** scopes tick, frame and each row's scope name; Counter::CpuFrameMs / CpuTickMs; tier-1 zero-alloc harness; R-084 and R-102 record the measured table.
