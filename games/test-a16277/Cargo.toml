@@ -12,5 +12,8 @@ rinne = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+[features]
+alloc-count = ["rinne/alloc-count"]
+
 [lints]
 workspace = true

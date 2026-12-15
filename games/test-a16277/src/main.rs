@@ -2,6 +2,10 @@ use std::path::PathBuf;
 
 use rinne::config::EngineConfig;
 
+#[cfg(feature = "alloc-count")]
+#[global_allocator]
+static ALLOC: rinne::diag::CountingAlloc = rinne::diag::CountingAlloc;
+
 fn main() {
     let path = match config_path() {
         Ok(path) => path,
