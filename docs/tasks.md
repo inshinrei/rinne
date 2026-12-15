@@ -105,10 +105,10 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: the winit callback adds no allocation per event after warm-up (counted, informational)
 
 ### R-011 wgpu surface + clear · S
-- Goal: Device, surface, present clear colour, resize, vsync
+- Goal: Device, surface, present clear colour, resize, vsync. Pin `wgpu` 30, the major `egui-wgpu` 0.38 depends on, so the tree has one `wgpu`. Move to 31 when an `egui-wgpu` release depends on it.
 - API: render.md `Renderer::new/resize/draw` (clear only)
 - Deps: R-010
-- Accept: Window shows config clear colour; no validation errors; resize stable
+- Accept: Window shows config clear colour; no validation errors; resize stable; `cargo tree -i wgpu` shows one wgpu, major 30
 - Perf: all device, surface and target creation goes through `GpuFactory`; `GpuCreations` = 0 per frame after warm-up; targets sized per performance.md G-5
 
 ### R-012 Mesh pipeline + primitives · M
@@ -183,7 +183,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: `DebugDraw.lines` is a fixed-capacity `Scratch`; overflow is dropped and counted; a disabled overlay costs a branch and 0 allocs
 
 ### R-031 egui overlay + stats · M
-- Goal: egui-wgpu integration, Stats + Character + Time panels
+- Goal: egui-wgpu integration, Stats + Character + Time panels. Use the wgpu 30 pinned in R-011. Do not add a second wgpu.
 - API: ui.md `DebugUi`; diagnostics.md `Diagnostics`
 - Deps: R-030
 - Accept: F1 toggles UI; fps/p99 graph visible; pause/step/slow-mo buttons work
