@@ -92,7 +92,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Note: `scope_overhead` is not in this change. `scope!` is R-008. Shipped benches are `arena_alloc`, `pool_insert_remove`, and `pool_churn_1024`. `[profile.bench]` is set. The other profiles in performance.md §7.7 stay with R-009. `critcmp` is not installed in CI. The job's median lines come from this script. The critcmp table is printed only when `critcmp` is on `PATH`.
 
 ### R-008 Profiling scopes core · S
-- Status: completed 2026-12-15 (pull request 10)
+- Status: completed 2026-12-15 (pull request 10), except the manual Tracy check. R-033 is the first task with real phases, and it confirms the zones appear in Tracy.
 - Goal: `scope!` → `SpanRing` record (+ Tracy zone with feature `tracy`), `Counter` enum, `Diagnostics` with 8,192-sample rings; no tracing spans in the tick
 - API: diagnostics.md `scope!`, `SpanRing`, `Counter`, `Diagnostics::{set, record_frame, percentile}`
 - Deps: R-005, R-006
@@ -103,7 +103,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: `[profile.*]` from performance.md §7.7, `.cargo/config.toml` (`target-cpu=apple-m1` on aarch64-apple-darwin), size-assert test scaffold (each type in §4.1 gets its `const _: () = assert!(..)` when the type is created), CI job `perf-tier1` (zero-alloc harness, size asserts, capacity freeze, `Box<dyn` grep)
 - API: performance.md §4.1, §7.6, §7.7
 - Deps: R-002, R-006
-- Accept: `cargo build --release` uses lto fat, 1 codegen unit, panic abort (a test reads the resolved profile); `cargo test` runs on macOS and Linux with the default test profile (unwind); lto fat vs thin build time and runtime difference recorded in the task notes; tier-1 job green. From R-007 (N13): `perf/baseline.ron` is still the empty scaffold (`queries: {}, sizes: {}`); fill its `sizes` table with the §4.1 sizes here. The `queries` counts are filled by the first task that counts queries
+- Accept: `cargo build --release` uses lto fat, 1 codegen unit, panic abort (a test reads the resolved profile); `cargo test` runs on macOS and Linux with the default test profile (unwind); lto fat vs thin build time and runtime difference recorded in the task notes; tier-1 job green. From R-007 (N13): `perf/baseline.ron` is still the empty scaffold (`queries: {}, sizes: {}`); fill its `sizes` table with the §4.1 sizes here. The `queries` counts are filled by the first task that counts queries. From R-008 (N10): a Miri job next to tier-1 runs `cargo +nightly miri test -p rinne --test scopes`
 - Perf: any later PR that changes a §4.1 size edits the table in the same PR
 
 ## P1 — Window and first pixels
@@ -211,14 +211,14 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: Wrap every phase and system in performance.md §2.2 with `scope!` using the table's names; tracy feature on
 - API: diagnostics.md `scope!`
 - Deps: R-031, R-008
-- Accept: `cargo run --features tracy` shows frame with phases in Tracy
+- Accept: `cargo run --features tracy` shows frame with phases in Tracy. This is the manual Tracy check left from R-008. A new phase name is added to `SCOPE_NAMES` and to performance.md §2.2 in the same PR; the const check rejects any other literal
 
 ### R-034 Frame, alloc and budget overlay · M
 - Goal: Stats panel perf rows: CPU rows vs budget bars (§2.2), p50/p99 over 8,192 frames, allocs per tick and per frame by tag, arena high-water, ring usage, queries/tick, draw calls, instances, asset bytes, RSS, overflow drops; red when over budget
 - API: ui.md Stats panel; diagnostics.md `Counter`, `Diagnostics`
 - Deps: R-031, R-006, R-008
 - Accept: F1 shows the rows; a scope made artificially slow turns its row red; with the UI hidden, frame allocs outside the Wgpu tag are 0; with panels open the Ui-tagged allocs per frame are measured and written to `perf/baseline.ron` (cap = baseline + 10 %); a headless 600-frame UI draw shows no alloc growth
-- Perf: the overlay's own cost is a row (`frame.diag` ≤ 0.05 ms)
+- Perf: the overlay's own cost is a row (`frame.diag` ≤ 0.05 ms). `percentile` on a full 8,192-sample ring is about 15 µs (copy plus `select_nth`). p50 and p99 every frame spend about 30 µs of the 40 µs diagnostics budget. Refresh those two at 4 Hz or less, or add one `percentiles` call that copies the ring once
 
 ## P4 — Physics and controller core
 
@@ -268,7 +268,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: Sim without window, ScriptStep runner, trace hash, run at 60/120 Hz
 - API: tooling.md `Sim`, `ScriptStep`, `TraceRow`
 - Deps: R-045
-- Accept: `cargo test` runs walk/slope/step scenarios headless on macOS + Linux CI. Capacity-freeze check (moved from R-006): `tooling::testing::assert_zero_alloc_ticks` snapshots every `Scratch`/`Vec` capacity registered with `Freeze` after warm-up and requires equality at the end (performance.md §7.1). Deferred from R-006 (N2): a nested `NoAllocGuard` whose drop sees a violation sets the guard depth to 0, which disarms the outer guard; if the inner panic is caught, the outer guard no longer detects anything. Fix it here if nested guards are used after a caught failure: restore the depth from before the inner guard and exclude the panic allocation another way. Deferred from R-006 (N7): `thread_stats` has no total across tags and no reset, and `AllocStats` has no `PartialEq` or `Sub`, so callers diff snapshots by hand; add them here or in R-008 if needed
+- Accept: `cargo test` runs walk/slope/step scenarios headless on macOS + Linux CI. With feature `tracy`, the zero-alloc warm-up hits every `scope!` call site first: the Tracy location allocates once on first use. Capacity-freeze check (moved from R-006): `tooling::testing::assert_zero_alloc_ticks` snapshots every `Scratch`/`Vec` capacity registered with `Freeze` after warm-up and requires equality at the end (performance.md §7.1). Deferred from R-006 (N2): a nested `NoAllocGuard` whose drop sees a violation sets the guard depth to 0, which disarms the outer guard; if the inner panic is caught, the outer guard no longer detects anything. Fix it here if nested guards are used after a caught failure: restore the depth from before the inner guard and exclude the panic allocation another way. Deferred from R-006 (N7): `thread_stats` has no total across tags and no reset, and `AllocStats` has no `PartialEq` or `Sub`, so callers diff snapshots by hand; add them here or in R-008 if needed
 - Perf: `Sim::step` passes `assert_zero_alloc_ticks` on every scenario (warm-up 240 ticks); `perf/baseline.ron` records queries per scenario; trace and recorder buffers are pre-reserved
 
 ## P5 — Base moves
@@ -545,7 +545,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: —
 - Deps: all core tasks (P0–P15; P16 only if picked)
 - Accept: Every criterion in goals.md checked with evidence (video/replay file), including feel goals S19–S26 (R-141 report)
-- Perf: performance.md §2.2 and §2.3 filled with measured numbers (incl. rows F9, G6–G8); S11–S18 checked with evidence
+- Perf: performance.md §2.2 and §2.3 filled with measured numbers (incl. rows F9, G6–G8); S11–S18 checked with evidence. The tier-3 run checks `scope_overhead` ≤ 50 ns on aarch64 macOS. Hosted Linux is not that gate: the x86 path is two `Instant` reads and measured about 50 ns in CI and higher on a loaded box
 
 ## P11 — Customizable character core (D22)
 

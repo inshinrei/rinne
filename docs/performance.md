@@ -273,7 +273,7 @@ Shipped in R-007 (main `2f4fab4`, PR #9), plus `scope_overhead` with `scope!` in
 | `arena_alloc` | `FrameArena::begin` plus 1024 `alloc(1u32)` calls in a 256 KiB arena; throughput reported per 1024 allocs | ≤ 10 ns per small alloc (modules/mem.md) |
 | `pool_insert_remove` | one `Pool<u32>::insert` + `remove` on a pool of capacity 1, so the same slot is reused: the best case | no absolute target; compared base vs head by `scripts/perf.sh` |
 | `pool_churn_1024` | `remove` + `insert` cycling through 1024 live slots (setup outside the timed loop) | no absolute target; compared base vs head by `scripts/perf.sh` |
-| `scope_overhead` | one `scope!` | ≤ 50 ns |
+| `scope_overhead` | one `scope!` | ≤ 50 ns on aarch64 macOS |
 
 `scripts/perf.sh` as shipped:
 - `scripts/perf.sh <base-ref> [--ci]` (run mode): makes a fresh temp dir, checks out `<base-ref>` into a detached git worktree inside it, builds the bench executables of base and head with `cargo bench -p rinne --locked --no-run` into separate target dirs, then runs all base benches (`--save-baseline base`) and then all head benches (`--save-baseline head`). Base runs before head; they are not interleaved. In `--ci`, a failed compare runs once more with head before base, and the job fails only when that second compare fails. The worktree and temp dir are removed on exit.
@@ -289,7 +289,7 @@ Shipped in R-007 (main `2f4fab4`, PR #9), plus `scope_overhead` with `scope!` in
 The Stats panel (ui.md) shows: frame/tick p50 p99 and a 240-sample graph, CPU vs budget (§2.2 rows as bars), GPU pass times, allocs per tick and per frame by tag, arena high-water, ring usage, draw calls, instances, queries per tick, asset bytes (CPU/GPU), RSS, overflow drops. A row turns red when over budget.
 
 ### 7.4 Profiling scopes (R-008, R-033)
-`scope!("name")` records into a fixed `SpanRing` (name `&'static str`, start/end ns; ≤ 50 ns) and, with feature `tracy`, a Tracy zone (rust_tracy_client, https://github.com/wolfpld/tracy). Scopes wrap every phase and system in §2.2. `tracing` remains for logs; tracing *spans* are not used in the tick because a subscriber with a formatting layer allocates per span. puffin (https://github.com/EmbarkStudios/puffin) was rejected in D17.
+`scope!("name")` records into a fixed `SpanRing` (name `&'static str`, start/end ns; ≤ 50 ns on aarch64 macOS) and, with feature `tracy`, a Tracy zone (rust_tracy_client, https://github.com/wolfpld/tracy). Scopes wrap every phase and system in §2.2. `tracing` remains for logs; tracing *spans* are not used in the tick because a subscriber with a formatting layer allocates per span. puffin (https://github.com/EmbarkStudios/puffin) was rejected in D17.
 
 ### 7.5 GPU timing (R-085)
 Per-pass timestamp queries (`RenderPassDescriptor.timestamp_writes`, wgpu `QuerySet` https://docs.rs/wgpu/latest/wgpu/struct.QuerySet.html), resolved into the readback ring (G-7), feature-gated by `wgpu::Features::TIMESTAMP_QUERY`; without support the overlay shows "n/a" and the GPU budget is checked with Xcode captures. Verify support on M1 in R-085.
