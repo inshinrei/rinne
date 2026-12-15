@@ -43,8 +43,8 @@ The app fills `egui::RawInput` from winit events. This module does not take a de
 |---|---|
 | Stats | fps, frame/tick p50 p99 graph, CPU rows vs budget (performance.md §2.2), GPU pass ms, ticks/frame, queries/tick, draw calls, instances, allocs per tick/frame by tag, arena high-water, ring usage, CPU/GPU asset bytes, RSS, overflow drops |
 | Character | mode, stance, speed (h/v), ground info, timers, last 20 events, wall/ledge info |
-| Tuning | every Tunables group as sliders, Save (→ tuning.ron), Revert, Reset defaults. **v4:** Profile editor: a Profile selector (engine defaults / feel.ron), sliders for every profile group incl. camera/anim/fx, shows which fields the profile overrides, Save writes overrides only |
-| Feel | v4: live readouts for the feel checks (feel.md §6): speed, time to 90 % speed, jump apex, wall-run duration and speed loss, camera lag, FOV, roll; a "record 5 s" button writes a trace CSV |
+| Tuning | every Tunables group as sliders, Save (→ tuning.ron), Revert, Reset defaults. **0.4:** Profile editor: a Profile selector (engine defaults / feel.ron), sliders for every profile group incl. camera/anim/fx, shows which fields the profile overrides, Save writes overrides only |
+| Feel | 0.4: live readouts for the feel checks (feel.md §6): speed, time to 90 % speed, jump apex, wall-run duration and speed loss, camera lag, FOV, roll; a "record 5 s" button writes a trace CSV |
 | Time | pause, step, slow-mo 0.1–2×, tick rate readout |
 | Level | zone list → teleport, reload level, toggle zone labels |
 | Replay | record/stop/play, file name, scrub tick |

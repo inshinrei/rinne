@@ -1,6 +1,6 @@
 # Movement spec — the parkour moveset
 
-Status: **APPROVED 2026-12-14** (see decisions.md); **v4 additions 2026-12-14: air dash (§5.15), boost pad (§5.16), wall-run feel + curved walls (§5.9), momentum rules (§4.1), rail family sketch (§5.17, STRETCH)**, scoped by D23. Types live in `modules/character.md` (motor, ground, Move/MoveSet runtime, D22) and `modules/parkour.md` (the default moveset). Units: m, s, m/s, m/s², degrees in tables. Y-up. Defaults are starting points to tune live. The values in §7 are the **engine defaults**; the reference-feel overrides live in `feel.md` and `profiles/feel.ron`.
+Status: **APPROVED 2026-12-14** (see decisions.md); **0.4 additions 2026-12-14: air dash (§5.15), boost pad (§5.16), wall-run feel + curved walls (§5.9), momentum rules (§4.1), rail family sketch (§5.17, STRETCH)**, scoped by D23. Types live in `modules/character.md` (motor, ground, Move/MoveSet runtime, D22) and `modules/parkour.md` (the default moveset). Units: m, s, m/s, m/s², degrees in tables. Y-up. Defaults are starting points to tune live. The values in §7 are the **engine defaults**; the reference-feel overrides live in `feel.md` and `profiles/feel.ron`.
 
 ## 1. Body
 
@@ -74,7 +74,7 @@ Sprint is a Grounded flag (`sprint_held && wish forward within sprint_cone`), no
 - Velocity is projected onto the ground plane each tick (no launch off crests unless `speed > crest_launch_speed`).
 - Air: same accelerate with `air_accel` and `wishspeed = min(wishspeed, air_wish_cap)` (Quake air strafing; set cap = 0 to disable).
 
-### 4.1 Momentum and heading (v4)
+### 4.1 Momentum and heading (0.4)
 - **Momentum = horizontal velocity.** There is no separate resource. Every mode change goes through one `Momentum` rule (`Keep`, `Scale(k)`, `Floor(v)`, `Cap(v)`, `Redirect{dir}`, `Set(v)`) looked up in the profile's transition table (`character.md`, `feel.md` §3). Default `Keep`. Moves never scale speed ad hoc.
 - **Heading turn limit (ground):** above `heading_turn_min_speed` the velocity direction rotates toward `wish_dir` by at most `heading_turn_rate · dt`; the magnitude is untouched by the rotation (then `PM_Accelerate` applies). Gives a turn arc of radius ≈ v / ω instead of a pivot. Set the rate to 0 (= off) for the Quake feel.
 - **Air steer:** while airborne the velocity direction rotates toward `wish_dir` at `air_turn_rate`, magnitude kept; `air_accel` / `air_wish_cap` still apply as before.
@@ -108,7 +108,7 @@ Each move: **Entry** · **Detection** (exact queries; origin = feet `p`, forward
 - Behaviour: `v.y = v0` (+ ground velocity, 0 for now); horizontal keeps speed; sprint jump adds nothing (speed is already higher). Consume buffer and coyote.
 - Variable height: while rising, if `!jump_held` apply `g * jump_cut_gravity_mult`.
 - Falling: `g * fall_gravity_mult` when `v.y < 0`; clamp `v.y ≥ -max_fall_speed`.
-- Apex hang (v4): while `|v.y| < apex_band`, gravity is scaled by `apex_gravity_scale` (1.0 = off). Adds ≈ +0.05 m and +0.12 s at the reference values.
+- Apex hang (0.4): while `|v.y| < apex_band`, gravity is scaled by `apex_gravity_scale` (1.0 = off). Adds ≈ +0.05 m and +0.12 s at the reference values.
 - Ceiling: on a hit with normal.y < -0.7 while rising, `v.y = 0`.
 
 ### 5.5 Fall / Landing
@@ -157,7 +157,7 @@ Each move: **Entry** · **Detection** (exact queries; origin = feet `p`, forward
 ### 5.9 Wall run
 - Entry: Airborne (or Dash, §5.15), horizontal speed ≥ `wallrun_min_speed`, forward input, height above ground ≥ `wallrun_min_height` (down ray), same-wall cooldown elapsed.
 - Detection: rays from `p + u*1.0` along `±right` (right = `cross(f, u)`), length `radius + wallrun_reach`. Wall: `|n.y| < 0.2`; along-wall speed `|v_h - n*dot(v_h,n)| ≥ wallrun_min_speed`; the angle between `v_h` and the wall tangent is in `[wallrun_min_entry_angle, wallrun_max_entry_angle]` (engine 15–45°, reference 20–45°). Angle > `wallrun_kick_min_angle` (perpendicular hit): no wall run; with jump pressed (or buffered) it is a wall jump (§5.10), otherwise the motor slides and `v` loses its normal component (the bump).
-- Behaviour (v4): tangent `t = normalize(v_h - n*dot(v_h, n))`. Horizontal `v_h = t * max(|v_h|, wallrun_speed_floor)` (never reduced; momentum rule `Redirect`+`Floor`). On entry `v.y = max(v.y, wallrun_entry_up)`. Vertical: gravity scaled by the **three-phase curve** over `τ = mode_time / wallrun_max_time`: arc (`arc_gravity_scale`) until `plateau_start`, plateau (`plateau_scale`) until `plateau_end`, then smoothstep to 1.0 at `τ = 1`. Stick force `-n * wallrun_stick` keeps contact. Facing along `t`. Roll and FOV are camera-side (`camera.md`).
+- Behaviour (0.4): tangent `t = normalize(v_h - n*dot(v_h, n))`. Horizontal `v_h = t * max(|v_h|, wallrun_speed_floor)` (never reduced; momentum rule `Redirect`+`Floor`). On entry `v.y = max(v.y, wallrun_entry_up)`. Vertical: gravity scaled by the **three-phase curve** over `τ = mode_time / wallrun_max_time`: arc (`arc_gravity_scale`) until `plateau_start`, plateau (`plateau_scale`) until `plateau_end`, then smoothstep to 1.0 at `τ = 1`. Stick force `-n * wallrun_stick` keeps contact. Facing along `t`. Roll and FOV are camera-side (`camera.md`).
 - **Curved and concave walls:** each tick re-probe the wall (see `feel.md` §2.4): inward ray along the previous normal; on a miss two fan rays at ±`wallrun_fan_angle`; a look-ahead ray along `t` of length `wallrun_lookahead` for concave inside corners; smooth the normal with `wallrun_normal_smooth_rate`; redirect `v_h` onto the new tangent keeping its magnitude; end the run if no ray hits or the normal turns faster than `wallrun_max_turn_rate`. At most 4 queries per tick. `WallId.normal_q` is only the identity for the same-wall rule and is refreshed when the normal changes by > 15° along the run (so a curved wall counts as one wall).
 - Exit: jump → Wall jump; `τ ≥ 1` or `v.y < wallrun_fall_exit_vy`; no ray hits (wall ends) → Airborne with momentum; grounded; input away from wall > 0.5 for `wallrun_release_time`; dash pressed → Dash (§5.15).
 - Events: `WallRunStart{side, normal}`, `WallRunEnd{reason}`.
@@ -187,7 +187,7 @@ Each move: **Entry** · **Detection** (exact queries; origin = feet `p`, forward
 ### 5.14 Step-up / stairs
 - Not a state. Motor: when grounded and a horizontal hit has `hit.y - p.y ≤ step_height`: sweep up `step_height`, forward remaining motion, down `step_height + skin`; accept if landing normal walkable (Q3 `PM_StepSlideMove`, Unreal `StepUp`). Then ground snap (Jolt `StickToFloor`) keeps you glued going down stairs.
 
-### 5.15 Air dash (v4, our own design; no air dash seen in the reference clips)
+### 5.15 Air dash (0.4, our own design; no air dash seen in the reference clips)
 A short, straight, fast burst in the air. Reads as a committed move: the gap-closer and the wall-run starter.
 
 **Mode:** `Mode::Dash { dir: Vec3, t: f32, v_start: f32, v_end: f32 }` (about 32 B). Airborne family: gravity per `dash_gravity_scale`, no ground snapping, the motor runs normally (shape cast), so walls stop it.
@@ -208,7 +208,7 @@ A short, straight, fast burst in the air. Reads as a committed move: the gap-clo
 - **Cost:** ≤ 6 queries per tick while dashing (1 motor cast, 1 ground probe, 1 wall ray, ledge probes only at the end). Zero allocation; `Mode::Dash` is Copy.
 - **Tests (R-121):** distance 4.5 m ±2 % in open air at 60 and 120 Hz ticks; flat vertical profile; charge spent and refilled on ground / wall run / wall jump; dash at 30° into a wall → WallRun within 2 ticks with speed ≥ exit speed; head-on → Bump; dash under a ceiling → `Ceiling`; blocked mid-dash does not tunnel; replay hash stable.
 
-### 5.16 Boost pad (v4)
+### 5.16 Boost pad (0.4)
 - A level sensor (`SensorKind::BoostPad { dir, speed, up }`, level.md `Entry::Pad`). **Not a mode**: an instant impulse event applied by the runtime.
 - On enter (grounded or airborne, `pad_cooldown` 0.4 s per pad): `v_h = pad_dir · max(|v_h|, pad_speed)` (momentum rule `Redirect`, `Floor(pad_speed)`, `Cap(soft_cap)`); `v.y = max(v.y, pad_up)`; grounded characters leave the ground (coyote cleared). Dash charge is not touched.
 - Events: `BoostPad{strength}`. Camera: FOV kick `+12°`, shake. FX: trail burst. Audio cue `BoostPad`.
@@ -306,7 +306,7 @@ One generic move for swing bar, vertical pole, zipline and pipe slide: the chara
 | wallrun | wallrun_max_entry_angle | 45 | deg |
 | wallrun | wallrun_entry_up | 2.0 | m/s |
 | wallrun | wallrun_max_time | 1.5 | s |
-| wallrun | wallrun_gravity_curve | replaced in v4 by arc scale + plateau + smoothstep (rows below) | – |
+| wallrun | wallrun_gravity_curve | replaced in 0.4 by arc scale + plateau + smoothstep (rows below) | – |
 | wallrun | wallrun_stick | 2.0 | m/s |
 | wallrun | wallrun_release_time | 0.15 | s |
 | wallrun | wallrun_same_wall_cooldown | 0.5 | s |
@@ -364,6 +364,6 @@ One generic move for swing bar, vertical pole, zipline and pipe slide: the chara
 
 ## 8. Animation seam (what movement publishes)
 - `LocomotionPose` every tick: mode, stance, velocity, local velocity, grounded, ground normal, facing, wall side + normal, ledge point, traversal kind + normalized progress (0..1), balance, time in mode.
-- `MovementEvent` stream: Jumped, Landed, Footstep, SlideStart/End, TraversalStart/End, LedgeGrabbed/Released, Shimmy, WallRunStart/End, WallJumped, LadderEnter/Exit, Roll, Respawned, **AirDashStart/End, BoostPad** (v4; rail events STRETCH).
-- v4 pose additions: `dash: Option<DashPose { dir, progress }>`, `wall_normal_smoothed`, `heading_rate` (deg/s, for lean), `lateral_accel`, `airtime_predicted` (for flip choice). See `modules/animation.md`.
+- `MovementEvent` stream: Jumped, Landed, Footstep, SlideStart/End, TraversalStart/End, LedgeGrabbed/Released, Shimmy, WallRunStart/End, WallJumped, LadderEnter/Exit, Roll, Respawned, **AirDashStart/End, BoostPad** (0.4; rail events STRETCH).
+- 0.4 pose additions: `dash: Option<DashPose { dir, progress }>`, `wall_normal_smoothed`, `heading_rate` (deg/s, for lean), `lateral_accel`, `airtime_predicted` (for flip choice). See `modules/animation.md`.
 - `TraversalCurve` trait: procedural now; `RootMotionCurve` from a clip later (motion warping to the detected ledge point). See `modules/animation.md`.

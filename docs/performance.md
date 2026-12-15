@@ -1,6 +1,6 @@
 # Performance and memory standard (D21)
 
-Status: APPROVED 2026-12-14 (see `decisions.md`, D21). **v6 (2026-12-15, D28):** hero budget raised to 40k triangles with a normal map and cutout hair; GPU rows G9/G10 and the shadow note in §2.3, asset memory in §3.3. Applies to every design, spec and PR in Rinne. Rules are numbered so reviews can cite them (M3, C2, E4). Terms: **gate** = a test or CI check fails the build. **target** = a number to verify on the baseline machine; if reality differs, change the number here in the same PR and log why.
+Status: APPROVED 2026-12-14 (see `decisions.md`, D21). **0.6 (2026-12-15, D28):** hero budget raised to 40k triangles with a normal map and cutout hair; GPU rows G9/G10 and the shadow note in §2.3, asset memory in §3.3. Applies to every design, spec and PR in Rinne. Rules are numbered so reviews can cite them (M3, C2, E4). Terms: **gate** = a test or CI check fails the build. **target** = a number to verify on the baseline machine; if reality differs, change the number here in the same PR and log why.
 
 Ground: hecs, Rapier for queries only, wgpu, glam, fixed 120 Hz tick, single `rinne` crate, macOS first on Apple Silicon (D1–D9). Nothing here adds a subsystem: it fixes how existing ones allocate, lay out data and prove their cost.
 
@@ -49,7 +49,7 @@ At 120 Hz one frame = one tick = 8.33 ms. At a 60 Hz display, two ticks per fram
 | | **Frame total, excluding ticks** | per frame | 1.94 ms | 23 % | scope `frame` |
 | | **CPU total** (1 tick + frame) | | **2.39 ms**; cap **3.0 ms** | 29 %; cap 36 % | `Counter::CpuFrame` |
 
-**v4 re-plan (D23).** Feel work adds T3 +0.02, F2 +0.02, F3 +0.03 and the new F9 0.05 (+0.12 ms). It is paid for inside the same table, not from the slack: T2 −0.01, T5 −0.01, F5 −0.02, F6 −0.03, F7 −0.05, F8 −0.01 (−0.13). The trims are real: T2 has 1 dynamic entity, T5 handles ≤ 8 sensors, F5/F6 shrink because the v3 numbers were measured-in-the-head with 20 % margin, and F7 is only with panels open. If R-006 baselines show a trim is wrong, the PR that proves it buys the ms back from another row (rule above). Tick total stays 0.45 ms; CPU total moves 2.40 → 2.39.
+**0.4 re-plan (D23).** Feel work adds T3 +0.02, F2 +0.02, F3 +0.03 and the new F9 0.05 (+0.12 ms). It is paid for inside the same table, not from the slack: T2 −0.01, T5 −0.01, F5 −0.02, F6 −0.03, F7 −0.05, F8 −0.01 (−0.13). The trims are real: T2 has 1 dynamic entity, T5 handles ≤ 8 sensors, F5/F6 shrink because the 0.3 numbers were measured-in-the-head with 20 % margin, and F7 is only with panels open. If R-006 baselines show a trim is wrong, the PR that proves it buys the ms back from another row (rule above). Tick total stays 0.45 ms; CPU total moves 2.40 → 2.39.
 
 The 0.61 ms between 2.39 and the 3.0 cap is deliberate slack, not a pool to spend. A subsystem that wants more must buy it from another row in the same PR.
 
@@ -57,17 +57,17 @@ The 0.61 ms between 2.39 and the 3.0 cap is deliberate slack, not a pool to spen
 
 | # | Pass | Budget p99 | Notes |
 |---|---|---|---|
-| G1 | Shadow, 2048² depth, ≤ 600 casters, instanced | 0.43 ms | v6: includes +0.03 for the hero's alpha-tested hair caster (skinned depth + alpha sample, two-sided; was 0.40) |
-| G2 | Opaque: Lambert + hemisphere + triplanar grid + crease AO + fog + emissive accent + 3×3 PCF, MSAA 4× | 2.10 ms | dominant; fill-rate bound (v4: +0.10 for grid/AO/fog/accent) |
+| G1 | Shadow, 2048² depth, ≤ 600 casters, instanced | 0.43 ms | 0.6: includes +0.03 for the hero's alpha-tested hair caster (skinned depth + alpha sample, two-sided; was 0.40) |
+| G2 | Opaque: Lambert + hemisphere + triplanar grid + crease AO + fog + emissive accent + 3×3 PCF, MSAA 4× | 2.10 ms | dominant; fill-rate bound (0.4: +0.10 for grid/AO/fog/accent) |
 | G3 | Debug lines + x-ray pass | 0.15 ms | ≤ 16k lines |
 | G4 | MSAA resolve + present | 0.30 ms | |
 | G5 | egui | 0.25 ms | panels open |
-| G6 | FX draws: trail ribbons + dust billboards, additive/alpha, no depth write | 0.10 ms | v4; ≤ 192 particles, 4 × 24 ribbon segments |
-| G7 | Speed lines: fullscreen procedural triangle | 0.08 ms | v4; 1 draw, ALU only |
-| G8 | AO contact decals: ≤ 128 instanced quads, multiply | 0.05 ms | v4 |
-| G9 | Hero body: GPU skinning ≈ 25k verts (48 B skinned vertex) + normal-mapped Lambert shading, MSAA 4× | 0.08 ms | v6 (D28); ≤ 40k tris. Skinning ≈ 0.03, shading ≈ 0.05 (estimate: character ≤ ~4 % of 2560×1440 pixels at the 4 m camera, ×4 samples) |
-| G10 | Hero hair: alpha-cutout, two-sided, alpha test + alpha-to-coverage, ≈ 3× overdraw | 0.05 ms | v6 (D28); hair ≈ 1–2 % of pixels × 3 layers × 4 samples; `discard` disables early-Z for those draws |
-| | **GPU total** | **3.59 ms**, cap **4.0 ms** | v6: was 3.43 (+0.16: G1 +0.03, G9 0.08, G10 0.05). Headroom 0.41 ms. Stress field: cap 6.0 ms (FX + decals off in the stress field) |
+| G6 | FX draws: trail ribbons + dust billboards, additive/alpha, no depth write | 0.10 ms | 0.4; ≤ 192 particles, 4 × 24 ribbon segments |
+| G7 | Speed lines: fullscreen procedural triangle | 0.08 ms | 0.4; 1 draw, ALU only |
+| G8 | AO contact decals: ≤ 128 instanced quads, multiply | 0.05 ms | 0.4 |
+| G9 | Hero body: GPU skinning ≈ 25k verts (48 B skinned vertex) + normal-mapped Lambert shading, MSAA 4× | 0.08 ms | 0.6 (D28); ≤ 40k tris. Skinning ≈ 0.03, shading ≈ 0.05 (estimate: character ≤ ~4 % of 2560×1440 pixels at the 4 m camera, ×4 samples) |
+| G10 | Hero hair: alpha-cutout, two-sided, alpha test + alpha-to-coverage, ≈ 3× overdraw | 0.05 ms | 0.6 (D28); hair ≈ 1–2 % of pixels × 3 layers × 4 samples; `discard` disables early-Z for those draws |
+| | **GPU total** | **3.59 ms**, cap **4.0 ms** | 0.6: was 3.43 (+0.16: G1 +0.03, G9 0.08, G10 0.05). Headroom 0.41 ms. Stress field: cap 6.0 ms (FX + decals off in the stress field) |
 
 Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal debugger / GPU counters, https://developer.apple.com/documentation/xcode/optimizing-gpu-performance) are for investigation, not for the gate.
 
@@ -125,7 +125,7 @@ Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal
 | Budget (milestone, hard cap) | Value |
 |---|---|
 | Textures on GPU | ≤ 48 MiB (e.g. 2 × 2048² or 8 × 1024², RGBA8 with mips = +33 %; sRGB for colour textures, linear for normal maps); single texture ≤ 2048² |
-| Meshes on GPU | ≤ 16 MiB; static vertex 32 B (pos f32×3, normal f32×3, uv f32×2), skinned vertex 48 B (pos f32×3, normal f32×3, uv f32×2, tangent Snorm16×4, joints Uint8×4, weights Unorm8×4; v6, was 40 B); index u32 (u16 when ≤ 65,535 verts) |
+| Meshes on GPU | ≤ 16 MiB; static vertex 32 B (pos f32×3, normal f32×3, uv f32×2), skinned vertex 48 B (pos f32×3, normal f32×3, uv f32×2, tangent Snorm16×4, joints Uint8×4, weights Unorm8×4; 0.6, was 40 B); index u32 (u16 when ≤ 65,535 verts) |
 | Character | ≤ 40k tris LOD0, target 30–40k (D28, N-E02; was 20k). 40k tris / ≈ 25k verts = 1.14 MiB vertex (48 B) + 0.23 MiB index (u16) ≈ 1.4 MiB. Textures: base colour + normal map, 2 × 2048² RGBA8 = 32.0 MiB without mips, 42.7 MiB with mips (+33 %). **Hero total on GPU ≈ 33.4 MiB without mips, ≈ 44.0 MiB with mips**: inside the 48 MiB texture cap and 16 MiB mesh cap, but with mips only ≈ 5.3 MiB of the texture cap is left for anything else |
 | CPU asset cache (decoded, not yet uploaded or kept on purpose) | ≤ 32 MiB |
 | Decoded audio | ≤ 24 MiB (48 kHz mono f32 = 187.5 KiB per second ⇒ ~130 s total); one clip ≤ 5 s, loops ≤ 30 s |
@@ -142,7 +142,7 @@ Rules:
 - **A8.** Texture formats: RGBA8 now, sRGB for base colour, linear (Unorm) for normal maps. BC7/ASTC via KTX2 (4× smaller) is the first memory lever after the milestone.
 
 
-**v6 hero memory notes (D28):**
+**0.6 hero memory notes (D28):**
 - Mips: normal maps and base colour use mips (no shimmer at distance), so plan with the 42.7 MiB figure. Mips are generated at load (allowed phase) if the GLB has none.
 - CPU cache (≤ 32 MiB): two decoded 2048² RGBA8 images are exactly 32.0 MiB before mip generation, plus the CPU mesh (≈ 2–3 MiB of f32 attributes). Decode, upload and `release_cpu` **one texture at a time** so the peak stays ≈ 16 MiB + mesh; decoding both first would exceed the 32 MiB cap and fail with `AssetError::Budget`. Gate A2 still applies after load.
 - PNG on disk: two 2048² PNGs are roughly 5–15 MiB together (content-dependent, unverified); decode time is part of the ≤ 50 ms skinned load target in R-096 and must be measured there.
@@ -195,7 +195,7 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `InputFrame` | 40 B | Copy; 4.7 KiB/s recorded |
 | `MovementEvent` | ≤ 48 B | Copy |
 | `Character` | ≤ 512 B | one entity; no SoA gain, just don't bloat |
-| `LocomotionPose` | ≤ 224 B | Copy (v4: dash, wall normal, heading rate, predicted airtime) |
+| `LocomotionPose` | ≤ 224 B | Copy (0.4: dash, wall normal, heading rate, predicted airtime) |
 | `Mode` (default ParkourSet) | ≤ 112 B | Copy enum; largest variant Traversal |
 | `Controller<ParkourSet>` / `CharCore` | ≤ 512 B / ≤ 288 B | one entity; runtime + local state |
 | `Rule` (momentum) / `Momentum` | ≤ 24 B / ≤ 12 B | table is `ArrayVec<Rule, 64>` ≤ 1.6 KiB |
@@ -261,9 +261,29 @@ Criterion (https://github.com/bheisler/criterion.rs) in `crates/rinne/benches/` 
 | `queries` | raycast, capsule cast, overlap, contacts on the range | ≤ 1 / 5 / 3 / 8 µs |
 | `extract_600`, `extract_2000` | extract + sort + merge | ≤ 0.20 ms; ≤ 0.35 ms |
 | `anim_advance_64` | up to 128 joints (D34; bench name kept), 2 clips, palette | ≤ 0.05 ms |
-| `hair_step_40` | 40 hair bones, 5 colliders, v10 D34 (R-160) | ≤ 20 µs |
+| `hair_step_40` | 40 hair bones, 5 colliders, 0.10 D34 (R-160) | ≤ 20 µs |
 | `events_to_sounds` | 32 events through the bank | ≤ 5 µs |
 | `scope_overhead` | one `scope!` | ≤ 50 ns |
+
+Shipped in R-007 (main `2f4fab4`, PR #9), all in `crates/rinne/benches/perf.rs` (`[[bench]] name = "perf"`). `[profile.bench]` inherits `release` with `debug = 1`. Criterion reports each id as `<group>/<function>`, so the ids are doubled (`arena_alloc/arena_alloc`).
+
+| Bench (shipped) | Measures | Gate |
+|---|---|---|
+| `arena_alloc` | `FrameArena::begin` plus 1024 `alloc(1u32)` calls in a 256 KiB arena; throughput reported per 1024 allocs | ≤ 10 ns per small alloc (modules/mem.md) |
+| `pool_insert_remove` | one `Pool<u32>::insert` + `remove` on a pool of capacity 1, so the same slot is reused: the best case | no absolute target; compared base vs head by `scripts/perf.sh` |
+| `pool_churn_1024` | `remove` + `insert` cycling through 1024 live slots (setup outside the timed loop) | no absolute target; compared base vs head by `scripts/perf.sh` |
+
+`scope_overhead` arrives with `scope!` in R-008. The other rows above arrive with their modules.
+
+`scripts/perf.sh` as shipped:
+- `scripts/perf.sh <base-ref> [--ci]` (run mode): makes a fresh temp dir, checks out `<base-ref>` into a detached git worktree inside it, builds the bench executables of base and head with `cargo bench -p rinne --locked --no-run` into separate target dirs, then runs all base benches (`--save-baseline base`) and then all head benches (`--save-baseline head`). Base runs before head; they are not interleaved. The worktree and temp dir are removed on exit.
+- `scripts/perf.sh --check <base-criterion-dir> <head-criterion-dir> [--ci]` compares two existing criterion dirs without building. Criterion `change/` dirs are ignored. Two dirs with no benches fail with `no benchmarks found`.
+- Both modes first print the §7.8 honesty checklist from this file. The thresholds are read from the §7.6 table: tier 3 (+10 %) for local, tier 2 (+30 %, warn at +10 %) for `--ci`. `python3` is required.
+- Output per bench: `<id> median <n> ns, 95% CI <lo> ns to <hi> ns (ok|fail), base median <n> ns`. Local mode fails when the head median is > +10 % above base and the 95 % CIs do not overlap. `--ci` fails when the head median is > +30 % above base, and prints `warning: <id> ratio <r> exceeds warn at +10 %` plus a GitHub annotation `::warning::warning: …` when it is above +10 %. A bench present on base but missing on head fails; a bench only on head is printed and passes.
+- The critcmp table is printed only when `critcmp` is on `PATH`; CI does not install it.
+- `perf-tier2` CI job: pull requests only, `ubuntu-latest`, `timeout-minutes: 20`, full history, runs `scripts/perf.sh <PR base sha> --ci`.
+- `perf/baseline.ron` holds `queries` and `sizes` maps, both empty for now, parsed with `#[serde(deny_unknown_fields)]` by `crates/rinne/tests/baseline.rs`.
+- Only the ratio within one session means anything: the same base code measured 1083 ns in one session and 1459 ns in the next on the review box (+35 %). Compare base and head from the same run, never absolute numbers across sessions.
 
 ### 7.3 In-game overlay (R-034)
 The Stats panel (ui.md) shows: frame/tick p50 p99 and a 240-sample graph, CPU vs budget (§2.2 rows as bars), GPU pass times, allocs per tick and per frame by tag, arena high-water, ring usage, draw calls, instances, queries per tick, asset bytes (CPU/GPU), RSS, overflow drops. A row turns red when over budget.
@@ -354,7 +374,7 @@ Other references used: Mike Acton, "Data-Oriented Design and C++" (https://www.y
 ## 10. Dependencies D21 adds (all small, no transitive surprises)
 `bumpalo` (arena; feature `collections`), `arrayvec` (fixed-capacity buffers), `rustc-hash` (FxHashMap for cold maps keyed by handle/path), `criterion` (dev only), `serde_json` (only for `bank.json`, feature `audio`). `smallvec` stays for cold, rarely-spilling lists (`Children`). Nothing else; R-001 adds them to the allowed list in AGENTS.md and .cursor/rules/rinne.mdc.
 
-### 10.1 Crate allowlist (synced with the repo, main `3a23f3b`, D29–D32, D35)
+### 10.1 Crate allowlist (synced with the repo, main `2f4fab4`, D29–D32, D35)
 Mirrors the "Dependencies" section of the repo's `AGENTS.md`.
 
 Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.

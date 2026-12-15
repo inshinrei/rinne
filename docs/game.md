@@ -1,9 +1,9 @@
 # test-a16277 — the test range
 
-Status: **APPROVED 2026-12-14** (see decisions.md); **v4 adds the grey-box look, the Dash control and the feel-course zones Z12–Z16 (Z17 STRETCH), D23.** Engine-side spec for the polygon that exercises every move. Visual/UI design of the real game comes later. Level is data: `games/test-a16277/assets/levels/range.ron` (`modules/level.md`), hot-reloaded.
+Status: **APPROVED 2026-12-14** (see decisions.md); **0.4 adds the grey-box look, the Dash control and the feel-course zones Z12–Z16 (Z17 STRETCH), D23.** Engine-side spec for the polygon that exercises every move. Visual/UI design of the real game comes later. Level is data: `games/test-a16277/assets/levels/range.ron` (`modules/level.md`), hot-reloaded.
 
 ## Layout
-A 120 × 80 m grey slab at y = 0, grid 1 m minor / 4 m major (v4). A central **hub** (spawn) with zones around it like clock positions; each zone ~20 × 20 m, separated by 4 m walkways. Zone signs = floating 3D text labels (debug UI). Kill plane at y = -50 → respawn at the zone's teleport.
+A 120 × 80 m grey slab at y = 0, grid 1 m minor / 4 m major (0.4). A central **hub** (spawn) with zones around it like clock positions; each zone ~20 × 20 m, separated by 4 m walkways. Zone signs = floating 3D text labels (debug UI). Kill plane at y = -50 → respawn at the zone's teleport.
 
 ~~~
           N (-Z)
@@ -28,11 +28,11 @@ A 120 × 80 m grey slab at y = 0, grid 1 m minor / 4 m major (v4). A central **h
 | Z9 Ladder | Tower 8 m with ladder, top platform with railing gap; a second ladder 3 m starting 1 m above ground (airborne catch) | ladder enter/climb/slide/jump-off/top mantle |
 | Z10 Beams | Beams 0.3 m and 0.15 m wide, 10 m long, at 1 m and 4 m height; a beam with a 45° turn | narrow-surface speed cap, perch rule, falling off |
 | Z11 Flow course | Linear course: slide under → vault → gap jump → wall run → wall jump → ledge → climb up → ladder → drop + roll. Timer start/finish sensors | chaining, momentum preservation, feel |
-| Z12 Wall arena (v4) | 20 m straight wall, 6 m tall, both sides (blue edge strips); concave and convex ArcWalls, R = 6, 8, 12 m, 90° and 180°, 6 m tall, 7.5° facets; an S-curve (convex into concave); a wall with a 3 m gap | wall-run arc and duration (20 m ≥ 8 m/s × 2.0 s), curved follow, entry angle window (marks at 15°, 30°, 45°, 60°), roll, chain via wall jump |
-| Z13 Dash gaps (v4) | Platforms at y = 1 with gaps 6, 9 (jump only), 11, 13 (dash needed: jump ≈ 8.8–10.4 m, +4.5 m dash), 15 m (impossible, fail test); a dash into a wall at 10°, 30°, 60° (attach, wall run); a head-on wall (bump); a low ceiling 2.2 m (dash under); a ledge 1.0 m above a dash path (ledge grace) | dash distance, charge refill (ground, wall run, wall jump, ledge), dash to wall run, bump, ceiling clamp |
-| Z14 Pads and momentum (v4) | Pink pads: flat forward pad, 30° lift pad, an air pad over a gap; a run of three pads with 10 m between (overspeed decays 1.5 m/s²) | pad boost, lift, overspeed decay, camera kick, shake |
-| Z15 Roll drops (v4) | Drops of 2, 3.5, 4.5, 6, 9 m onto grey (hard ≥ 11.5 m/s ≈ 3.9 m drop at g≈17); a 6 m drop with a wall run exit | soft, free zone, hard, roll window, roll speed kept |
-| Z16 Chain course (v4) | Linear course: pad → wall run (curved) → wall jump → dash → ledge → climb up → roll drop → pad, 150 m; timer sensors; all accents visible | momentum chaining, feel comparison against clips |
+| Z12 Wall arena (0.4) | 20 m straight wall, 6 m tall, both sides (blue edge strips); concave and convex ArcWalls, R = 6, 8, 12 m, 90° and 180°, 6 m tall, 7.5° facets; an S-curve (convex into concave); a wall with a 3 m gap | wall-run arc and duration (20 m ≥ 8 m/s × 2.0 s), curved follow, entry angle window (marks at 15°, 30°, 45°, 60°), roll, chain via wall jump |
+| Z13 Dash gaps (0.4) | Platforms at y = 1 with gaps 6, 9 (jump only), 11, 13 (dash needed: jump ≈ 8.8–10.4 m, +4.5 m dash), 15 m (impossible, fail test); a dash into a wall at 10°, 30°, 60° (attach, wall run); a head-on wall (bump); a low ceiling 2.2 m (dash under); a ledge 1.0 m above a dash path (ledge grace) | dash distance, charge refill (ground, wall run, wall jump, ledge), dash to wall run, bump, ceiling clamp |
+| Z14 Pads and momentum (0.4) | Pink pads: flat forward pad, 30° lift pad, an air pad over a gap; a run of three pads with 10 m between (overspeed decays 1.5 m/s²) | pad boost, lift, overspeed decay, camera kick, shake |
+| Z15 Roll drops (0.4) | Drops of 2, 3.5, 4.5, 6, 9 m onto grey (hard ≥ 11.5 m/s ≈ 3.9 m drop at g≈17); a 6 m drop with a wall run exit | soft, free zone, hard, roll window, roll speed kept |
+| Z16 Chain course (0.4) | Linear course: pad → wall run (curved) → wall jump → dash → ledge → climb up → roll drop → pad, 150 m; timer sensors; all accents visible | momentum chaining, feel comparison against clips |
 | Z17 Rails (STRETCH) | Swing bars and a 30 m zip line (approved stretch after R-142, D24); pole and pipe tunnel only if later scheduled (deferred) | rail family |
 | Hub | Flat 20×20 m, distance markers, a 0.5 m and 1.0 m box, a 46° and 47° ramp side by side | quick sanity, slope-limit boundary |
 | Stress | Off-range block field: 2,000 boxes in a grid (toggle from Level panel) | render + query budget |
@@ -70,7 +70,7 @@ A 120 × 80 m grey slab at y = 0, grid 1 m minor / 4 m major (v4). A central **h
 | Jump / vault / mantle / climb-up / wall jump | Space | A / Cross |
 | Crouch / slide / drop / roll | C or Left Ctrl (Left Ctrl is awkward with WASD on Mac: default C) | B / Circle |
 | Sprint (hold; unused with `auto_run`) | Left Shift | L3 or LT |
-| Air dash (v4) | Q | RB / R1 |
+| Air dash (0.4) | Q | RB / R1 |
 | Interact (ladder) | E | X / Square |
 | Camera toggle TP/FP/Fly | V | Select |
 | Reset to last safe / zone start | R | — |
@@ -80,12 +80,12 @@ A 120 × 80 m grey slab at y = 0, grid 1 m minor / 4 m major (v4). A central **h
 Bindings in `assets/input.ron`.
 
 ## Debug HUD (always on, small)
-Crosshair · speed (h, v) m/s · mode + stance · grounded flag · fps · dash charge pip (v4). With F1: all panels in `modules/ui.md`. Overlays: capsule, ground normal, velocity arrow, detection queries (persist 2 s), 3 s position trail coloured by mode.
+Crosshair · speed (h, v) m/s · mode + stance · grounded flag · fps · dash charge pip (0.4). With F1: all panels in `modules/ui.md`. Overlays: capsule, ground normal, velocity arrow, detection queries (persist 2 s), 3 s position trail coloured by mode.
 
 ## Player visual (placeholder)
-Capsule 0.35 × 1.8 m with a nose cone showing facing; colour by mode (Grounded grey, Airborne blue, WallRun cyan, Ledge orange, Ladder yellow, Traversal magenta, Dash white). Flourishes rotate the visual root (JumpFlip, DashTwist, …, v4). Squash 10 % on hard landing (presentation only).
+Capsule 0.35 × 1.8 m with a nose cone showing facing; colour by mode (Grounded grey, Airborne blue, WallRun cyan, Ledge orange, Ladder yellow, Traversal magenta, Dash white). Flourishes rotate the visual root (JumpFlip, DashTwist, …, 0.4). Squash 10 % on hard landing (presentation only).
 
-## Look: grey-box (v4, D23)
+## Look: grey-box (0.4, D23)
 Engine spec in modules/render.md; this is what the player sees.
 - World geometry is flat grey and white with a subtle grid (1 m minor, 4 m major, fades past 40 m), one shadow, flat sky-blue clear colour and optional light fog. Floor mid-grey, walls light/mid grey, ledge and roof tops near-white, pits dark grey.
 - Interactables carry neon edge strips, one colour per type and never reused: pad pink, wall-run face blue, ledge amber, ladder yellow, beam teal, hazard red, rail green (STRETCH, swing bar and zipline approved after R-142). Everything else stays grey so the signposting reads.

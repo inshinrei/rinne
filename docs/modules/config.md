@@ -1,6 +1,6 @@
 # module: config (serialization)
 
-Layer L0. Depends on: serde, ron. Status: APPROVED 2026-12-14 (see decisions.md); **v4: adds the character `Profile` (D22) and the camera/anim/FX groups (D23).** Signatures are sketches (no bodies).
+Layer L0. Depends on: serde, ron. Status: APPROVED 2026-12-14 (see decisions.md); **0.4: adds the character `Profile` (D22) and the camera/anim/FX groups (D23).** Signatures are sketches (no bodies).
 
 
 ## Types
@@ -17,7 +17,7 @@ pub struct LoadedConfig { pub config: EngineConfig, pub warning: Option<ConfigEr
 impl EngineConfig { pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError>; }   // missing file: write defaults; permission or read-only failure: defaults plus warning, file untouched; missing directory, a parent that is a file, or a bad file: error, file untouched
 // R-004 (main 019e7c7): EngineConfig is `version` + `log_filter` with `#[serde(default, deny_unknown_fields)]`; `budgets` landed with R-005 and the other fields still arrive with their tasks. A missing `version` defaults to VERSION = 1. A leading UTF-8 BOM is stripped on read. `load` is generic over any DeserializeOwned type.
 
-// v4 (D22): overrides-only profile. Layering: Tun::default() (engine) <- profile (RON, only the fields it names) -> compiled once into Tun + MomentumTable.
+// 0.4 (D22): overrides-only profile. Layering: Tun::default() (engine) <- profile (RON, only the fields it names) -> compiled once into Tun + MomentumTable.
 pub fn load_profile<M: MoveSet>(path: &Path) -> Result<Profile<M::Tun>, ConfigError>;   // serde(default) per group; unknown field = error with line
 pub fn apply_profile<M: MoveSet>(ctrl: &mut Controller<M>, p: Profile<M::Tun>);          // between ticks only; no allocation (fixed ArrayVec tables)
 ```
@@ -47,5 +47,5 @@ Save games, user settings UI, migrations beyond a version check.
 - **Allocation policy:** cold path, allocation allowed. Loaded structs are moved into their owners (Tunables is assigned between ticks, not cloned per tick). EngineConfig.budgets is the single source of capacities for every pre-sized buffer, so changing a budget never needs a code change.
 - **Data layout:** Tunables is one flat struct of f32/bool groups (about 450 B) read by reference in the tick; no maps, no strings after parsing.
 - **Budget share:** 0 per frame; tuning.ron hot reload applies within 1 s (S6) and costs one parse (< 1 ms) off the tick.
-- **v4:** profile apply is a struct move + one `ArrayVec` copy (< 2 KiB) at a tick boundary; parse ≤ 1 ms; the S6 1-second reload gate covers profiles. The profile editor panel (tooling.md) writes only the fields that differ from the defaults.
+- **0.4:** profile apply is a struct move + one `ArrayVec` copy (< 2 KiB) at a tick boundary; parse ≤ 1 ms; the S6 1-second reload gate covers profiles. The profile editor panel (tooling.md) writes only the fields that differ from the defaults.
 - **Measured by:** unit tests; a reload test asserts the tick after a profile reload still allocates 0 and the replay hash of an input recording changes only when the profile changes.

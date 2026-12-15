@@ -50,7 +50,7 @@ Each blocks the tasks listed. Recommendation first.
 
 ---
 
-## v4 reference feel pass questions — **RESOLVED 2026-12-14**: Ivan approved the recommendations ("lets go with yours proposals"); logged as D24–D27 in [decisions.md](decisions.md)
+## 0.4 reference feel pass questions — **RESOLVED 2026-12-14**: Ivan approved the recommendations ("lets go with yours proposals"); logged as D24–D27 in [decisions.md](decisions.md)
 
 ### Q12. Which STRETCH interactables to build (P16) — **RESOLVED (D24)**
 - **Approved: build core through R-142 first, then STRETCH swing bar + zipline** (the clearest in the footage: 01 0:12, 03 0:40–0:43, 01 0:37–0:39). They share one rail framework (R-150, L); each extra kind is one M/S task.

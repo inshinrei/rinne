@@ -1,6 +1,6 @@
 # module: diag (logging, profiling, diagnostics)
 
-Layer L0. Depends on: tracing, rust_tracy_client (feature tracy), mem. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies). The game binary, not this crate, depends on tracing-subscriber and installs it before `rinne::run`.
+Layer L0. Depends on: tracing, rust_tracy_client (feature tracy), mem. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies). Allocation accounting implemented by R-006 (main `6102588`, PR #8); that part of the sketch is the shipped API. The game binary, not this crate, depends on tracing-subscriber and installs it before `rinne::run`.
 
 
 ## Types
@@ -27,20 +27,32 @@ pub struct GpuTimings { pub pass_ms: [f32; 8], pub valid: bool }                
 /// ≤ 50 ns. Records into SpanRing and, with feature "tracy", opens a Tracy zone. Not a tracing span.
 #[macro_export] macro_rules! scope { ($name:literal) => { let _s = $crate::diag::ScopeGuard::new($name); } }
 
-// --- allocation accounting (R-006, shipped). The types are always compiled; the `alloc-count` feature gates which binaries install CountingAlloc ---
-pub struct CountingAlloc;                              // unsafe impl GlobalAlloc: wraps System; const thread-local counters
+// --- allocation accounting (R-006, shipped on main 6102588). Always compiled; the `alloc-count` feature gates which binaries install CountingAlloc ---
+/// Forwards to `System` and counts the calling thread. A binary installs it with `#[global_allocator]`.
+/// The `alloc-count` feature does not gate this type; it gates which binaries install it.
+/// `alloc`, `alloc_zeroed`, `dealloc` and `realloc` are forwarded to `System` (so `alloc_zeroed` keeps the OS zeroed pages).
+pub struct CountingAlloc;                              // unsafe impl GlobalAlloc; const thread-local counters (no lazy init, no destructor)
+/// Counts for one tag on one thread.
+/// `bytes` sums the requested size of alloc and realloc, not bytes still live. Dealloc leaves it unchanged.
 #[derive(Copy, Clone, Debug, Default)] pub struct AllocStats { pub allocs: u64, pub deallocs: u64, pub reallocs: u64, pub bytes: u64 }
-#[derive(Copy, Clone, Debug, PartialEq, Eq)] #[repr(u8)] pub enum AllocTag { Ours = 0, Wgpu = 1, Ui = 2, Audio = 3 }
-pub fn alloc_scope<R>(tag: AllocTag, f: impl FnOnce() -> R) -> R;                 // attributes allocations inside f to tag
-pub fn thread_stats(tag: AllocTag) -> AllocStats;
-pub struct NoAllocGuard { /* arms this thread, !Send; any alloc, dealloc or realloc while armed counts; Drop panics with the label when the count moved (not while already panicking); RINNE_ALLOC_TRAP=1 (exactly "1") aborts at the allocation site */ }
+/// Who an allocation is charged to.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)] #[repr(u8)] pub enum AllocTag { Ours = 0, Wgpu = 1, Ui = 2, Audio = 3 }   // size 1, asserted
+pub fn alloc_scope<R>(tag: AllocTag, f: impl FnOnce() -> R) -> R;                 // attributes allocations inside f to tag, then restores the previous tag (also when f panics)
+pub fn thread_stats(tag: AllocTag) -> AllocStats;                                  // running totals for this thread; no total across tags and no reset yet
+/// Arms this thread until drop. `#[must_use = "the guard disarms when dropped"]`. Not `Send` (compile_fail doctest pinned to E0277): it arms one thread's counters.
+/// Any alloc, alloc_zeroed, dealloc or realloc while armed counts as a violation.
+/// Drop disarms first, then panics `<label>: allocation while the guard was armed` when the count moved, unless this thread is already panicking.
+/// Nested guards: if an inner guard saw a violation, its drop sets the depth to 0, which disarms the outer guard too (deferred, see R-046).
+/// `RINNE_ALLOC_TRAP=1` (exactly "1", read with `getenv`, cached) aborts at the allocation instead of waiting for drop;
+/// on unix it first writes `rinne: alloc while NoAllocGuard armed\n` to stderr with `write(2)`. Non-unix builds abort without the line.
+pub struct NoAllocGuard { label: &'static str, start: u64, _thread: PhantomData<*const ()> }
 impl NoAllocGuard { pub fn new(label: &'static str) -> Self; }
-pub mod testing { pub fn assert_zero_alloc(label: &'static str, warmup: u32, measured: u32, f: impl FnMut()); }   // generic closure form (R-006); tooling wraps it for Sim (R-046)
+pub mod testing { pub fn assert_zero_alloc(label: &'static str, warmup: u32, measured: u32, mut f: impl FnMut()); }   // runs f warmup times, then measured times under a guard; tooling wraps it for Sim (R-046)
 ~~~
 
 ## Responsibilities
 - `tracing` for logs, on cold paths. The engine crate does not depend on `tracing-subscriber`. Phase and system timing uses `scope!` (SpanRing + optional Tracy), not tracing spans: a subscriber with a formatting layer allocates per span (performance.md §7.4).
-- `tracy` feature: zones stream to Tracy. Off by default. `alloc-count` feature: counting allocator, installed by each binary with `#[global_allocator]`.
+- `tracy` feature: zones stream to Tracy. Off by default. `CountingAlloc` and its types are always compiled and do nothing until a binary installs `CountingAlloc` with `#[global_allocator]`. The `alloc-count` feature (off by default) only decides installation: the test game installs it under `--features alloc-count`, and `crates/rinne/tests/alloc_count.rs` always installs it.
 - In-game: frame-time graph, p50/p99, ticks/frame, CPU rows vs budget, GPU pass times, allocs by tag, query count/tick, draw calls, arena high-water, RSS (shown by `ui`).
 
 ## Performance & memory

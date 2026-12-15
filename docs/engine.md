@@ -1,4 +1,4 @@
-# Rinne — architecture (v6)
+# Rinne — architecture (0.6)
 
 Status: every decision D0–D27 is **APPROVED 2026-12-14** (see `decisions.md`; D22 decided by Core, delegated by Ivan; D23 scope asked by Ivan, specifics by Core; D24–D27 approved by Ivan, "go with yours"). Crate versions are not pinned here; pin the latest compatible at implementation time and log it.
 
@@ -108,7 +108,7 @@ Frame:
 | B. Same passes, PBR-lite (GGX, metallic/roughness, no IBL) | Correct glTF look for the future character; more shader to debug now |
 | C. Render graph / deferred | Overkill |
 
-**v4 extension (D23):** A stays. We add inside the same passes: 1 m / 4 m triplanar grid, neon emissive accent per interactable type, flat sky, optional exp2 fog, crease AO from a per-instance face mask (SSAO rejected: ≈ 0.5 ms and a depth/normal prepass), and small FX pools (speed lines, 4 trails, dust). No new pass, no render graph. Palette, costs and the AO options table: modules/render.md.
+**0.4 extension (D23):** A stays. We add inside the same passes: 1 m / 4 m triplanar grid, neon emissive accent per interactable type, flat sky, optional exp2 fog, crease AO from a per-instance face mask (SSAO rejected: ≈ 0.5 ms and a depth/normal prepass), and small FX pools (speed lines, 4 trails, dust). No new pass, no render graph. Palette, costs and the AO options table: modules/render.md.
 
 **Recommend A now, B as a material upgrade after the milestone** (`Material` already carries `roughness`/`metallic`; shader ignores them in A). Shadows: one 2048² directional shadow map fit to a 60 m box around the camera, 3×3 PCF. Cheap, and shadows are the main depth cue for jumps. MSAA 4×.
 
@@ -252,7 +252,7 @@ Question: how does a game change the movement (tune it, add a move, remove one) 
 
 | Option | Tradeoff |
 |---|---|
-| A. Keep v3: one closed `Mode` enum and one `transition()` in the engine, all moves in `rinne::parkour`, game only edits `tuning.ron` | Simplest. Games can retune but cannot add a move or drop one without forking the engine |
+| A. Keep 0.3: one closed `Mode` enum and one `transition()` in the engine, all moves in `rinne::parkour`, game only edits `tuning.ron` | Simplest. Games can retune but cannot add a move or drop one without forking the engine |
 | B. `Vec<Box<dyn Move>>` plugin list | Open. Allocation at build, vtable call per tick, hides state size; breaks M4. **Lost** |
 | C. **Generic `MoveSet` (static dispatch): `Move` trait per move, `moveset!` macro generates the `Mode` enum + priority list; `rinne::character` is the runtime; `rinne::parkour` is the default moveset; the game supplies a RON profile (overrides only) and optionally its own moves** | Zero cost (monomorphized, enum match), zero allocation, hot-reloadable numbers, typed custom moves. Cost: a macro and generic params on `Controller<M>`, `Sim<M>` |
 | D. Data-driven state graph in RON (or a script VM) | Fully hot-reloadable logic, but curved-wall following, momentum curves and probes need real code; a VM contradicts D20 and costs per tick. **Lost** |
@@ -269,7 +269,7 @@ Scope Ivan asked for (2026-12-14): movement, animation and traversal feel matchi
 
 | Option | Tradeoff |
 |---|---|
-| A. Feel as a retune of v3 (numbers only) | Cheap. Misses structural pieces: momentum rules, curved-wall follow, camera roll, air dash |
+| A. Feel as a retune of 0.3 (numbers only) | Cheap. Misses structural pieces: momentum rules, curved-wall follow, camera roll, air dash |
 | B. **Feel as numbers + a small set of structural features (curved-wall follow, momentum rules, air dash, camera feel layer, landing roll, boost pads, flourish slots, grey-box look), core in scope, interactables STRETCH** | Matches what the footage shows without chasing everything. 26 new core tasks (P11–P15) plus 6 STRETCH (P16) |
 | C. Everything seen (swing bars, poles, zip lines, pipes, swimming, wallruns on any surface, multiplayer abilities) | Months of work; swimming and multiplayer need subsystems we explicitly exclude. **Lost** |
 
