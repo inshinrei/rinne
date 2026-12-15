@@ -37,7 +37,7 @@ pub fn movement_sounds(audio: &mut Audio, events: &[MovementEvent], bank: &Movem
 ~~~
 
 ## bank.json schema (version 1)
-One file per bank, authored by the audio side as OGG + `spec.md` + `bank.json`, e.g. `<audio-source-dir>/<id>/`, shipped to `games/test-a16277/assets/audio/<id>/`. `<audio-source-dir>` is the audio folder in the team workspace outside this repository. Paths are relative to the bank.json folder. **JSON is the exception to D16 (RON):** it is a tool-delivered file, parsed with serde_json at load only. Unknown fields are an error (`deny_unknown_fields`); a missing file is not (see invariants).
+One file per bank, authored by the audio side as OGG + `spec.md` + `bank.json`, e.g. `audio/<id>/` in the shared workspace, shipped to `games/test-a16277/assets/audio/<id>/`. Paths are relative to the bank.json folder. **JSON is the exception to D16 (RON):** it is a tool-delivered file, parsed with serde_json at load only. Unknown fields are an error (`deny_unknown_fields`); a missing file is not (see invariants).
 
 ~~~json
 {

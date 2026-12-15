@@ -1,6 +1,6 @@
 # Tasks — ordered implementation plan
 
-Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds P11–P16 (D22/D23). P11–P15 land before the P10 gate; P16 is STRETCH (v5, D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred). v6 adds R-156 and R-157 (D28: hero normal map and cutout hair) after R-096 and amends R-094 and R-096.** Do in order unless deps say otherwise. Sizes: S ≤ half a day, M ≈ 1–2 days, L ≈ 3–5 days. ★ = first playable. Each task ends green on `cargo fmt --check`, clippy -D warnings, `cargo test`.
+Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds P11–P16 (D22/D23). P11–P15 land before the P10 gate; P16 is STRETCH (v5, D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred). v6 adds R-156 and R-157 (D28: hero normal map and cutout hair) after R-096 and amends R-094 and R-096. v10 adds P17 (D34): R-160 spring-bone hair after R-142, and R-161 GPU strand hair prototype, post-milestone and deferred; R-093, R-094 and R-096 use 128 joints. v11 syncs with main `339fb07` after PR #4 merged: R-002 completed, default features audio and parkour, the headless layer rule (D35). v12 syncs with main `38ded5d` after PR #5 merged: R-003 completed (logs on stderr, `RUST_LOG` fallback to `info`), R-004 accepts the `log_filter` wiring.** Do in order unless deps say otherwise. Sizes: S ≤ half a day, M ≈ 1–2 days, L ≈ 3–5 days. ★ = first playable. Each task ends green on `cargo fmt --check`, clippy -D warnings, `cargo test`.
 
 ## Overview
 
@@ -26,10 +26,11 @@ Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds P11–P16 (D22/D23). P
 | P9 add-on (v5) | R-096 (1) | player model import + validation |
 | P9 add-on (v6, D28) | R-156, R-157 (2) | normal-mapped skinned shader + tangent import; cutout hair + alpha-tested shadows |
 | P15 add-on (v5, D26) | R-144 (1) | ghost-run overlay, only after R-142 sign-off |
+| P17 Hair (v10, D34) | R-160, R-161 (2) | R-160 spring-bone hair, after R-142; R-161 GPU strand hair prototype, post-milestone, deferred |
 
-**Totals: 105 tasks = 69 (v3) + 26 core new (P11–P15) + 6 STRETCH (P16) + 2 (v5: R-096, R-144) + 2 (v6: R-156, R-157).** Core = 99 (95 + R-096 + R-144 + R-156 + R-157). P16: 4 approved stretch, 2 deferred.
+**Totals: 107 tasks = 69 (v3) + 26 core new (P11–P15) + 6 STRETCH (P16) + 2 (v5: R-096, R-144) + 2 (v6: R-156, R-157) + 2 (v10: R-160, R-161).** Core = 99 (95 + R-096 + R-144 + R-156 + R-157). P16: 4 approved stretch, 2 deferred. P17: R-160 approved after R-142, R-161 deferred.
 
-Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the gate). P8 rest and P9 (+ R-096, + R-156, R-157) are the "real engine" basics. P10 closes (R-100 engine defaults, R-102 acceptance). R-144 (ghost overlay) runs after R-142 sign-off and is not a gate for R-102. P16 approved stretch (R-150, R-151, R-153, R-155) runs after R-142 and is outside the milestone gate; R-152 and R-154 are deferred.
+Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the gate). P8 rest and P9 (+ R-096, + R-156, R-157) are the "real engine" basics. P10 closes (R-100 engine defaults, R-102 acceptance). R-144 (ghost overlay) runs after R-142 sign-off and is not a gate for R-102. P16 approved stretch (R-150, R-151, R-153, R-155) runs after R-142 and is outside the milestone gate; R-152 and R-154 are deferred. P17: R-160 (spring-bone hair) runs after R-142 and is outside the milestone gate; R-161 (GPU strand hair prototype) is post-milestone and deferred.
 
 **Execution order:** P0–P4, then R-110, R-112, R-113 (they must exist before R-050), P5–P9 interleaved with P11–P15 by deps, P10 last. Ids are not renumbered; deps are the source of truth.
 
@@ -44,17 +45,17 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 
 ### R-002 Module tree + layer check · S
 - Status: completed 2026-12-15 (pull request 4)
-- Goal: Create empty modules per engine.md D1 layers (L0 includes mem), feature flags audio/dev/tracy/alloc-count/parkour (audio and parkour are default features; D22)
+- Goal: Create empty modules per engine.md D1 layers (L0: time, platform, config, diag, mem, math), feature flags audio/dev/tracy/alloc-count/parkour, with `default = ["audio", "parkour"]` (D22, D35). `parkour` is `#[cfg(feature = "parkour")]`; `audio` stays a module with a no-op stub when off
 - API: all modules/*.md (empty pub mods)
 - Deps: R-001
-- Accept: `cargo build` with/without features; a test greps `use crate::` and fails on an upward layer import
+- Accept: the engine builds and passes clippy with default features, with `--no-default-features` and with `--all-features`; CI builds it with no default features and with all features. `tests/layers.rs` fails when a module imports a higher layer (same or lower is allowed) and when a headless module (`world`, `physics`, `character`, `parkour`, `config`) imports `render`, `audio` or `platform` (D35). It reads `use crate::…` and inline `crate::…` paths (types, calls, macro paths), including group and nested imports, and skips line and nested block comments, string, raw string and char literals. Every module in the layer table has a file and a `pub mod`, and every module file is in the table. Known accepted gaps: `use super::…` in a top-level module file and `use rinne::…` are not seen, and macro-generated paths are not seen; if the lexer needs another fix, move the check to `syn` (`full`, `visit`) as a dev-dependency
 
 ### R-003 Logging · S
 - Status: completed 2026-12-15 (pull request 5)
-- Goal: tracing init, filter from config/RUST_LOG. The subscriber is a game-binary dependency, not an engine dependency.
+- Goal: `init_logging` in the game binary installs tracing-subscriber with the default filter `info`; `RUST_LOG` overrides it. The subscriber is a game-binary dependency, not an engine dependency. The filter from config (`EngineConfig.log_filter`) comes in R-004
 - API: gameplay.md `init_logging`; diagnostics.md `scope!`
 - Deps: R-002
-- Accept: `RUST_LOG=debug cargo run` prints startup lines with module targets
+- Accept: `RUST_LOG=debug cargo run` prints startup lines with module targets on stderr, and stdout stays empty. Logs go to stderr; colour is on only when stderr is a terminal (`NO_COLOR` is not honoured on main `38ded5d`, because `.with_ansi` overrides it). An unset, empty or blank `RUST_LOG` uses `info`; an invalid `RUST_LOG` prints a message to stderr and uses `info`. 6 tests in `games/test-a16277/tests/logging.rs` spawn the binary and cover the default, `debug`, `warn`, empty, blank and invalid `RUST_LOG`
 - Perf: no tracing events above trace level in tick or frame code (performance.md M6); installing the subscriber is the only allocation site
 
 ### R-004 Config load/save · S
@@ -459,7 +460,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: kira init, buses, footstep/jump/land/slide sounds
 - API: audio.md `Audio`, `movement_sounds`
 - Deps: R-050
-- Accept: Footsteps match stride; landing sound volume scales with impact; `--no-default-features` builds silent
+- Accept: Footsteps match stride; landing sound volume scales with impact; a build without feature `audio` builds silent (`audio` is a default feature, D35: `--no-default-features --features parkour` drops only audio)
 - Perf: mapping allocates 0; ≤ 8 allocs per play under `AllocTag::Audio`; decoded audio ≤ 24 MiB; bank has no strings on the hot path
 
 ### R-091 Spatial audio (optional) · S
@@ -479,14 +480,14 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: animation.md `Animator`, `advance`
 - Deps: R-092
 - Accept: Debug skeleton lines animate correctly; crossfade 0.2 s without pops
-- Perf: `advance` allocates 0 and takes ≤ 0.10 ms for 64 joints × 2 clips (bench `anim_advance_64` target 0.05 ms); `AnimScratch` is fixed arrays
+- Perf: `advance` allocates 0 and takes ≤ 0.10 ms for up to 128 joints × 2 clips (D34; was 64) (bench `anim_advance_64` target 0.05 ms); `AnimScratch` is fixed arrays
 
 ### R-094 GPU skinning · M
 - Goal: lit_skinned.wgsl, palette storage buffer. v6 (D28): use the 48 B skinned vertex with the tangent attribute (Snorm16x4 at offset 32; default (1, 0, 0, 1) when the GLB has none) and add `PipelineKey` with `LitSkinned` / `ShadowSkinned`; the normal-mapped and cutout variants come in R-156 and R-157
 - API: render.md `DrawItem.palette_base`, `PipelineKey`; skinned vertex layout (render.md §Hero character)
 - Deps: R-093
 - Accept: CesiumMan renders skinned and matches debug skeleton
-- Perf: palette ring of 8 × 64 × 64 B per frame slot; no per-frame buffer creation; GPU skinning ≤ 0.10 ms; skinned GPU vertex 48 B (layout test against the WGSL struct, performance.md L7); tangent import allocates only at load
+- Perf: palette ring of 8 × 128 × 64 B per frame slot (D34; was 8 × 64 × 64 B); no per-frame buffer creation; GPU skinning ≤ 0.10 ms; skinned GPU vertex 48 B (layout test against the WGSL struct, performance.md L7); tangent import allocates only at load
 
 ### R-095 Locomotion animator stub · S
 - Goal: `CharacterAnimator` impl mapping LocomotionPose → idle/walk/run clips on a sample model. Player model timing and spec: [character-model.md](character-model.md); Ivan's model is wanted (not required) by this task and plugs in by changing `character.ron` only. Missing minimum clips fall back to the nearest clip with a warning
@@ -499,7 +500,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: data-only player visual: `assets/character.ron` names the GLB, clip map and bone map; a debug-build subcommand `validate-character <file.glb>` (feature `dev`) checks the model against [character-model.md](character-model.md) §2 and §4 and prints a report
 - API: character-model.md `CharacterDesc`, validator checks; animation.md `MAX_JOINTS`
 - Deps: R-092, R-093, R-095
-- Accept: swapping the model or the stand-in is a change of `character.ron` (or the GLB file) and needs no code change; the validator fails with a named check on: > 64 joints, > 4 weights per vertex, height outside 1.80 m ±5 %, non-unit scale, wrong facing, missing required bone or socket, forbidden extension (incl. KHR_mesh_quantization and EXT_meshopt_compression), missing minimum clip (`idle`, `walk`, `run`, `jump_start`, `fall`, `land`), **v6 (D28): > 40,000 triangles, > 2 materials, texture > 2048², a normal map without `TANGENT`, a cutout hair material that is not `alphaMode` MASK + `doubleSided`, `alphaMode` BLEND on any material**; warns on missing full-set clips and non-PNG images; prints an info note when triangles < 30,000 (below the 30–40k target). Unit tests use one fixture per error. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record
+- Accept: swapping the model or the stand-in is a change of `character.ron` (or the GLB file) and needs no code change; the validator fails with a named check on: > 128 joints (D34; was 64), > 4 weights per vertex, height outside 1.80 m ±5 %, non-unit scale, wrong facing, missing required bone or socket, forbidden extension (incl. KHR_mesh_quantization and EXT_meshopt_compression), missing minimum clip (`idle`, `walk`, `run`, `jump_start`, `fall`, `land`), **v6 (D28): > 40,000 triangles, > 2 materials, texture > 2048², a normal map without `TANGENT`, a cutout hair material that is not `alphaMode` MASK + `doubleSided`, `alphaMode` BLEND on any material**; warns on missing full-set clips and non-PNG images; prints an info note when triangles < 30,000 (below the 30–40k target). Unit tests use one fixture per error. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record
 - Perf: validator is offline (no runtime cost); skinned model load ≤ 50 ms including PNG decode of 2 × 2048² (measure; if PNG decode alone exceeds it, record the number and raise it here with a reason); the model stays inside the D28 character budget (≤ 40k tris, ≤ 2 materials, ≤ 2048² textures); textures are decoded, uploaded and released one at a time (CPU cache ≤ 32 MiB, performance.md §3.3)
 
 ### R-156 Normal-mapped skinned shader + tangent import · M
@@ -790,3 +791,21 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-142, R-073, R-095
 - Accept: the ghost follows the recorded path frame-accurately and never changes the live sim (replay hash identical with and without it); toggle hides it
 - Perf: 1 extra draw call (≤ 150 cap holds), 0 allocations per frame, ghost pose sampled from the replay buffer, no physics
+
+## P17 — Hair (v10, D34)
+
+### R-160 Spring-bone hair · after R-142 · M
+- Status: approved (D34), after the R-142 feel sign-off; outside the milestone gate. Until then hair bones follow the head rigidly (bind pose)
+- Goal: `HairSim` ([modules/hair.md](modules/hair.md)): read the `hair_*` chains and `rinne_hair` extras, and the `col_*` collider nodes and `rinne_collider` extras, at load; simulate once per render frame on the CPU (Verlet, distance constraints, sphere and capsule collision); write hair joint local rotations before the global and palette pass. `MAX_JOINTS` = 128 from R-093/R-094/R-096
+- API: hair.md `HairSim`, `HairChain`, `HairParams`, `Collider`, `HairSim::step`; character-model.md §2.1
+- Deps: R-142, R-093, R-094, R-096, R-157
+- Accept: the heroine's hair swings and settles on run, wall run and air dash, and returns to rest when idle; no body penetration at the test poses (idle, run, crouch, roll, wall run l/r, air dash, hard landing); stable at 30, 60, 120 and 240 fps with the same look; a teleport or respawn resets the hair without a snap; hot reload of the GLB picks up changed `rinne_hair` values; sim unchanged (replay hash identical with hair on and off, S10); repo docs updated in the same PR (AGENTS.md, .cursor/rules/rinne.mdc and any in-repo docs that state the joint cap or hair rig: `MAX_JOINTS` = 128, `hair_*` chains, `rinne_hair` and `rinne_collider` extras, `col_*` colliders). Exception: if a 128-joint model reaches the repo before R-160, raise the cap, the validator check and its docs first as a small change on R-093/R-094, and R-160 then only adds the hair docs
+- Perf: 0 allocations per frame (arrays sized at load); ≤ 20 µs per frame for 40 hair bones and 5 colliders on M1 (bench `hair_step_40`, scope `frame.hair`), counted in F3; no extra draw calls; palette 8 KiB per character
+
+### R-161 GPU strand hair prototype · post-milestone, deferred · L
+- Status: deferred (D34); not scheduled. Separate engine feature, not an upgrade of the heroine's card hair
+- Goal: prototype GPU strand hair (like Unreal Groom or AMD TressFX) on its own test asset: guide curves, not glTF cards. Compute simulation of strands; strand renderer with thin-line or ribbon drawing, transparency handling and strand shadows. The anime heroine keeps spring-bone card hair
+- API: none yet; a design note before scheduling
+- Deps: R-160, R-094
+- Accept: the test asset renders and simulates strands; the perf gate is passed before strands are used on any shipped character: measured GPU cost on M1 at 2560×1440 written down, and the 4 ms GPU budget re-planned to fit it
+- Perf: estimate 1–3 ms GPU on M1 against about 0.4 ms headroom in the 4 ms budget (plan 3.59 ms), so the gate decides; 0 allocations per frame in our code

@@ -1,6 +1,6 @@
 # module: animation (seam + skeletal basics)
 
-Layer L3. Depends on: assets, world, character (LocomotionPose, MovementEvent). Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds Part 3, the feel bridge (lean, hand/foot IK, flourish slots), scoped by D23; **v5: player model handoff, timing and spec in [character-model.md](../character-model.md) (import check R-096)**; **v6: D28 hero budget 40k tris, normal map, cutout hair** (≤ 64 joints unchanged); `AnimBridge` is the animation-bridge events layer named in D22.** Signatures are sketches (no bodies).
+Layer L3. Depends on: assets, world, character (LocomotionPose, MovementEvent). Status: APPROVED 2026-12-14 (see decisions.md); **v4 adds Part 3, the feel bridge (lean, hand/foot IK, flourish slots), scoped by D23; **v5: player model handoff, timing and spec in [character-model.md](../character-model.md) (import check R-096)**; **v6: D28 hero budget 40k tris, normal map, cutout hair**; **v10 (D34): `MAX_JOINTS` = 128 for spring-bone hair, see [hair.md](hair.md) (R-160)**; `AnimBridge` is the animation-bridge events layer named in D22.** Signatures are sketches (no bodies).
 
 
 ## Part 1 — the seam (milestone)
@@ -27,7 +27,7 @@ Swap-in rule: the character entity has `Character` + `LocomotionPose` (sim) and 
 
 ## Part 2 — skeletal playback (post-milestone phase 9)
 ```rust
-pub const MAX_JOINTS: usize = 64;      // N-E03: <= 64 joints
+pub const MAX_JOINTS: usize = 128;     // D34: <= 128 joints (was 64); JointId stays u8
 pub struct Skin { pub parents: Vec<u16> /* u16::MAX = root */, pub inverse_bind: Vec<Mat4>, pub rest: Vec<Transform>,
                   pub names: Box<JointNames> /* cold: setup-time lookup only */ }   // topo-sorted, len <= MAX_JOINTS
 pub struct AnimClip { pub name: String, pub duration: f32, pub tracks: Vec<JointTrack>, pub root_motion: Option<Track<Vec3>> }
@@ -38,7 +38,7 @@ pub struct Animator { pub skin: Handle<Skin>, pub clips: Vec<Handle<AnimClip>>, 
                       pub palette: Vec<Mat4> /* len = joints; allocated at spawn, never resized */ }
 #[derive(Copy, Clone, Eq, PartialEq)] pub struct ClipId(u16);    // resolved once at setup from a name
 #[derive(Copy, Clone, Eq, PartialEq)] pub struct JointId(u8);
-pub struct AnimScratch { local: [Transform; MAX_JOINTS], global: [Mat4; MAX_JOINTS] }   // about 7 KiB, one per engine, reused by every animator
+pub struct AnimScratch { local: [Transform; MAX_JOINTS], global: [Mat4; MAX_JOINTS] }   // about 13 KiB at 128 joints (was about 7 KiB at 64), one per engine, reused by every animator
 pub struct Playing { pub clip: Handle<AnimClip>, pub time: f32, pub speed: f32, pub looping: bool }
 impl Animator { pub fn play(&mut self, clip: ClipId, crossfade: f32); pub fn set_speed(&mut self, s: f32);
                 pub fn clip_id(&self, assets: &Assets, name: &str) -> Option<ClipId>;     // setup only
@@ -82,8 +82,9 @@ Anim graph/state machine, blend spaces, additive layers, general IK solver (only
 
 ## Performance & memory
 - **Hot path:** Part 1: LocomotionPose copy per tick, CharacterAnimator::on_event per event. Part 2: advance once per frame per skinned character: sample 2 clips x joints x (T, R, S), blend, walk the parent array, multiply by inverse bind.
-- **Allocation policy:** zero in advance. Palettes are allocated once at spawn (len = joint count); temporaries live in AnimScratch (fixed arrays, MAX_JOINTS = 64); clip lookup by name happens at setup (ClipId), never per frame; no Box<dyn CharacterAnimator> (Visual enum); animation never feeds sim (S10), so it may later move to a worker (performance.md §6 J1).
-- **Data layout:** Track<T> is SoA already (times[], values[]); sampling uses partition_point on times (about 8 steps for 300 keys). Skin keeps parents/inverse_bind/rest as parallel Vecs; joint names are a cold boxed table. Joints are topologically sorted so the global pass is one forward loop over contiguous arrays. Palette is 64 B per joint (4 KiB per character), uploaded into the palette ring.
-- **Budget share:** F3 = 0.13 ms per frame for one 64-joint character with 2 clips plus the feel bridge (target about 0.07 ms; was 0.10, +0.03 in v4, see performance.md §2.2); placeholder visual 0.01 ms. Cap 8 skinned characters.
+- **Allocation policy:** zero in advance. Palettes are allocated once at spawn (len = joint count); temporaries live in AnimScratch (fixed arrays, MAX_JOINTS = 128 since D34); clip lookup by name happens at setup (ClipId), never per frame; no Box<dyn CharacterAnimator> (Visual enum); animation never feeds sim (S10), so it may later move to a worker (performance.md §6 J1).
+- **Data layout:** Track<T> is SoA already (times[], values[]); sampling uses partition_point on times (about 8 steps for 300 keys). Skin keeps parents/inverse_bind/rest as parallel Vecs; joint names are a cold boxed table. Joints are topologically sorted so the global pass is one forward loop over contiguous arrays. Palette is 64 B per joint (8 KiB per character at 128 joints; was 4 KiB at 64), uploaded into the palette ring.
+- **Budget share:** F3 = 0.13 ms per frame for one character of up to 128 joints (budgeted at 64; the joint cap rose in D34 and F3 is unchanged until measured) with 2 clips plus the feel bridge (target about 0.07 ms; was 0.10, +0.03 in v4, see performance.md §2.2); placeholder visual 0.01 ms. Cap 8 skinned characters.
 - **v4 (Part 3):** `AnimBridge::update` + four analytic two-bone solves + lean ≈ 0.02 ms per character (included in F3 = 0.13 ms; bench `anim_bridge`); `AnimOut` is Copy (≈ 140 B) and lives on the stack; `AnimTun.flourishes` is a fixed array (no Vec). IK adds 0 physics queries (goals are analytic from the pose).
+- **v10 (D34):** spring-bone hair (R-160) runs after `advance` samples and applies IK, writes hair joint local rotations, and is counted in F3 (≤ 20 µs for 40 bones). Types and step: [hair.md](hair.md).
 - **Measured by:** bench anim_advance_64 and anim_bridge, scope frame.anim, alloc harness (headless animation step on CesiumMan with IK on), test that sim trace hash is identical with Placeholder vs Skinned visual (S10).

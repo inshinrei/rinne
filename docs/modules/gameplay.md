@@ -18,7 +18,7 @@ fn main() -> Result<(), rinne::RinneError> {
     init_logging(&config.log_filter); // tracing-subscriber, this binary only. RUST_LOG overrides.
     rinne::run(config, TestRange::default())
 }
-fn init_logging(filter: &str); // fmt + env-filter. Not an engine function.
+fn init_logging(default: &str); // fmt + env-filter, writes to stderr; colour only when stderr is a terminal. RUST_LOG overrides `default`; an unset, empty, blank or invalid RUST_LOG uses `default`. Not an engine function. (main 38ded5d: called as init_logging("info"); R-004 passes &config.log_filter)
 ```
 - Gameplay code = plain functions over `Ctx`. Zone triggers come from `physics::Sensor::Zone(id)`.
 - Iteration speed comes from data hot reload (level, tuning, bindings, shaders).

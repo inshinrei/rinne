@@ -39,7 +39,7 @@ At 120 Hz one frame = one tick = 8.33 ms. At a 60 Hz display, two ticks per fram
 | | **Tick total** | per tick | **0.45 ms** (cap 0.5) | 5.4 % (cap 6 %) | scope `tick` |
 | F1 | Platform event pump, frame input view (platform, input) | per frame | 0.05 ms | 0.6 % | scope `frame.events` |
 | F2 | `game.update`, camera + feel layer (1 sphere cast), transform propagate (camera, world) | per frame | 0.12 ms | 1.4 % | scope `frame.update` |
-| F3 | Animation: placeholder 0.01 ms; one skinned character, 64 joints, 2 clips, lean + 4 IK chains (animation) | per frame | 0.13 ms | 1.6 % | bench `anim_advance_64` |
+| F3 | Animation: placeholder 0.01 ms; one skinned character, up to 128 joints (D34, was 64), 2 clips, lean + 4 IK chains, spring-bone hair after R-160 (≤ 20 µs) (animation, hair) | per frame | 0.13 ms | 1.6 % | bench `anim_advance_64` |
 | F4 | Audio, main thread: events → cues, ≤ 4 plays (audio) | per frame | 0.05 ms | 0.6 % | scope `frame.audio` |
 | F5 | Render prep: extract, sort, merge into instanced runs, ≤ 600 items (render) | per frame | 0.18 ms | 2.2 % | bench `extract_600` |
 | F6 | Render encode + submit: 3 passes, ≤ 150 draw calls total incl. 4 FX draws (render) | per frame | 0.77 ms | 9.2 % | scope `render.encode` |
@@ -89,7 +89,7 @@ Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal
 | FX: dust particles / trail segments / speed-line streaks | ≤ 96 / ≤ 48 / 48 | 192 / 96 / 48 | fixed pools; overflow overwrites oldest, counted `FxOverflow` |
 | Momentum rules / moveset moves | ≤ 24 / ≤ 12 | 64 / 16 | `ArrayVec` capacity; load fails above |
 | Voices | ≤ 6 | 16 | 32 |
-| Skinned characters / joints each | 1 / 64 | 8 / 64 | 8 / 64 |
+| Skinned characters / joints each | 1 / 128 | 8 / 128 | 8 / 128 (D34; was 64) |
 
 ## 3. Memory rules
 
@@ -152,7 +152,7 @@ Rules:
 
 - **G-1. Never create GPU buffers, textures, bind groups or pipelines per frame.** All creation goes through `GpuFactory` (counts creations). Gate: `GpuCreations` counter is 0 per frame in steady state; creation is allowed in init, asset upload, resize and shader reload.
 - **G-2. Persistent ring buffers.** Per-frame data (draw transforms, debug line vertices, skin palettes, frame uniforms) is written into a persistent `FrameRing`: one GPU buffer sized for N frames in flight (N = 2), sub-allocated per frame with a bump offset, written through a staging belt (`wgpu::util::StagingBelt`, https://docs.rs/wgpu/latest/wgpu/util/struct.StagingBelt.html) or `queue.write_buffer` (wgpu pools its staging internally; measure both in R-012 and keep the cheaper). Bind groups over the rings are created once per slot at init.
-- **G-3. Capacities are fixed from `MemBudgets`:** transforms 4,096 × 48 B (192 KiB per frame slot); debug lines 16,384 lines × 2 verts × 16 B (512 KiB); skin palettes 8 × 64 × 64 B (32 KiB); uniforms 16 KiB. Overflow clamps and counts (`OverflowDrops`); it never reallocates mid-frame. Growth happens between frames with a logged warning (tests: failure).
+- **G-3. Capacities are fixed from `MemBudgets`:** transforms 4,096 × 48 B (192 KiB per frame slot); debug lines 16,384 lines × 2 verts × 16 B (512 KiB); skin palettes 8 × 128 × 64 B (64 KiB; D34, was 8 × 64 × 64 B = 32 KiB); uniforms 16 KiB. Overflow clamps and counts (`OverflowDrops`); it never reallocates mid-frame. Growth happens between frames with a logged warning (tests: failure).
 - **G-4. Draw items are sorted and merged:** sort key = (pass, pipeline, material, mesh), runs of equal (mesh, material) become one instanced draw (`first_instance` indexes the transform ring). Without this 2,000 boxes is ~2,000 draw calls ≈ several ms of wgpu CPU; with it, ~10–20. Gate: draw calls ≤ the table in §2.5.
 - **G-5. Render targets are allocated at init/resize only.** At 1440p: MSAA colour 59 MiB + MSAA depth 59 MiB + resolve 15 MiB + shadow 16 MiB ≈ 150 MiB (unified memory counts in RSS). At 4K the MSAA targets are ~2.3× larger: make MSAA a config switch (`EngineConfig.msaa`), budget accordingly.
 - **G-6. Meshes:** one shared vertex buffer and one index buffer per vertex format with sub-allocation by (offset, count); a mesh handle resolves to a range. No buffer per mesh once total mesh count > 64 (R-012 may start with one buffer per mesh; R-082 moves to shared buffers).
@@ -260,7 +260,8 @@ Criterion (https://github.com/bheisler/criterion.rs) in `crates/rinne/benches/` 
 | `parkour_tick` | walk, sprint, vault detect, wall run, ledge | ≤ 50 µs; vault detect ≤ 80 µs |
 | `queries` | raycast, capsule cast, overlap, contacts on the range | ≤ 1 / 5 / 3 / 8 µs |
 | `extract_600`, `extract_2000` | extract + sort + merge | ≤ 0.20 ms; ≤ 0.35 ms |
-| `anim_advance_64` | 64 joints, 2 clips, palette | ≤ 0.05 ms |
+| `anim_advance_64` | up to 128 joints (D34; bench name kept), 2 clips, palette | ≤ 0.05 ms |
+| `hair_step_40` | 40 hair bones, 5 colliders, v10 D34 (R-160) | ≤ 20 µs |
 | `events_to_sounds` | 32 events through the bank | ≤ 5 µs |
 | `scope_overhead` | one `scope!` | ≤ 50 ns |
 
@@ -351,6 +352,51 @@ Other references used: Mike Acton, "Data-Oriented Design and C++" (https://www.y
 
 ## 10. Dependencies D21 adds (all small, no transitive surprises)
 `bumpalo` (arena; feature `collections`), `arrayvec` (fixed-capacity buffers), `rustc-hash` (FxHashMap for cold maps keyed by handle/path), `criterion` (dev only), `serde_json` (only for `bank.json`, feature `audio`). `smallvec` stays for cold, rarely-spilling lists (`Children`). Nothing else; R-001 adds them to the allowed list in AGENTS.md and .cursor/rules/rinne.mdc.
+
+### 10.1 Crate allowlist (synced with the repo, main `339fb07`, D29–D32, D35)
+Mirrors the "Dependencies" section of the repo's `AGENTS.md`.
+
+Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.
+
+A cell that lists feature names means `default-features = false` and exactly those features. `defaults` means the crate's own defaults and no further features.
+
+| Crate | Gate | Features | Decision |
+| --- | --- | --- | --- |
+| arrayvec | always | defaults | D21 |
+| bumpalo | always | `collections` | D21 |
+| bytemuck | always, render only | defaults | render.md `FrameRing::push` |
+| criterion | dev-dependency | `cargo_bench_support` | D21 |
+| dhat | feature `dhat-heap` | defaults | D21, performance.md section 7.1 |
+| egui | always | defaults | D15 |
+| egui-wgpu | always | `macos-window-resize-jitter-fix` | D15 |
+| gilrs | always | defaults | D4 |
+| glam | always | `std` | D7 |
+| gltf | always | defaults | D13 |
+| hecs | always | defaults | D3 |
+| image | always | `png` | D13 |
+| kira | feature `audio` | `cpal`, `ogg`, `vorbis` | D18 |
+| notify | feature `dev` | defaults | D13 |
+| rapier3d | always | `dim3`, `f32`, `std` | D8 |
+| ron | always | defaults | D16 |
+| rustc-hash | always | defaults | D21 |
+| serde | always | `std`, `derive` | D16 |
+| serde_json | feature `audio` | defaults | D21 |
+| smallvec | always | defaults | D21, performance.md section 10 |
+| tracy-client | feature `tracy` | defaults | D17 |
+| tracing | always | defaults | D17 |
+| tracing-subscriber | game binary | `std`, `fmt`, `ansi`, `env-filter` | D17 |
+| wgpu | always | `std`, `metal`, `dx12`, `vulkan`, `wgsl` | D5 |
+| winit | always | defaults | D4 |
+- `serde_json` parses `bank.json` only. Human-edited files stay RON.
+- `smallvec` is for cold lists that rarely spill. `Children` is the example in the design.
+- `tracing` is for logs. Tick and frame code does not open tracing spans. The engine crate does not depend on `tracing-subscriber`. The game binary installs that subscriber before `run`.
+- `image` itself enables `png` only. gltf's default import also enables `image/jpeg`. Authored assets stay PNG, and the validator warns on other formats. `kira` decodes OGG Vorbis and plays through `cpal`. `criterion` does not enable `plotters` or `rayon`. `glam` is the f32 types in `std`; `all-types` stays off. `rapier3d` does not enable `parallel`. Its `std` feature turns on `thiserror` transitively, which is not a direct dependency. `wgpu` is the native backends for macOS, Linux, and Windows. `gles` stays off because it pulls `glow`. `webgpu` stays off because it pulls wasm. `egui-wgpu` defaults turn `wgpu/default` and `wgpu/webgl` back on, so its defaults are off too. R-011 pins `wgpu` 30, the major `egui-wgpu` 0.38 depends on, so the build has one `wgpu`. Move to 31 when an `egui-wgpu` release depends on it. Do not enable `egui`'s `rayon` feature. `tracy-client` keeps its defaults; they are compiled only with the `tracy` feature.
+- `rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies. Physics uses rapier3d's re-exported `parry` and `na` modules.
+- `bytemuck` is for `Pod` casts when render writes GPU rings. Other modules do not use it.
+- The app builds `egui::RawInput` from winit events. `Game::init` and `run` return `RinneError`. `PanelFlags` and `OverlayFlags` are `u32` newtypes.
+- `tracy-client` is the crates.io name of the `rust_tracy_client` repository named in D17.
+- Do not add a direct dependency on `anyhow`, `assert_no_alloc`, `ash`, `avian`, `bevy_ecs`, `bitflags`, `egui-winit`, `env_logger`, `glow`, `hot-lib-reloader`, `mlua`, `nalgebra`, `parry3d`, `puffin`, `rhai`, `rodio`, `thiserror`, or `ultraviolet`. Do not add an SDL or glfw binding.
+- Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, `alloc-count`, and `parkour` are gates on this list. `audio` and `parkour` are on by default (D35). R-002 creates `audio`, `dev`, `tracy`, `alloc-count`, and `parkour`. The task that first needs `dhat-heap` creates it.
 
 ## 11. Verify first (risks to the numbers)
 1. **Rapier/parry queries may allocate internally** (best-first BVH traversal can use a heap). R-040 measures allocs per query with the counting allocator. If non-zero: use the traversal variants that take a caller-provided stack (`QueryScratch` exists for this), or call parry's BVH directly. The 0-alloc tick gate does not move.

@@ -54,7 +54,7 @@ pub fn extract(world: &World, api: &RenderApi, alpha: f32, out: &mut RenderFrame
 // GPU-side per-frame data lives in persistent rings (performance.md G-2, G-3). Nothing is created per frame.
 pub struct FrameRing { buffer: wgpu::Buffer, slot_size: u64, slots: u32 /* frames in flight, 2 */, cursor: u64 }
 impl FrameRing { pub fn begin_frame(&mut self, slot: u32); pub fn push<T: bytemuck::Pod>(&mut self, items: &[T]) -> Option<Range<u64>>; /* None = overflow, counted */ }
-pub struct GpuRings { pub transforms: FrameRing /* 4,096 x 48 B */, pub lines: FrameRing /* 16,384 x 2 x 16 B */, pub palettes: FrameRing /* 8 x 64 x 64 B */, pub uniforms: FrameRing /* 16 KiB */ }
+pub struct GpuRings { pub transforms: FrameRing /* 4,096 x 48 B */, pub lines: FrameRing /* 16,384 x 2 x 16 B */, pub palettes: FrameRing /* 8 x 128 x 64 B, D34 (was 8 x 64 x 64 B) */, pub uniforms: FrameRing /* 16 KiB */ }
 pub struct GpuFactory { creations: u32 }   // all create_buffer/texture/bind_group/pipeline calls go through it; Counter::GpuCreations must be 0 per frame in steady state
 pub struct GpuTimers { /* QuerySet + resolve buffer + 3-slot readback ring; feature TIMESTAMP_QUERY */ }
 

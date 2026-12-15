@@ -18,7 +18,7 @@ Milestone focus: a kinematic parkour character on a grey-box test range, with mo
 | Fyrox | https://fyrox.rs/ · https://fyrox-book.github.io/ | Rapier wrapped behind an engine-owned physics layer | Editor, scene-graph-everything |
 | Godot CharacterBody3D | https://docs.godotengine.org/en/stable/classes/class_characterbody3d.html | The ground-parameter vocabulary: `floor_max_angle`, `floor_snap_length`, `floor_stop_on_slope`, `max_slides`, `safe_margin`, `platform_on_leave` → our `GroundParams` | Node inheritance; `move_and_slide` owning velocity semantics we can't see |
 | macroquad | https://github.com/not-fl3/macroquad | API minimalism: one `run(config, game)` call, no ceremony | Global state, GL backend |
-| Reference footage | [refs/feel/feel-analysis.md](refs/feel/feel-analysis.md) | Feel numbers from reference footage (speeds, wall-run gravity curve, curved-wall following, camera lag/roll/FOV, landing roll, grey-box look with neon cues). Estimates, tuned in R-xxx; see [feel.md](feel.md) | Any asset, model, animation, sound, level layout, name or UI. We copy feel, not a product. The footage has no air dash, so ours is our own design |
+| Reference footage | [refs/feel-reference/feel-analysis.md](refs/feel-reference/feel-analysis.md) | Feel numbers from reference footage (speeds, wall-run gravity curve, curved-wall following, camera lag/roll/FOV, landing roll, grey-box look with neon cues). Estimates, tuned in R-xxx; see [feel.md](feel.md) | Any asset, model, animation, sound, level layout, name or UI. We copy feel, not a product. The footage has no air dash, so ours is our own design |
 | Rapier KCC | https://rapier.rs/docs/user_guides/rust/character_controller · https://docs.rs/rapier3d/latest/rapier3d/control/struct.KinematicCharacterController.html | Parameter set: `offset` (skin), `autostep`, `snap_to_ground`, `max_slope_climb_angle`, `min_slope_slide_angle`, `slide`. Its query pipeline | Its move loop as the owner of motion (D9) |
 | bevy_tnua | https://github.com/idanarye/bevy-tnua · https://docs.rs/bevy-tnua/latest/bevy_tnua/ | The split "one basis (`TnuaBuiltinWalk`) + discrete actions" → our `Locomotion` + `Traversal` split | Floating dynamic body (D9 option C) |
 | Unreal CharacterMovementComponent | https://dev.epicgames.com/documentation/en-us/unreal-engine/understanding-networked-movement-in-the-character-movement-component-for-unreal-engine | Movement **modes** with one physics function per mode; step-up as an explicit sweep; perch on ledge edges; walkable floor angle | Network prediction (later), 5k-line god object |
@@ -39,13 +39,13 @@ Each: options → recommendation → why. All **APPROVED 2026-12-14** (see `deci
 ### D1. Crate layout
 | Option | Tradeoff |
 |---|---|
-| A. One crate `rinne`, one module per subsystem, feature flags (`audio`, `dev`, `tracy`) | Least ceremony. Compile time is dominated by wgpu/rapier deps, not our code. Layering enforced by convention + review |
+| A. One crate `rinne`, one module per subsystem, feature flags (`audio`, `dev`, `tracy`; plus `alloc-count` and `parkour`) | Least ceremony. Compile time is dominated by wgpu/rapier deps, not our code. Layering enforced by `tests/layers.rs` (R-002, D35) |
 | B. Crate per subsystem (`rinne_render`, `rinne_physics`, …) + facade | Hard layering, parallel compile. 15 Cargo.tomls, version churn, premature |
 | C. Two crates: `rinne_sim` (no GPU/window: world, physics, character, parkour, config) + `rinne` (everything) | Headless sim tests guaranteed GPU-free; one extra boundary |
 
-**Recommend A.** Split later along the layer lines below if compile time hurts; C is the first split to make. Headless tests still work in A because nothing in `character`/`parkour` touches `render` (enforced in R-002).
+**Recommend A.** Split later along the layer lines below if compile time hurts; C is the first split to make. Headless tests still work in A because the headless set `world`, `physics`, `character`, `parkour`, `config` may not import `render`, `audio` or `platform` (enforced by `tests/layers.rs`, R-002, D35).
 
-Layers (a module may only `use` the same or lower layer):
+Layers (a module may only `use` the same or lower layer; enforced with the headless rule above, D35):
 ~~~
 L4  app · level · ui · tooling
 L3  character · parkour · animation
@@ -54,6 +54,8 @@ L1  world · assets · input
 L0  time · platform · config · diag · mem · math (glam re-export)
 ~~~
 `camera` reads character state through `world` components, not by importing `parkour`. `games/test-a16277` depends on `rinne` only.
+
+**Default features (D35):** `default = ["audio", "parkour"]`; `dev`, `tracy` and `alloc-count` are off by default. The layer check sees `use crate::…` and inline `crate::…` paths; `use super::…` in a top-level module file and `use rinne::…` are accepted gaps (move to `syn` if the lexer needs another fix).
 
 ### D2. Core loop and timestep
 | Option | Tradeoff |
@@ -282,7 +284,7 @@ Question: how much detail does the one hero character get, and which material fe
 | B. Raise to 30k triangles, baseColor only | More silhouette detail, but surface detail still costs triangles; no renderer change. **Lost** |
 | C. **40k triangles + tangent-space normal map + alpha-cutout hair cards** | Sculpt detail comes from one 2048² normal map; hair gets a real silhouette with cards. Cost: tangent attribute (+8 B per skinned vertex), a `lit_skinned_normal` variant, a cutout pipeline with alpha-to-coverage and an alpha-tested shadow caster. GPU ≈ +0.16 ms, hero textures ≈ 42.7 MiB with mips |
 
-**Chosen: C.** Limits: LOD0 ≤ 40,000 triangles (target 30–40k); ≤ 64 joints; ≤ 4 weights per vertex; ≤ 2 materials (1 opaque body, 2 cutout two-sided hair with one alpha threshold); base colour + MikkTSpace normal map, each ≤ 2048², PNG. Tangents are exported in the GLB; the engine does not generate them at runtime, and the validator errors when a normal map is present without TANGENT.
+**Chosen: C.** Limits: LOD0 ≤ 40,000 triangles (target 30–40k); joint cap 64 at D28 (now 128, D34); ≤ 4 weights per vertex; ≤ 2 materials (1 opaque body, 2 cutout two-sided hair with one alpha threshold); base colour + MikkTSpace normal map, each ≤ 2048², PNG. Tangents are exported in the GLB; the engine does not generate them at runtime, and the validator errors when a normal map is present without TANGENT.
 
 **Extends D6, does not overturn it.** D6 option A stays: fixed forward passes, Lambert + hemisphere + world grid, one 2048² shadow map, MSAA 4×. D28 adds, inside the same passes and only for skinned meshes: a tangent attribute and a normal-map sample in a `lit_skinned` variant, and a cutout variant for hair (alpha test, two-sided, alpha-to-coverage; the shadow pass discards below the same threshold). No PBR, no specular model change, no new pass, no blended transparency. The level stays grey-box and untextured (game.md).
 

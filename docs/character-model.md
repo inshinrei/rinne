@@ -1,6 +1,6 @@
 # Character model handoff — player model and clips
 
-Status: v6, 2026-12-15 (D28: hero budget raised to 40k triangles, normal map and alpha-cutout hair cards added). v5 2026-12-14. Answers Ivan's question: **on what task do I need to give the character model?** Owner of the model: Ivan (needs.md N-E16). Conventions: meters, Y-up, right-handed, **-Z forward** ([engine.md §0](engine.md#0-conventions-d0)).
+Status: v10, 2026-12-15 (D33: triangle cap suspended for authoring; D34: spring-bone hair, joint cap 128). v6, 2026-12-15 (D28: hero budget raised to 40k triangles, normal map and alpha-cutout hair cards added). v5 2026-12-14. Answers Ivan's question: **on what task do I need to give the character model?** Owner of the model: Ivan (needs.md N-E16). Conventions: meters, Y-up, right-handed, **-Z forward** ([engine.md §0](engine.md#0-conventions-d0)).
 
 ## 1. When it is needed
 
@@ -36,9 +36,9 @@ The visual child entity (animation.md "Swap-in rule") is respawned on hot reload
 | Axes and units | Y-up, meters, right-handed, faces **-Z**, feet at the origin, root at the feet, no scale on nodes (unit scale applied) | engine.md §0 (D0) |
 | Height | 1.80 m ±5 % in bind pose (capsule r = 0.35 m, hand reach 1.95 m with arms up) | needs.md N-E01, movement.md §1 |
 | Bind pose | T-pose or A-pose | N-E02 |
-| Joints | **≤ 64** (hard limit: `MAX_JOINTS = 64`, GPU joint index is u8, palette 64 B × 64 joints) | animation.md Part 2, performance.md §2.5 |
+| Joints | **≤ 128 (D34)** (hard limit: `MAX_JOINTS = 128`, GPU joint index stays u8, palette 64 B × 128 joints = 8 KiB; was 64). The heroine uses 58 body joints plus about 40 hair bones | animation.md Part 2, performance.md §2.5 |
 | Weights | **≤ 4 influences per vertex**, normalized; unweighted vertices rejected | animation.md, skinned vertex format |
-| Triangles | **≤ 40,000** at LOD0 (hard cap, D28); target 30–40k (one hero, close camera). 40k tris / ≈ 25k verts ≈ 1.15 MiB vertex (48 B) + 0.23 MiB index (u16) | performance.md §3.3 |
+| Triangles | **Cap suspended for authoring (D33):** up to ≈ 80–120k at LOD0, ≈ 25–35k of it hair; the validator warns above 40k. The runtime budget gets set again in the optimisation pass. Was ≤ 40,000 (D28); target 30–40k (one hero, close camera). 40k tris / ≈ 25k verts ≈ 1.15 MiB vertex (48 B) + 0.23 MiB index (u16) | performance.md §3.3 |
 | Materials | **≤ 2**. **Material 1: body, opaque** (`alphaMode` OPAQUE). **Material 2: hair cards, alpha-cutout and two-sided** (`alphaMode` MASK, one `alphaCutoff`, default 0.5; `doubleSided` true), rendered with alpha-to-coverage under MSAA 4× and an alpha-tested shadow caster. No blended transparency (`alphaMode` BLEND is rejected). baseColor factor or texture; metallic/roughness stored but ignored (D6 option A, extended by D28, not overturned) | render.md §Hero character |
 | Textures | **base colour + tangent-space normal map**, each **≤ 2048²**, power of two, **PNG** inside the GLB for milestone 2. The normal map is baked from the high-poly sculpt in **MikkTSpace** tangent space (glTF convention: +Y up in tangent space, OpenGL style); it is uploaded as linear RGBA8, not sRGB. ORM not used | performance.md §3.3 (single texture ≤ 2048²) |
 | Tangents | **`TANGENT` (vec4, xyz + handedness w = ±1) exported in the GLB** on every primitive whose material has a normal map. The engine does **not** generate tangents at runtime; missing tangents with a normal map are a validator error. Tangents must come from the same MikkTSpace basis as the bake (e.g. bake and export from the same tool) | render.md skinned vertex 48 B |
@@ -59,8 +59,17 @@ sockets (child nodes, no skin weight needed): hand_ik_l, hand_ik_r, foot_ik_l, f
 - **Spine chain for lean:** `spine_01..03`. Lean (pitch and roll, ≤ 15°) is spread over these three joints, so all three must exist and be a chain.
 - **Hand IK chains:** `upperarm → lowerarm → hand` (two-bone solve, root = upperarm, mid = lowerarm, tip = hand); `hand_ik_*` marks the contact point on the palm.
 - **Foot IK chains:** `thigh → calf → foot`; `foot_ik_*` marks the sole contact point; `ball_*` is used for the toe direction.
-- Optional: fingers, hair, cloth. They count toward the 64-joint limit and are not animated by the engine. Fingers fit: e.g. 27 core joints + 30 finger joints = 57 ≤ 64. Hair cards are skinned to the head (or hair joints) like any other part.
+- Optional: fingers, hair, cloth. They count toward the 128-joint limit (D34) and are not animated by clips. Fingers fit easily: e.g. 27 core joints + 30 finger joints = 57. **Hair (D34):** spring-bone chains in the main skeleton, about 10 chains × 4 bones under `head` (§2.1), with 5 collider nodes. Until R-160 the hair bones follow the head rigidly (bind pose); no cloth simulation.
 - Stand-ins may use other names: `bones` in `character.ron` maps them (§1).
+
+### 2.1 Hair authoring (D34)
+Spring bones: each hair clump is skinned to a short bone chain, and the engine swings the chain per render frame ([modules/hair.md](modules/hair.md), R-160). Authoring:
+- **Chains:** about 10 chains × 4 bones, children of `head`, in the main skeleton (no second skin). Names `hair_<region>_<side>_<seg>`, e.g. `hair_back_l_01` … `hair_back_l_04`; `<seg>` counts from the root, 01 at the root. The chain may end in a tip joint or not; the sim treats the last bone's end as the tip.
+- **Weights:** ≤ 4 per vertex, as for the body. Each card is weighted along its chain from root to tip.
+- **Tunables:** on each chain root node, glTF extras `{"rinne_hair": {"stiffness": 0.6, "damping": 0.3, "gravity": 2.0}}` (example values, tuned in R-160). Missing extras fall back to engine defaults.
+- **Colliders:** unskinned empty nodes, not joints: `col_head` (sphere), `col_neck`, `col_shoulder_L`, `col_shoulder_R`, `col_chest` (capsules). Each is a child of the bone it follows and carries extras `{"rinne_collider": {"radius": 0.09, "half_height": 0.05}}`; for a sphere `half_height` is 0. A capsule runs along the node's +Y.
+- **No vertex-colour stiffness mask.** Stiffness is per chain, from the extras.
+- Build the hair as separate root-to-tip clumps, so chains can be added or re-weighted later.
 
 ## 3. Animation clips
 
@@ -108,7 +117,8 @@ Automatic validator, offline, report to stdout and a text file. Errors block the
 | Check | Level | Rule |
 |---|---|---|
 | glb parses as glTF 2.0, one skin | error | |
-| Joint count | error | ≤ 64 |
+| Joint count | error | ≤ 128 (D34) |
+| Hair chains and colliders | warning | `hair_*` chains under `head` follow §2.1 names; `rinne_hair` extras on chain roots; `col_*` nodes are unskinned and carry `rinne_collider` extras. Missing hair rig is fine (rigid hair) |
 | Weights per vertex | error | ≤ 4, sum ≈ 1 |
 | Scale | error | all node scales 1 ± 0.001 |
 | Height | error | bind-pose AABB height 1.80 m ±5 % |
@@ -144,10 +154,11 @@ Stand-ins are for development only and never ship as Ivan's character. They go t
 | `EXT_meshopt_compression` | Same reason: decoded to the engine format at load; adds a decoder dependency for disk size only | If load time or package size matters |
 | Skinned LOD1/LOD2 | No skinned LOD system; one hero at close camera does not need it, and 40k tris fits the budget (performance.md §2.3) | When more skinned characters or distant views appear |
 | Dropping fingers / hair cards at distance | Same: needs LOD switching per skinned mesh | With skinned LODs |
+| GPU strand hair | Separate asset type (guide curves) and renderer; estimated 1–3 ms GPU on M1 vs about 0.4 ms headroom (D34) | R-161 prototype, post-milestone, on its own test asset; perf gate before any shipped character |
 | Compressed textures (KTX2/BC7/ASTC) | A8: first memory lever after the milestone; two 2048² textures fit the 48 MiB cap with mips | After the milestone, or if more textured characters appear |
 
 Models keeps the high-poly sculpt and the decimation sources so LODs and rebakes can be made later. GPU skinning is already R-094 and in milestone 2.
 
 ## 7. Needs
-- **N-E16** (owner: Ivan): character model + clips per this file, with the D28 budget. Draft, not sent.
-- **N-E02, N-E03, N-E08** (owner: Models): reference character, rig, clips; updated to D28. Draft, not sent. Current heroine work: see needs.md.
+- **N-E16** (owner: Ivan): character model + clips per this file, with the D28 budget as changed by D33 (triangles) and D34 (≤ 128 joints, hair chains and colliders). Draft, not sent.
+- **N-E02, N-E03, N-E08** (owner: Models): reference character, rig, clips; updated to D28 and D34 (joint cap 128, hair chains). Draft, not sent. Current heroine work: see needs.md.
