@@ -50,6 +50,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: `cargo build` with/without features; a test greps `use crate::` and fails on an upward layer import
 
 ### R-003 Logging · S
+- Status: completed 2026-12-15 (pull request 5)
 - Goal: tracing init, filter from config/RUST_LOG. The subscriber is a game-binary dependency, not an engine dependency.
 - API: gameplay.md `init_logging`; diagnostics.md `scope!`
 - Deps: R-002
@@ -60,7 +61,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: RON load/save with version + defaults-on-missing
 - API: config.md `EngineConfig`, `load`, `save`
 - Deps: R-002
-- Accept: Deleting rinne.ron recreates it; a typo gives path:line error; unit test round-trips
+- Accept: Deleting rinne.ron recreates it; a typo gives path:line error; unit test round-trips; the game passes `EngineConfig.log_filter` to `init_logging`; `RUST_LOG` still overrides; a bad `log_filter` falls back to `info` with a message
 
 ### R-005 mem module: arenas, pools, buffers, budgets · S
 - Goal: FrameArena (tick + frame), Handle/Pool/HandleMap, EventBuf, Scratch, MemBudgets inside EngineConfig
