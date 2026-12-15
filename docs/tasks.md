@@ -83,6 +83,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: this is the instrument for S11 and S12; later tasks may not claim "no allocations" without it
 
 ### R-007 Criterion benches + A/B script · M
+- Status: completed 2026-12-15 (pull request 9)
 - Goal: criterion in `crates/rinne/benches/` (dev-dependency, `harness = false`), `[profile.bench]`, `scripts/perf.sh <base-ref>` (build base and head, run interleaved, compare medians and CIs with critcmp), `perf/baseline.ron` (query counts per scenario, size table), CI tier-2 job (same-job A/B)
 - API: performance.md §7.2, §7.6, §7.8; first benches: `scope_overhead`, `arena_alloc`, `pool_insert_remove` (others arrive with their modules)
 - Deps: R-005, R-008, R-009
