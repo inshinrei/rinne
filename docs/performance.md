@@ -354,7 +354,7 @@ Other references used: Mike Acton, "Data-Oriented Design and C++" (https://www.y
 ## 10. Dependencies D21 adds (all small, no transitive surprises)
 `bumpalo` (arena; feature `collections`), `arrayvec` (fixed-capacity buffers), `rustc-hash` (FxHashMap for cold maps keyed by handle/path), `criterion` (dev only), `serde_json` (only for `bank.json`, feature `audio`). `smallvec` stays for cold, rarely-spilling lists (`Children`). Nothing else; R-001 adds them to the allowed list in AGENTS.md and .cursor/rules/rinne.mdc.
 
-### 10.1 Crate allowlist (synced with the repo, main `019e7c7`, D29–D32, D35)
+### 10.1 Crate allowlist (synced with the repo, main `3a23f3b`, D29–D32, D35)
 Mirrors the "Dependencies" section of the repo's `AGENTS.md`.
 
 Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.
