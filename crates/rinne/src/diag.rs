@@ -7,6 +7,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::c_char;
 use std::marker::PhantomData;
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Forwards to [`System`] and counts the calling thread.
@@ -378,8 +379,14 @@ const fn same_name(left: &str, right: &str) -> bool {
 }
 
 /// Fixed overwrite ring. Index 0 is the oldest sample.
+///
+/// The body is allocated once and never moves. The ring owns it through a raw
+/// pointer, not a `Box`, because `scope!` keeps a second raw pointer to the
+/// span ring's body. Moving a `Box` asserts it is unique and invalidates that
+/// pointer.
 pub struct Ring<T, const N: usize> {
-    body: Box<RingBody<T, N>>,
+    body: NonNull<RingBody<T, N>>,
+    _owns: PhantomData<RingBody<T, N>>,
 }
 
 struct RingBody<T, const N: usize> {
@@ -388,27 +395,51 @@ struct RingBody<T, const N: usize> {
     buf: Box<[T; N]>,
 }
 
+// SAFETY: the ring owns its body exclusively, like a `Box`.
+unsafe impl<T: Send, const N: usize> Send for Ring<T, N> {}
+// SAFETY: shared access only reads the body.
+unsafe impl<T: Sync, const N: usize> Sync for Ring<T, N> {}
+
+impl<T, const N: usize> Drop for Ring<T, N> {
+    fn drop(&mut self) {
+        // SAFETY: `body` came from `Box::leak` in `Ring::new` and is freed once.
+        drop(unsafe { Box::from_raw(self.body.as_ptr()) });
+    }
+}
+
 impl<T: Copy, const N: usize> Ring<T, N> {
     fn new(fill: T) -> Self {
+        let body = Box::new(RingBody {
+            head: 0,
+            len: 0,
+            buf: boxed_array(fill),
+        });
         Self {
-            body: Box::new(RingBody {
-                head: 0,
-                len: 0,
-                buf: boxed_array(fill),
-            }),
+            body: NonNull::from(Box::leak(body)),
+            _owns: PhantomData,
         }
     }
 
+    fn body(&self) -> &RingBody<T, N> {
+        // SAFETY: `body` is live until drop, and `&self` rules out a writer.
+        unsafe { self.body.as_ref() }
+    }
+
+    fn body_mut(&mut self) -> &mut RingBody<T, N> {
+        // SAFETY: `body` is live until drop, and `&mut self` is exclusive.
+        unsafe { self.body.as_mut() }
+    }
+
     pub fn len(&self) -> usize {
-        self.body.len
+        self.body().len
     }
 
     pub fn is_empty(&self) -> bool {
-        self.body.len == 0
+        self.body().len == 0
     }
 
     pub fn get(&self, oldest_index: usize) -> Option<T> {
-        if oldest_index >= self.body.len {
+        if oldest_index >= self.body().len {
             return None;
         }
         Some(self.sample(self.oldest_start(), oldest_index))
@@ -416,19 +447,19 @@ impl<T: Copy, const N: usize> Ring<T, N> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        self.body.push(value);
+        self.body_mut().push(value);
     }
 
     fn oldest_start(&self) -> usize {
-        if self.body.len == N {
-            self.body.head
+        if self.body().len == N {
+            self.body().head
         } else {
             0
         }
     }
 
     fn sample(&self, start: usize, offset: usize) -> T {
-        self.body.buf[(start + offset) % N]
+        self.body().buf[(start + offset) % N]
     }
 }
 
@@ -484,7 +515,7 @@ impl SpanRing {
     }
 
     fn body_ptr(&mut self) -> *mut RingBody<SpanRec, 4096> {
-        std::ptr::from_mut(&mut *self.records.body)
+        self.records.body.as_ptr()
     }
 }
 
