@@ -12,6 +12,7 @@ Add a crate only when this list names it. Shared dependencies belong in the work
 | --- | --- | --- |
 | arrayvec | always | D21 |
 | bumpalo | always, feature `collections` | D21 |
+| bytemuck | always, render only | render.md `FrameRing::push` |
 | criterion | dev-dependency | D21 |
 | dhat | feature `dhat-heap` | D21, performance.md section 7.1 |
 | egui | always | D15 |
@@ -41,11 +42,15 @@ Add a crate only when this list names it. Shared dependencies belong in the work
 
 `tracing` is for logs. Tick and frame code does not open tracing spans.
 
-`rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies.
+`rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies. Physics uses rapier3d's re-exported `parry` and `na` modules.
+
+`bytemuck` is for `Pod` casts when render writes GPU rings. Other modules do not use it.
+
+The app builds `egui::RawInput` from winit events. `Game::init` and `run` return `RinneError`. `PanelFlags` and `OverlayFlags` are `u32` newtypes.
 
 `tracy-client` is the crates.io name of the `rust_tracy_client` repository named in D17.
 
-Do not add a direct dependency on `assert_no_alloc`, `ash`, `avian`, `bevy_ecs`, `env_logger`, `glow`, `hot-lib-reloader`, `mlua`, `nalgebra`, `parry3d`, `puffin`, `rhai`, `rodio`, or `ultraviolet`. Do not add an SDL or glfw binding.
+Do not add a direct dependency on `anyhow`, `assert_no_alloc`, `ash`, `avian`, `bevy_ecs`, `bitflags`, `egui-winit`, `env_logger`, `glow`, `hot-lib-reloader`, `mlua`, `nalgebra`, `parry3d`, `puffin`, `rhai`, `rodio`, `thiserror`, or `ultraviolet`. Do not add an SDL or glfw binding.
 
 Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, and `alloc-count` are gates on this list. Create a flag in the task that first needs it.
 

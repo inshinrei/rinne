@@ -4,7 +4,7 @@ Only decisions Ivan approved. Newest at the bottom. Proposals live in engine.md 
 
 2026-12-14: Ivan approved the recommended option for every decision D0–D20 ("lets go with yours"). D21 was added the same day ("lets add"). D22 and D23 were added the same day for the reference feel pass: D22 delegated by Ivan to Core, D23 scope asked by Ivan with specifics delegated to Core. D24–D27 were added the same day: Ivan approved Core's recommendations for Q12–Q15 ("lets go with yours proposals").
 
-2026-12-15: D28 was added: Ivan approved the raised hero character budget and two renderer features ("Yes: 40k tris, normal map and alpha-cutout hair cards", answered in the Models chat and confirmed to Core).
+2026-12-15: D28 was added: Ivan approved the raised hero character budget and two renderer features ("Yes: 40k tris, normal map and alpha-cutout hair cards", answered in the Models chat and confirmed to Core). The same day Ivan approved closing the allowlist gaps: `RinneError` at startup, `bytemuck` for render only, `u32` flag newtypes, hand-built egui input, and rapier3d's re-exported `parry` and `na`.
 
 Format:
 
@@ -244,3 +244,10 @@ Format:
 - Affects: character-model.md, performance.md §2.3/§3.3, modules/render.md, modules/assets.md, modules/animation.md, tasks R-094, R-096, R-156, R-157, needs.md N-E02, N-E03, N-E08, N-E16. Extends D6 (Lambert + grid + one shadow map) and does not overturn it
 - Approved by: Ivan (answered in the Models chat, confirmed to Core)
 - Spec: [engine.md §D28](engine.md#d28-hero-character-budget-and-material-features) · [character-model.md](character-model.md)
+
+## 2026-12-15 — Allowlist gaps
+- Decision: `Game::init` and `run` return a hand-written `RinneError` with `From` for `ConfigError`, `AssetError`, `LevelError`, `RenderError`, and `BankError`. `bytemuck` is on the allowlist, always, and only render uses it (`FrameRing::push`). `PanelFlags` and `OverlayFlags` are `u32` newtypes with consts. The app builds `egui::RawInput` from winit events. Physics uses rapier3d's re-exported `parry` and `na` modules.
+- Options considered: add `anyhow` or `thiserror`, `bitflags`, `egui-winit`, and direct `parry3d` / `nalgebra` dependencies; or keep those crates off the list and change the signatures (chosen). `bytemuck` is the one addition, because the render sketch already bounds `FrameRing::push` on `Pod` and wgpu already pulls the crate in.
+- Why: the module sketches named crates the allowlist does not allow, so the first implementation task would have had to break the rule or add an unapproved dependency.
+- Affects: AGENTS.md, modules/app.md, modules/gameplay.md, modules/ui.md, modules/physics.md, engine.md D8
+- Approved by: Ivan (asked to land the PR #3 allowlist gaps)

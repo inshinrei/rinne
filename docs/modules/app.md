@@ -5,8 +5,17 @@ Layer L4. Depends on: everything below; winit via platform. Status: APPROVED 202
 
 ## Types
 ```rust
+pub enum RinneError {
+    Config(ConfigError),
+    Asset(AssetError),
+    Level(LevelError),
+    Render(RenderError),
+    Bank(BankError),
+}
+// `From` for each wrapped error, so `?` works at startup.
+
 pub trait Game: 'static {
-    fn init(&mut self, ctx: &mut Ctx) -> anyhow::Result<()>;
+    fn init(&mut self, ctx: &mut Ctx) -> Result<(), RinneError>;
     fn fixed_update(&mut self, ctx: &mut Ctx) {}          // once per tick, before engine sim systems
     fn update(&mut self, ctx: &mut Ctx) {}                // once per frame
     fn ui(&mut self, ctx: &mut Ctx, ui: &egui::Context) {}
@@ -27,11 +36,12 @@ pub struct Ctx {                       // the only handle games get; no globals
     pub events: MoveEvents,            // movement events of this frame's ticks; cleared after audio/animation consumed them
 }
 
-pub fn run<G: Game>(config: EngineConfig, game: G) -> anyhow::Result<()>;
+pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError>;
 ```
 
 ## Responsibilities
 - Owns the winit `ApplicationHandler`, the accumulator, and the phase order (engine.md D2).
+- Fills `egui::RawInput` from those winit events for `Game::ui`.
 - Engine sim systems per tick, fixed order: `mem.tick.begin()` → `world::store_prev` → `input::latch` → `game.fixed_update` → `parkour::tick_all` → `physics::sync_sensors`. Events accumulate in `ctx.events` across the frame's ticks (cap 128, overflow counted).
 - Per frame: `mem.frame.begin()` → `game.update` → `camera::update` → `animation::advance` → `audio::sync` → `ctx.events.clear()` → `assets::poll_reload` → `world::propagate_transforms` → `render::extract` (into the reused `RenderFrame`) → `render::draw` → end-of-frame flush (command buffer, deferred unloads).
 

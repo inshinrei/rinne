@@ -121,7 +121,7 @@ glam (https://github.com/bitshifter/glam-rs). Alternatives: nalgebra (heavier ge
 | C. Avian (https://github.com/Jondolf/avian) | Bevy-coupled; doesn't fit a non-Bevy engine |
 | D. Custom AABB/capsule | No arbitrary meshes; reinventing parry |
 
-**Recommend A.** The character is *not* a Rapier body; it's a capsule we sweep with queries (D9). Static level colliders + sensor volumes (ladders, zones) live in Rapier. Types never leak past `rinne::physics`.
+**Recommend A.** The character is *not* a Rapier body; it's a capsule we sweep with queries (D9). Static level colliders + sensor volumes (ladders, zones) live in Rapier. Types never leak past `rinne::physics`. Query code uses rapier3d's re-exported `parry` and `na` modules.
 
 ### D9. Character controller approach (design space)
 | Option | How | Pros | Cons |

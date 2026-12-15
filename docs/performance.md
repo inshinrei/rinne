@@ -117,7 +117,7 @@ Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal
 - **M8. Structural ECS changes are deferred.** Spawn/despawn/insert/remove during a tick or while iterating goes through `World::commands()` (hecs `CommandBuffer`, https://docs.rs/hecs/latest/hecs/struct.CommandBuffer.html), flushed at a fixed point (end of tick / end of frame). No archetype churn per frame: toggling state uses a field, not add/remove of a component, unless it is rare (spawn, mode with long life).
 - **M9. Pre-size the world.** `World::with_capacity(&MemBudgets)` reserves entity ids and the archetypes the game uses (`hecs::World::reserve`). Entity budget: 16,384 hard, 4,096 cap.
 - **M10. Size and layout asserts are code.** `const _: () = assert!(size_of::<Transform>() == 48);` in the owning module for every type in §4.1. A change that grows a hot type must change the table in the same PR.
-- **M11. Errors are cheap in hot paths.** Hot fns return `Option`/small `Copy` enums, not `anyhow`/`Box<dyn Error>`. Fallible, allocating errors belong to load paths.
+- **M11. Errors are cheap in hot paths.** Hot fns return `Option` or a small `Copy` enum. Startup returns `RinneError`. Load paths do not return `Box<dyn Error>`. Fallible, allocating errors belong to load paths.
 - **M12. Hot-path panics are bugs, not control flow.** `debug_assert!` liberally; no `unwrap()` on data that can legitimately be absent (stale handle → `Option`).
 
 ### 3.3 Asset memory

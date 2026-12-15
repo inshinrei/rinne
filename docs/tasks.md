@@ -215,7 +215,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: Rapier static colliders, sensors, ray/shape/overlap/contacts wrapper
 - API: physics.md all
 - Deps: R-021
-- Accept: Unit tests: ray/shape cast against a box return correct toi/normal; only physics.rs imports rapier
+- Accept: Unit tests: ray/shape cast against a box return correct toi/normal; only the physics module imports `rapier3d`, and `parry` / `na` are that crate's re-exports
 - Perf: allocs per query measured with the counting allocator (performance.md §11 item 1): 0 required, or a documented exception with the count and the workaround; `QueryScratch` reused; replace the µs targets in performance.md §2.2 and §7.2 with measured values (ray ≤ 1, capsule cast ≤ 5, overlap ≤ 3, contacts ≤ 8 µs on the range)
 
 ### R-041 Level v0 + hot reload · M

@@ -8,12 +8,12 @@ Decision D20: **Rust only**. No VM.
 // games/test-a16277/src/main.rs
 struct TestRange { player: Entity, level: LevelHandle, bank: MovementSoundBank, ui: DebugUi }
 impl rinne::Game for TestRange {
-    fn init(&mut self, ctx: &mut Ctx) -> anyhow::Result<()>;     // load config/level/tuning, spawn player + camera
+    fn init(&mut self, ctx: &mut Ctx) -> Result<(), RinneError>;     // load config/level/tuning, spawn player + camera
     fn fixed_update(&mut self, ctx: &mut Ctx);                   // reset/kill-volume/zone triggers
     fn update(&mut self, ctx: &mut Ctx);                         // sounds from events, hot reload reactions
     fn ui(&mut self, ctx: &mut Ctx, e: &egui::Context);          // DebugUi + HUD
 }
-fn main() -> anyhow::Result<()> { rinne::run(rinne::config::load("assets/rinne.ron")?, TestRange::default()) }
+fn main() -> Result<(), rinne::RinneError> { rinne::run(rinne::config::load("assets/rinne.ron")?, TestRange::default()) }
 ```
 - Gameplay code = plain functions over `Ctx`. Zone triggers come from `physics::Sensor::Zone(id)`.
 - Iteration speed comes from data hot reload (level, tuning, bindings, shaders).

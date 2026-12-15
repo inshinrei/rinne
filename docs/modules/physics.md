@@ -57,7 +57,7 @@ pub struct QueryFilter { pub exclude_sensors: bool, pub only_tags: Option<Surfac
 ~~~
 
 ## Responsibilities / invariants
-- Only module that imports rapier/parry/nalgebra. Conversions in one `convert.rs` (glam ↔ nalgebra on the stack, no allocation).
+- Only module that imports rapier3d. Use rapier3d's re-exported `parry` and `na` modules; no direct dependency on `parry3d` or `nalgebra`. Conversions in one `convert.rs` (glam ↔ `na` on the stack, no allocation).
 - Milestone: static colliders + sensors only, no `step()` needed. `step()` arrives with dynamic props (out of scope).
 - Callers (Motor, Detect, camera) record each query to `DebugDraw` when the "queries" overlay is on (hit = red, miss = green); this module only counts them (`QueryStats`).
 - Queries are read-only over the world: results depend on (world, arguments) only, never on scratch contents.

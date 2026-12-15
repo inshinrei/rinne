@@ -6,8 +6,24 @@ Layer L4. Depends on: egui, egui-wgpu, everything it inspects. Status: APPROVED 
 ## Types
 ```rust
 pub struct DebugUi { pub visible: bool, pub panels: PanelFlags, pub overlays: OverlayFlags, tuning_dirty: bool }
-bitflags! { pub struct PanelFlags: u32 { const STATS; const CHARACTER; const TUNING; const TIME; const LEVEL; const REPLAY; } }
-bitflags! { pub struct OverlayFlags: u32 { const QUERIES; const GROUND; const VELOCITY; const CAPSULE; const ZONES; const TRAIL; } }
+#[derive(Copy, Clone, Eq, PartialEq)] pub struct PanelFlags(pub u32);
+impl PanelFlags {
+    pub const STATS: Self = Self(1 << 0);
+    pub const CHARACTER: Self = Self(1 << 1);
+    pub const TUNING: Self = Self(1 << 2);
+    pub const TIME: Self = Self(1 << 3);
+    pub const LEVEL: Self = Self(1 << 4);
+    pub const REPLAY: Self = Self(1 << 5);
+}
+#[derive(Copy, Clone, Eq, PartialEq)] pub struct OverlayFlags(pub u32);
+impl OverlayFlags {
+    pub const QUERIES: Self = Self(1 << 0);
+    pub const GROUND: Self = Self(1 << 1);
+    pub const VELOCITY: Self = Self(1 << 2);
+    pub const CAPSULE: Self = Self(1 << 3);
+    pub const ZONES: Self = Self(1 << 4);
+    pub const TRAIL: Self = Self(1 << 5);
+}
 impl DebugUi {
     pub fn draw(&mut self, egui: &egui::Context, ctx: &mut Ctx);
 }
@@ -16,6 +32,8 @@ pub trait TunableFields { fn fields<'a>(&'a mut self, out: &mut ArrayVec<TunFiel
 pub struct TunField<'a> { pub name: &'static str, pub unit: &'static str, pub value: &'a mut f32, pub range: RangeInclusive<f32> }
 pub fn hud(egui: &egui::Context, pose: &LocomotionPose, time: &Time);                // crosshair, speed, mode
 ```
+The app fills `egui::RawInput` from winit events. This module does not take a dependency on `egui-winit`.
+
 ## Panels
 | Panel | Contents |
 |---|---|
