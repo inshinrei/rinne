@@ -5,17 +5,17 @@ Layer L0. Depends on: serde, ron. Status: APPROVED 2026-12-14 (see decisions.md)
 
 ## Types
 ```rust
-#[derive(Serialize, Deserialize)] #[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig { pub version: u32, pub window: WindowConfig, pub tick_hz: u32, pub max_ticks_per_frame: u32,
                           pub msaa: u32, pub shadow_map_size: u32, pub asset_root: PathBuf, pub hot_reload: bool,
                           pub log_filter: String, pub budgets: MemBudgets /* mem.md: arena sizes, pool/ring capacities, asset caps */ }
 pub fn load<T: DeserializeOwned>(path: &Path) -> Result<T, ConfigError>;
-pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError>;   // pretty RON, atomic write (tmp + rename)
+pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError>;   // pretty RON, atomic write: unique tmp file beside `path` (`.{pid}.{n}.tmp`), then rename; the tmp file is removed if the write or rename fails
 pub struct ConfigError { pub path: PathBuf, pub line: Option<usize>, pub col: Option<usize>, pub kind: ConfigErrorKind, pub msg: String }
 pub enum ConfigErrorKind { NotFound, Parse, Io, Version }   // Display: `path:line:col: msg` for Parse, `path: msg` otherwise
 pub struct LoadedConfig { pub config: EngineConfig, pub warning: Option<ConfigError> }
-impl EngineConfig { pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError>; }   // missing file: write defaults; permission failure: defaults plus warning, file untouched; missing directory or bad file: error, file untouched
-// R-004 (main): EngineConfig is `version` + `log_filter` with `#[serde(default, deny_unknown_fields)]`; the other fields arrive with their tasks.
+impl EngineConfig { pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError>; }   // missing file: write defaults; permission or read-only failure: defaults plus warning, file untouched; missing directory, a parent that is a file, or a bad file: error, file untouched
+// R-004 (main 019e7c7): EngineConfig is `version` + `log_filter` with `#[serde(default, deny_unknown_fields)]`; `budgets` landed with R-005 and the other fields still arrive with their tasks. A missing `version` defaults to VERSION = 1. A leading UTF-8 BOM is stripped on read. `load` is generic over any DeserializeOwned type.
 
 // v4 (D22): overrides-only profile. Layering: Tun::default() (engine) <- profile (RON, only the fields it names) -> compiled once into Tun + MomentumTable.
 pub fn load_profile<M: MoveSet>(path: &Path) -> Result<Profile<M::Tun>, ConfigError>;   // serde(default) per group; unknown field = error with line
@@ -35,7 +35,8 @@ No `Box<dyn>` and no maps: `Profile<T>` is a plain struct (≈ 2 KiB) plus the 6
 
 ## Invariants
 - Every file has `version`; a mismatch is an error with the path (a version error has no line). `EngineConfig` reads the version before reporting an unknown field, so a newer file says "found 2".
-- Missing file → write defaults and continue (first run works with no assets edited). If the directory refuses the write, `warning` is set, the file stays missing, and the run continues with the defaults. A missing directory is an error. A missing profile means engine defaults, not an error.
+- Missing file → write defaults and continue (first run works with no assets edited). If the directory refuses the write with a permission or read-only error, `warning` is set, the file stays missing, and the run continues with the defaults. A missing directory, or a parent that is a file, is an error. Other create failures are errors too. A missing profile means engine defaults, not an error.
+- A parse error prints `path:line:col: msg` with `eprintln!` (loading runs before the subscriber exists) and the game exits 1.
 - Profile compile validates: rule table ≤ 64, every referenced move name exists in the `MoveSet`, every tunable in its range (e.g. `dash.time > 0`, `wallrun.entry_angle_min < max`); errors carry the RON path and line.
 
 ## Left out

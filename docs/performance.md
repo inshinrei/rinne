@@ -338,6 +338,7 @@ Notes: tests and benches that need unwinding (`catch_unwind` in the harness) run
 7. GPU: any per-frame buffer/texture/bind-group creation; ring capacity; draw calls and instances after merge?
 8. Determinism: does it touch sim ordering, floats reduced across threads, hash iteration, or time?
 9. Evidence: the benchmark checklist items that apply (§7.8); the before/after numbers.
+10. Naming: `cargo test --test names -p rinne` passes; no tracked file or path carries the old codename, the reference game name or a local absolute workspace path (guard adopted in PR #6). Docs copied from the design pack count.
 
 ## 9. What other engines do and what we borrow
 
@@ -353,7 +354,7 @@ Other references used: Mike Acton, "Data-Oriented Design and C++" (https://www.y
 ## 10. Dependencies D21 adds (all small, no transitive surprises)
 `bumpalo` (arena; feature `collections`), `arrayvec` (fixed-capacity buffers), `rustc-hash` (FxHashMap for cold maps keyed by handle/path), `criterion` (dev only), `serde_json` (only for `bank.json`, feature `audio`). `smallvec` stays for cold, rarely-spilling lists (`Children`). Nothing else; R-001 adds them to the allowed list in AGENTS.md and .cursor/rules/rinne.mdc.
 
-### 10.1 Crate allowlist (synced with the repo, main `339fb07`, D29–D32, D35)
+### 10.1 Crate allowlist (synced with the repo, main `019e7c7`, D29–D32, D35)
 Mirrors the "Dependencies" section of the repo's `AGENTS.md`.
 
 Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.
@@ -390,11 +391,12 @@ A cell that lists feature names means `default-features = false` and exactly tho
 - `serde_json` parses `bank.json` only. Human-edited files stay RON.
 - `smallvec` is for cold lists that rarely spill. `Children` is the example in the design.
 - `tracing` is for logs. Tick and frame code does not open tracing spans. The engine crate does not depend on `tracing-subscriber`. The game binary installs that subscriber before `run`.
-- `image` itself enables `png` only. gltf's default import also enables `image/jpeg`. Authored assets stay PNG, and the validator warns on other formats. `kira` decodes OGG Vorbis and plays through `cpal`. `criterion` does not enable `plotters` or `rayon`. `glam` is the f32 types in `std`; `all-types` stays off. `rapier3d` does not enable `parallel`. Its `std` feature turns on `thiserror` transitively, which is not a direct dependency. `wgpu` is the native backends for macOS, Linux, and Windows. `gles` stays off because it pulls `glow`. `webgpu` stays off because it pulls wasm. `egui-wgpu` defaults turn `wgpu/default` and `wgpu/webgl` back on, so its defaults are off too. R-011 pins `wgpu` 30, the major `egui-wgpu` 0.38 depends on, so the build has one `wgpu`. Move to 31 when an `egui-wgpu` release depends on it. Do not enable `egui`'s `rayon` feature. `tracy-client` keeps its defaults; they are compiled only with the `tracy` feature.
+- `image` itself enables `png` only. gltf's default import also enables `image/jpeg`. Authored assets stay PNG, and the validator warns on other formats. `kira` decodes OGG Vorbis and plays through `cpal`. `criterion` does not enable `plotters` or `rayon`. It pulls `clap`, `serde_json`, `tinytemplate`, `ciborium`, and `criterion-plot`, among others, into the dev tree. Those are dev-only transitive crates, not direct dependencies, and `serde_json` stays allowlisted only for `bank.json`. `glam` is the f32 types in `std`; `all-types` stays off. `rapier3d` does not enable `parallel`. Its `std` feature turns on `thiserror` transitively, which is not a direct dependency. `wgpu` is the native backends for macOS, Linux, and Windows. `gles` stays off because it pulls `glow`. `webgpu` stays off because it pulls wasm. `egui-wgpu` defaults turn `wgpu/default` and `wgpu/webgl` back on, so its defaults are off too. R-011 pins `wgpu` 30, the major `egui-wgpu` 0.38 depends on, so the build has one `wgpu`. Move to 31 when an `egui-wgpu` release depends on it. Do not enable `egui`'s `rayon` feature. `tracy-client` keeps its defaults; they are compiled only with the `tracy` feature.
 - `rapier3d` is the collision world and the query pipeline. The milestone does not simulate dynamic bodies. Physics uses rapier3d's re-exported `parry` and `na` modules.
 - `bytemuck` is for `Pod` casts when render writes GPU rings. Other modules do not use it.
 - The app builds `egui::RawInput` from winit events. `Game::init` and `run` return `RinneError`. `PanelFlags` and `OverlayFlags` are `u32` newtypes.
 - `tracy-client` is the crates.io name of the `rust_tracy_client` repository named in D17.
+- `ron`'s default features pull `bitflags`, `typeid`, `serde_derive`, and `serde_core` transitively, which are not direct dependencies.
 - Do not add a direct dependency on `anyhow`, `assert_no_alloc`, `ash`, `avian`, `bevy_ecs`, `bitflags`, `egui-winit`, `env_logger`, `glow`, `hot-lib-reloader`, `mlua`, `nalgebra`, `parry3d`, `puffin`, `rhai`, `rodio`, `thiserror`, or `ultraviolet`. Do not add an SDL or glfw binding.
 - Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, `alloc-count`, and `parkour` are gates on this list. `audio` and `parkour` are on by default (D35). R-002 creates `audio`, `dev`, `tracy`, `alloc-count`, and `parkour`. The task that first needs `dhat-heap` creates it.
 

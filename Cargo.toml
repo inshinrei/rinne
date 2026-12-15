@@ -11,6 +11,13 @@ repository = "https://github.com/inshinrei/rinne"
 
 [workspace.dependencies]
 rinne = { path = "crates/rinne" }
+arrayvec = "=0.7.8"
+bumpalo = { version = "=3.20.4", default-features = false, features = [
+    "collections",
+] }
+criterion = { version = "=0.8.2", default-features = false, features = [
+    "cargo_bench_support",
+] }
 ron = "0.12.3"
 serde = { version = "1.0.230", default-features = false, features = [
     "std",
