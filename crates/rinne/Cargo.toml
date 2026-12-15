@@ -23,8 +23,6 @@ serde = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
-ron = { workspace = true }
-serde = { workspace = true }
 
 [[bench]]
 name = "perf"
