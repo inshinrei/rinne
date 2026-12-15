@@ -1,0 +1,9 @@
+{
+  "median": {
+    "point_estimate": 1100.0,
+    "confidence_interval": {
+      "lower_bound": 1090.0,
+      "upper_bound": 1110.0
+    }
+  }
+}

@@ -83,11 +83,13 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: this is the instrument for S11 and S12; later tasks may not claim "no allocations" without it
 
 ### R-007 Criterion benches + A/B script · M
+- Status: completed 2026-12-15 (pull request 9)
 - Goal: criterion in `crates/rinne/benches/` (dev-dependency, `harness = false`), `[profile.bench]`, `scripts/perf.sh <base-ref>` (build base and head, run interleaved, compare medians and CIs with critcmp), `perf/baseline.ron` (query counts per scenario, size table), CI tier-2 job (same-job A/B)
 - API: performance.md §7.2, §7.6, §7.8; first benches: `scope_overhead`, `arena_alloc`, `pool_insert_remove` (others arrive with their modules)
 - Deps: R-005, R-008, R-009
 - Accept: `cargo bench` runs on macOS; `scripts/perf.sh main` prints median ± 95 % CI per bench and fails on > +10 % with non-overlapping CIs (local) or > +30 % (CI mode); the script prints the benchmark-honesty checklist; a CI job runs A/B on a PR
 - Perf: thresholds live in performance.md §7.6 and nowhere else
+- Note: `scope_overhead` is not in this change. `scope!` is R-008. Shipped benches are `arena_alloc`, `pool_insert_remove`, and `pool_churn_1024`. `[profile.bench]` is set. The other profiles in performance.md §7.7 stay with R-009. `critcmp` is not installed in CI. The job's median lines come from this script. The critcmp table is printed only when `critcmp` is on `PATH`.
 
 ### R-008 Profiling scopes core · S
 - Goal: `scope!` → `SpanRing` record (+ Tracy zone with feature `tracy`), `Counter` enum, `Diagnostics` with 8,192-sample rings; no tracing spans in the tick

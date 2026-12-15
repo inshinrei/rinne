@@ -77,6 +77,8 @@ cargo run -p test-a16277
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo bench -p rinne
+scripts/perf.sh <base-ref>   # A/B against a base ref; add --ci for the hosted-runner threshold
 ```
 
 ## Toolchain
