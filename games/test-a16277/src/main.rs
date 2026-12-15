@@ -5,7 +5,8 @@ fn main() {
 }
 
 /// Installs the log subscriber on stderr. `RUST_LOG` overrides `default`; an unset, empty
-/// or invalid `RUST_LOG` uses `default`. Runs once, before any other output.
+/// or invalid `RUST_LOG` uses `default`. Color is on only when stderr is a terminal.
+/// Runs once, before any other output.
 fn init_logging(default: &str) {
     let from_env = std::env::var("RUST_LOG")
         .ok()
@@ -22,5 +23,6 @@ fn init_logging(default: &str) {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
 }
