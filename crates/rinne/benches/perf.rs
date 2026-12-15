@@ -35,5 +35,21 @@ fn pool_insert_remove(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, arena_alloc, pool_insert_remove);
+fn pool_churn_1024(c: &mut Criterion) {
+    let mut group = c.benchmark_group("pool_churn_1024");
+    group.bench_function("pool_churn_1024", |b| {
+        let mut pool = Pool::<u32>::with_capacity(1024);
+        let mut handles: Vec<_> = (0..1024u32).map(|i| pool.insert(i)).collect();
+        let mut at = 0usize;
+        b.iter(|| {
+            at = (at + 1) & 1023;
+            let removed = pool.remove(handles[at]);
+            handles[at] = pool.insert(black_box(1u32));
+            let _ = black_box(removed);
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, arena_alloc, pool_insert_remove, pool_churn_1024);
 criterion_main!(benches);
