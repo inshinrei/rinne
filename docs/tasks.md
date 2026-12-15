@@ -43,7 +43,8 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: decisions.md has dated entries; AGENTS.md lists allowed deps; CI green
 
 ### R-002 Module tree + layer check · S
-- Goal: Create empty modules per engine.md D1 layers (L0 includes mem), feature flags audio/dev/tracy/alloc-count
+- Status: completed 2026-12-15 (pull request 4)
+- Goal: Create empty modules per engine.md D1 layers (L0 includes mem), feature flags audio/dev/tracy/alloc-count/parkour (audio and parkour are default features; D22)
 - API: all modules/*.md (empty pub mods)
 - Deps: R-001
 - Accept: `cargo build` with/without features; a test greps `use crate::` and fails on an upward layer import
