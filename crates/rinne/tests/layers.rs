@@ -1,0 +1,440 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const LAYERS: &[(&str, u8)] = &[
+    ("time", 0),
+    ("platform", 0),
+    ("config", 0),
+    ("diag", 0),
+    ("mem", 0),
+    ("math", 0),
+    ("world", 1),
+    ("assets", 1),
+    ("input", 1),
+    ("physics", 2),
+    ("render", 2),
+    ("audio", 2),
+    ("camera", 2),
+    ("character", 3),
+    ("parkour", 3),
+    ("animation", 3),
+    ("app", 4),
+    ("level", 4),
+    ("ui", 4),
+    ("tooling", 4),
+];
+
+#[test]
+fn import_of_a_higher_layer_fails() {
+    assert_eq!(
+        import_offenders("use crate::render::Mesh;", 0),
+        names(&["render"])
+    );
+}
+
+#[test]
+fn import_of_a_lower_layer_passes() {
+    assert_eq!(
+        import_offenders("use crate::time::Time;", 2),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn import_of_the_same_layer_passes() {
+    assert_eq!(
+        import_offenders("use crate::character::Move;", 3),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn line_comment_is_not_an_import() {
+    assert_eq!(
+        import_offenders("// use crate::app::run", 0),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        import_offenders("// kept\nuse crate::app::Run;", 0),
+        names(&["app"])
+    );
+}
+
+#[test]
+fn block_comment_is_not_an_import() {
+    assert_eq!(
+        import_offenders("/* use crate::app::run */ use crate::render::Mesh;", 0),
+        names(&["render"])
+    );
+}
+
+#[test]
+fn group_of_lower_layers_passes() {
+    assert_eq!(
+        import_offenders("use crate::{time, mem};", 0),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn group_reports_only_the_higher_layer() {
+    assert_eq!(
+        import_offenders("use crate::{time, app};", 0),
+        names(&["app"])
+    );
+}
+
+#[test]
+fn nested_group_uses_the_first_identifier() {
+    assert_eq!(
+        import_offenders("use crate::{time::{app}, mem};", 0),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn reexport_of_a_lower_layer_passes() {
+    assert_eq!(
+        import_offenders("pub use crate::world::Transform;", 4),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn unknown_module_fails() {
+    assert_eq!(
+        import_offenders("use crate::gameplay::State;", 4),
+        names(&["gameplay"])
+    );
+}
+
+#[test]
+fn each_layer_needs_a_file_and_a_pub_mod() {
+    let present = layer_names();
+    assert_eq!(
+        structure_offenders(&present, &present),
+        Vec::<String>::new()
+    );
+
+    let mut without_math = present.clone();
+    without_math.retain(|name| name != "math");
+    assert_eq!(
+        structure_offenders(&without_math, &present),
+        names(&["math"])
+    );
+    assert_eq!(
+        structure_offenders(&present, &without_math),
+        names(&["math"])
+    );
+}
+
+#[test]
+fn a_module_outside_the_table_fails() {
+    let present = layer_names();
+    let mut extra = present.clone();
+    extra.push("gameplay".to_string());
+    assert_eq!(structure_offenders(&extra, &present), names(&["gameplay"]));
+    assert_eq!(structure_offenders(&present, &extra), names(&["gameplay"]));
+}
+
+#[test]
+fn source_tree_matches_the_layer_table() {
+    assert_eq!(tree_offenders(), Vec::<String>::new());
+}
+
+fn names(modules: &[&str]) -> Vec<String> {
+    modules.iter().copied().map(str::to_string).collect()
+}
+
+fn layer_names() -> Vec<String> {
+    LAYERS.iter().map(|(name, _)| (*name).to_string()).collect()
+}
+
+fn rank(module: &str) -> Option<u8> {
+    LAYERS
+        .iter()
+        .find_map(|&(name, layer)| (name == module).then_some(layer))
+}
+
+fn import_offenders(source: &str, importer_rank: u8) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for module in imported_modules(&tokenize(&strip_comments(source))) {
+        let allowed = matches!(rank(&module), Some(imported) if imported <= importer_rank);
+        if !allowed {
+            push_unique(&mut offenders, module);
+        }
+    }
+    offenders
+}
+
+fn structure_offenders(declared: &[String], file_modules: &[String]) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for &(name, _) in LAYERS {
+        let has_file = file_modules.iter().any(|file| file == name);
+        let has_mod = declared.iter().any(|item| item == name);
+        if !has_file || !has_mod {
+            push_unique(&mut offenders, name.to_string());
+        }
+    }
+    for name in declared.iter().chain(file_modules) {
+        if rank(name).is_none() {
+            push_unique(&mut offenders, name.clone());
+        }
+    }
+    offenders
+}
+
+fn tree_offenders() -> Vec<String> {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let lib_source = fs::read_to_string(src.join("lib.rs")).expect("read src/lib.rs");
+    let declared = declared_modules(&lib_source);
+    let mut file_modules = Vec::new();
+    let mut imports = Vec::new();
+    for file in rust_files(&src) {
+        let Some(module) = module_name(&src, &file) else {
+            continue;
+        };
+        if let Some(importer_rank) = rank(&module) {
+            let source = fs::read_to_string(&file)
+                .unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
+            imports.extend(import_offenders(&source, importer_rank));
+        }
+        push_unique(&mut file_modules, module);
+    }
+    let mut offenders = structure_offenders(&declared, &file_modules);
+    for name in imports {
+        push_unique(&mut offenders, name);
+    }
+    offenders
+}
+
+fn push_unique(names: &mut Vec<String>, name: String) {
+    if !names.contains(&name) {
+        names.push(name);
+    }
+}
+
+fn module_name(src: &Path, file: &Path) -> Option<String> {
+    let relative = file.strip_prefix(src).expect("source file is under src");
+    let mut components = relative.components();
+    let first = components
+        .next()
+        .expect("relative path has a component")
+        .as_os_str()
+        .to_string_lossy();
+    if components.next().is_none() && first == "lib.rs" {
+        return None;
+    }
+    Some(first.strip_suffix(".rs").unwrap_or(&first).to_string())
+}
+
+fn rust_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    collect_rust_files(dir, &mut files);
+    files.sort();
+    files
+}
+
+fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    let entries =
+        fs::read_dir(dir).unwrap_or_else(|error| panic!("read {}: {error}", dir.display()));
+    for entry in entries {
+        let path = entry
+            .unwrap_or_else(|error| panic!("read {}: {error}", dir.display()))
+            .path();
+        if path.is_dir() {
+            collect_rust_files(&path, files);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+fn declared_modules(source: &str) -> Vec<String> {
+    let tokens = tokenize(&strip_comments(source));
+    let mut names = Vec::new();
+    let mut index = 0;
+    while index + 2 < tokens.len() {
+        if is_ident(&tokens[index], "pub")
+            && is_ident(&tokens[index + 1], "mod")
+            && let Tok::Ident(name) = &tokens[index + 2]
+        {
+            names.push(name.clone());
+            index += 3;
+            continue;
+        }
+        index += 1;
+    }
+    names
+}
+
+fn imported_modules(tokens: &[Tok]) -> Vec<String> {
+    let mut modules = Vec::new();
+    let mut index = 0;
+    while index < tokens.len() {
+        if !is_use_crate(tokens, index) {
+            index += 1;
+            continue;
+        }
+        index += 3;
+        if index >= tokens.len() {
+            break;
+        }
+        if matches!(&tokens[index], Tok::LBrace) {
+            index += 1;
+            while index < tokens.len() && !matches!(&tokens[index], Tok::RBrace) {
+                if matches!(&tokens[index], Tok::Comma) {
+                    index += 1;
+                    continue;
+                }
+                let (name, next) = consume_item(tokens, index);
+                if let Some(name) = name {
+                    modules.push(name);
+                }
+                index = next;
+                if index < tokens.len() && matches!(&tokens[index], Tok::Comma) {
+                    index += 1;
+                }
+            }
+        } else {
+            let (name, next) = consume_item(tokens, index);
+            if let Some(name) = name {
+                modules.push(name);
+            }
+            index = next;
+        }
+    }
+    modules
+}
+
+fn consume_item(tokens: &[Tok], index: usize) -> (Option<String>, usize) {
+    let (name, next) = item_module(tokens, index);
+    let next = if next == index { index + 1 } else { next };
+    (name, next)
+}
+
+fn item_module(tokens: &[Tok], start: usize) -> (Option<String>, usize) {
+    let mut module = None;
+    let mut depth = 0;
+    let mut index = start;
+    while index < tokens.len() {
+        match &tokens[index] {
+            Tok::LBrace => {
+                depth += 1;
+                index += 1;
+            }
+            Tok::RBrace => {
+                if depth == 0 {
+                    return (module, index);
+                }
+                depth -= 1;
+                index += 1;
+            }
+            Tok::Comma | Tok::Semi if depth == 0 => return (module, index),
+            Tok::Ident(name) if module.is_none() && depth == 0 => {
+                module = Some(name.clone());
+                index += 1;
+            }
+            _ => index += 1,
+        }
+    }
+    (module, index)
+}
+
+fn is_use_crate(tokens: &[Tok], index: usize) -> bool {
+    tokens
+        .get(index)
+        .is_some_and(|token| is_ident(token, "use"))
+        && tokens
+            .get(index + 1)
+            .is_some_and(|token| is_ident(token, "crate"))
+        && matches!(tokens.get(index + 2), Some(Tok::PathSep))
+}
+
+fn is_ident(token: &Tok, expected: &str) -> bool {
+    matches!(token, Tok::Ident(name) if name == expected)
+}
+
+enum Tok {
+    Ident(String),
+    PathSep,
+    LBrace,
+    RBrace,
+    Comma,
+    Semi,
+}
+
+fn tokenize(source: &str) -> Vec<Tok> {
+    let chars: Vec<char> = source.chars().collect();
+    let mut tokens = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        let current = chars[index];
+        if current.is_ascii_whitespace() {
+            index += 1;
+        } else if current == ':' && chars.get(index + 1) == Some(&':') {
+            tokens.push(Tok::PathSep);
+            index += 2;
+        } else if current == '{' {
+            tokens.push(Tok::LBrace);
+            index += 1;
+        } else if current == '}' {
+            tokens.push(Tok::RBrace);
+            index += 1;
+        } else if current == ',' {
+            tokens.push(Tok::Comma);
+            index += 1;
+        } else if current == ';' {
+            tokens.push(Tok::Semi);
+            index += 1;
+        } else if is_ident_start(current) {
+            let start = index;
+            index += 1;
+            while index < chars.len() && is_ident_continue(chars[index]) {
+                index += 1;
+            }
+            tokens.push(Tok::Ident(chars[start..index].iter().collect()));
+        } else {
+            index += 1;
+        }
+    }
+    tokens
+}
+
+fn is_ident_start(current: char) -> bool {
+    current.is_ascii_alphabetic() || current == '_'
+}
+
+fn is_ident_continue(current: char) -> bool {
+    current.is_ascii_alphanumeric() || current == '_'
+}
+
+fn strip_comments(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut stripped = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            index += 2;
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+            stripped.push(b' ');
+        } else if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            index += 2;
+            while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
+                index += 1;
+            }
+            if index + 1 < bytes.len() {
+                index += 2;
+            } else {
+                index = bytes.len();
+            }
+            stripped.push(b' ');
+        } else {
+            stripped.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(stripped).expect("comment strip keeps utf-8")
+}

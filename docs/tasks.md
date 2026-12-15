@@ -43,6 +43,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: decisions.md has dated entries; AGENTS.md lists allowed deps; CI green
 
 ### R-002 Module tree + layer check · S
+- Status: completed 2026-12-15 (pull request 4)
 - Goal: Create empty modules per engine.md D1 layers (L0 includes mem), feature flags audio/dev/tracy/alloc-count
 - API: all modules/*.md (empty pub mods)
 - Deps: R-001

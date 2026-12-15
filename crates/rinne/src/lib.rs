@@ -1,12 +1,24 @@
-//! Rinne game engine.
-//!
-//! Placeholder library. No subsystems are implemented yet. Approved decisions
-//! are in the repository's docs/decisions.md.
+pub mod animation;
+pub mod app;
+pub mod assets;
+pub mod audio;
+pub mod camera;
+pub mod character;
+pub mod config;
+pub mod diag;
+pub mod input;
+pub mod level;
+pub mod math;
+pub mod mem;
+pub mod parkour;
+pub mod physics;
+pub mod platform;
+pub mod render;
+pub mod time;
+pub mod tooling;
+pub mod ui;
+pub mod world;
 
-/// Returns the engine name.
-///
-/// The test game calls this so the workspace dependency is real before any
-/// subsystem exists.
 pub fn name() -> &'static str {
     "rinne"
 }
