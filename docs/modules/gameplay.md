@@ -13,13 +13,14 @@ impl rinne::Game for TestRange {
     fn update(&mut self, ctx: &mut Ctx);                         // sounds from events, hot reload reactions
     fn ui(&mut self, ctx: &mut Ctx, e: &egui::Context);          // DebugUi + HUD
 }
-fn main() -> Result<(), rinne::RinneError> {
-    let loaded = rinne::config::EngineConfig::load_or_create(&config_path()?)?; // rinne.ron beside the executable, or $RINNE_CONFIG; a load error is before the subscriber; main prints it and exits 1. A permission failure on the first write is a warning: main prints it and continues with the defaults. A missing directory is an error.
+fn main() -> Result<(), rinne::RinneError> { // sketch: main 019e7c7 uses `fn main()` and a `fail` helper that prints the error to stderr and exits 1; `rinne::run` is not called yet
+    let loaded = rinne::config::EngineConfig::load_or_create(&config_path()?)?; // rinne.ron beside the executable, or $RINNE_CONFIG; a load error is before the subscriber; main prints it and exits 1. A permission or read-only failure on the first write is a warning: main prints it and continues with the defaults. A missing directory is an error.
     if let Some(warning) = &loaded.warning { eprintln!("{warning}"); }
     init_logging(&loaded.config.log_filter); // tracing-subscriber, this binary only. RUST_LOG overrides.
     rinne::run(loaded.config, TestRange::default())
 }
-fn init_logging(default: &str); // fmt + env-filter, writes to stderr; colour only when stderr is a terminal. RUST_LOG overrides `default`; an unset, empty, blank or invalid RUST_LOG uses `default` (the config's `log_filter`; an empty, blank or invalid `log_filter` prints a message and uses `info`). Not an engine function. Called as init_logging(&loaded.config.log_filter) since R-004.
+fn config_path() -> Result<PathBuf, String>; // RINNE_CONFIG when set and non-empty, else `rinne.ron` beside std::env::current_exe()
+fn init_logging(log_filter: &str); // fmt + env-filter, writes to stderr; colour only when stderr is a terminal. RUST_LOG overrides `log_filter`; an unset, empty, blank or invalid RUST_LOG uses `log_filter` (an invalid one prints a message). An empty, blank or invalid `log_filter` (checked with EnvFilter::try_new) prints a message and uses `info`. Not an engine function. Called as init_logging(&loaded.config.log_filter) since R-004.
 ```
 - Gameplay code = plain functions over `Ctx`. Zone triggers come from `physics::Sensor::Zone(id)`.
 - Iteration speed comes from data hot reload (level, tuning, bindings, shaders).
