@@ -45,7 +45,7 @@ pub struct AllocStats {
     pub bytes: u64,
 }
 
-/// Who an allocation is charged to. The discriminant is the index in the per-thread table.
+/// Who an allocation is charged to.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum AllocTag {
@@ -72,7 +72,6 @@ pub fn alloc_scope<R>(tag: AllocTag, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Counts for `tag` on this thread.
 pub fn thread_stats(tag: AllocTag) -> AllocStats {
     THREAD.with(|thread| {
         let counts = &thread.by_tag[tag as usize];

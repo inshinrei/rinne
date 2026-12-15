@@ -17,18 +17,17 @@ use rinne::mem::{Pool, Scratch};
 static ALLOC: rinne::diag::CountingAlloc = rinne::diag::CountingAlloc;
 
 #[test]
-#[allow(clippy::vec_init_then_push)] // `new` then `push` is the one allocation. `vec![]` hides that.
-fn vec_push_inside_guard_panics_and_counts_one_growth() {
+fn vec_allocation_inside_the_guard_is_detected() {
     let before = thread_stats(AllocTag::Ours);
-    let mut grown = Vec::<u32>::new();
-    grown.push(1);
+    let grown = vec![1u32];
+    assert_eq!(grown.as_slice(), &[1]);
     let mid = thread_stats(AllocTag::Ours);
     assert_eq!(mid.allocs, before.allocs + 1);
 
     let caught = catch_unwind(AssertUnwindSafe(|| {
         let _guard = NoAllocGuard::new("vec growth");
-        let mut values = Vec::<u32>::new();
-        values.push(1);
+        let values = vec![1u32];
+        assert_eq!(values.as_slice(), &[1]);
     }));
     let payload = caught.expect_err("guard panics on drop");
     let text = payload
@@ -68,14 +67,13 @@ fn pool_remove_after_growth_allocates_nothing() {
 }
 
 #[test]
-#[allow(clippy::vec_init_then_push)] // The first call allocates. Later calls must not.
 fn warmup_may_allocate_and_the_measured_run_may_not() {
     let mut warmed = false;
     assert_zero_alloc("warmup", 1, 2, || {
         if !warmed {
             warmed = true;
-            let mut values = Vec::<u32>::new();
-            values.push(1);
+            let values = vec![1u32];
+            assert_eq!(values.as_slice(), &[1]);
         }
     });
     assert!(warmed);
