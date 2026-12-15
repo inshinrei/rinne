@@ -32,7 +32,7 @@ Editor · networking · web, mobile, consoles · dynamic rigid bodies and props 
 | S12 | Zero allocations per frame in our code with the UI hidden; allocations inside wgpu ≤ 150 per frame (ratchet down); UI-open allocations ≤ measured baseline + 10 % | frame harness + overlay (R-034) |
 | S13 | CPU on the range, UI hidden, M1, release: tick p99 ≤ 0.5 ms; frame (1 tick + frame work) p99 ≤ 3.0 ms; every row in performance.md §2.2 within budget | overlay scopes, R-084 |
 | S14 | GPU at 2560×1440, MSAA 4×, M1: p99 ≤ 4.0 ms on the range, ≤ 6.0 ms on the stress field; each pass within performance.md §2.3 | timestamp queries (R-085) |
-| S15 | Process RSS ≤ 512 MB on the range and the stress field; growth ≤ 1 MB per 10 minutes after warm-up | overlay RSS, 10-minute soak (R-102) |
+| S15 | Process RSS ≤ 512 MiB on the range and the stress field; growth ≤ 1 MiB per 10 minutes after warm-up | overlay RSS, 10-minute soak (R-102) |
 | S16 | No per-frame GPU buffer, texture, bind group or pipeline creation (`GpuCreations` = 0); draw calls ≤ 150 on the range, ≤ 300 on the stress field | counters (R-011, R-012, R-084) |
 | S17 | Controller cost: `move_and_slide` ≤ 20 µs, `parkour_tick` ≤ 50 µs median; ≤ 64 queries per tick p99; regression gate +10 % local, +30 % in CI | benches (R-007, R-042, R-046) |
 | S18 | Layout: every type in performance.md §4.1 has a size assert; no `Box<dyn` in the hot character/parkour/physics/render files | tests + CI grep (R-009) |

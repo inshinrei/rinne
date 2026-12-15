@@ -124,12 +124,12 @@ Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal
 
 | Budget (milestone, hard cap) | Value |
 |---|---|
-| Textures on GPU | ≤ 48 MB (e.g. 2 × 2048² or 8 × 1024², RGBA8 sRGB with mips = +33 %); single texture ≤ 2048² |
-| Meshes on GPU | ≤ 16 MB; static vertex 32 B (pos f32×3, normal f32×3, uv f32×2), skinned vertex 48 B (pos f32×3, normal f32×3, uv f32×2, tangent Snorm16×4, joints Uint8×4, weights Unorm8×4; v6, was 40 B); index u32 (u16 when ≤ 65,535 verts) |
-| Character | ≤ 40k tris LOD0, target 30–40k (D28, N-E02; was 20k). 40k tris / ≈ 25k verts = 1.14 MiB vertex (48 B) + 0.23 MiB index (u16) ≈ 1.4 MiB. Textures: base colour + normal map, 2 × 2048² RGBA8 = 32.0 MiB without mips, 42.7 MiB with mips (+33 %). **Hero total on GPU ≈ 33.4 MiB without mips, ≈ 44.0 MiB with mips**: inside the 48 MB texture cap and 16 MB mesh cap, but with mips only ≈ 5.3 MiB of the texture cap is left for anything else |
-| CPU asset cache (decoded, not yet uploaded or kept on purpose) | ≤ 32 MB |
-| Decoded audio | ≤ 24 MB (48 kHz mono f32 = 188 KB per second ⇒ ~130 s total); one clip ≤ 5 s, loops ≤ 30 s |
-| Process footprint (RSS) | ≤ 512 MB on the range and on the stress field (§3.5) |
+| Textures on GPU | ≤ 48 MiB (e.g. 2 × 2048² or 8 × 1024², RGBA8 with mips = +33 %; sRGB for colour textures, linear for normal maps); single texture ≤ 2048² |
+| Meshes on GPU | ≤ 16 MiB; static vertex 32 B (pos f32×3, normal f32×3, uv f32×2), skinned vertex 48 B (pos f32×3, normal f32×3, uv f32×2, tangent Snorm16×4, joints Uint8×4, weights Unorm8×4; v6, was 40 B); index u32 (u16 when ≤ 65,535 verts) |
+| Character | ≤ 40k tris LOD0, target 30–40k (D28, N-E02; was 20k). 40k tris / ≈ 25k verts = 1.14 MiB vertex (48 B) + 0.23 MiB index (u16) ≈ 1.4 MiB. Textures: base colour + normal map, 2 × 2048² RGBA8 = 32.0 MiB without mips, 42.7 MiB with mips (+33 %). **Hero total on GPU ≈ 33.4 MiB without mips, ≈ 44.0 MiB with mips**: inside the 48 MiB texture cap and 16 MiB mesh cap, but with mips only ≈ 5.3 MiB of the texture cap is left for anything else |
+| CPU asset cache (decoded, not yet uploaded or kept on purpose) | ≤ 32 MiB |
+| Decoded audio | ≤ 24 MiB (48 kHz mono f32 = 187.5 KiB per second ⇒ ~130 s total); one clip ≤ 5 s, loops ≤ 30 s |
+| Process footprint (RSS) | ≤ 512 MiB on the range and on the stress field (§3.5) |
 
 Rules:
 - **A1.** One unit mesh per primitive kind (cuboid, wedge, cylinder, capsule); sizes come from `Transform.scale`. 2,000 boxes = 1 mesh, ~8 materials, not 2,000 meshes. Stairs and glTF are the only per-entry meshes.
@@ -138,14 +138,14 @@ Rules:
 - **A4.** Ownership is by scope, not refcount: a level owns the handles it loaded (`LevelHandle`) and unloads them together. `Assets::unload` bumps the generation; stale handles read as absent.
 - **A5.** Unload and GPU drops happen between frames (end of `update`), never inside a tick or while a frame references the resource. wgpu keeps a dropped resource alive until the GPU is done with it.
 - **A6.** Hot reload replaces in place and frees the old data immediately; peak = old + new for one asset. A failed reload keeps the old asset.
-- **A7. Streaming is not in the milestone.** When added: decode on a worker thread, upload ≤ 8 MB or ≤ 0.5 ms per frame on the main thread, handles gain a `Loading` state. Until then every load is synchronous and happens at startup, level load or a reload key.
-- **A8.** Texture formats: RGBA8 sRGB now. BC7/ASTC via KTX2 (4× smaller) is the first memory lever after the milestone.
+- **A7. Streaming is not in the milestone.** When added: decode on a worker thread, upload ≤ 8 MiB or ≤ 0.5 ms per frame on the main thread, handles gain a `Loading` state. Until then every load is synchronous and happens at startup, level load or a reload key.
+- **A8.** Texture formats: RGBA8 now, sRGB for base colour, linear (Unorm) for normal maps. BC7/ASTC via KTX2 (4× smaller) is the first memory lever after the milestone.
 
 
 **v6 hero memory notes (D28):**
 - Mips: normal maps and base colour use mips (no shimmer at distance), so plan with the 42.7 MiB figure. Mips are generated at load (allowed phase) if the GLB has none.
-- CPU cache (≤ 32 MB): two decoded 2048² RGBA8 images are exactly 32.0 MiB before mip generation, plus the CPU mesh (≈ 2–3 MiB of f32 attributes). Decode, upload and `release_cpu` **one texture at a time** so the peak stays ≈ 16 MiB + mesh; decoding both first would exceed the 32 MB cap and fail with `AssetError::Budget`. Gate A2 still applies after load.
-- PNG on disk: two 2048² PNGs are roughly 5–15 MB together (content-dependent, unverified); decode time is part of the ≤ 50 ms skinned load target in R-096 and must be measured there.
+- CPU cache (≤ 32 MiB): two decoded 2048² RGBA8 images are exactly 32.0 MiB before mip generation, plus the CPU mesh (≈ 2–3 MiB of f32 attributes). Decode, upload and `release_cpu` **one texture at a time** so the peak stays ≈ 16 MiB + mesh; decoding both first would exceed the 32 MiB cap and fail with `AssetError::Budget`. Gate A2 still applies after load.
+- PNG on disk: two 2048² PNGs are roughly 5–15 MiB together (content-dependent, unverified); decode time is part of the ≤ 50 ms skinned load target in R-096 and must be measured there.
 - Compression on disk (quantization, meshopt) and skinned LODs are deferred (character-model.md §6); they would not change GPU memory, because the importer converts to the 48 B format.
 
 ### 3.4 GPU buffer management
@@ -154,7 +154,7 @@ Rules:
 - **G-2. Persistent ring buffers.** Per-frame data (draw transforms, debug line vertices, skin palettes, frame uniforms) is written into a persistent `FrameRing`: one GPU buffer sized for N frames in flight (N = 2), sub-allocated per frame with a bump offset, written through a staging belt (`wgpu::util::StagingBelt`, https://docs.rs/wgpu/latest/wgpu/util/struct.StagingBelt.html) or `queue.write_buffer` (wgpu pools its staging internally; measure both in R-012 and keep the cheaper). Bind groups over the rings are created once per slot at init.
 - **G-3. Capacities are fixed from `MemBudgets`:** transforms 4,096 × 48 B (192 KiB per frame slot); debug lines 16,384 lines × 2 verts × 16 B (512 KiB); skin palettes 8 × 64 × 64 B (32 KiB); uniforms 16 KiB. Overflow clamps and counts (`OverflowDrops`); it never reallocates mid-frame. Growth happens between frames with a logged warning (tests: failure).
 - **G-4. Draw items are sorted and merged:** sort key = (pass, pipeline, material, mesh), runs of equal (mesh, material) become one instanced draw (`first_instance` indexes the transform ring). Without this 2,000 boxes is ~2,000 draw calls ≈ several ms of wgpu CPU; with it, ~10–20. Gate: draw calls ≤ the table in §2.5.
-- **G-5. Render targets are allocated at init/resize only.** At 1440p: MSAA colour 59 MB + MSAA depth 59 MB + resolve 15 MB + shadow 16 MB ≈ 150 MB (unified memory counts in RSS). At 4K the MSAA targets are ~2.3× larger: make MSAA a config switch (`EngineConfig.msaa`), budget accordingly.
+- **G-5. Render targets are allocated at init/resize only.** At 1440p: MSAA colour 59 MiB + MSAA depth 59 MiB + resolve 15 MiB + shadow 16 MiB ≈ 150 MiB (unified memory counts in RSS). At 4K the MSAA targets are ~2.3× larger: make MSAA a config switch (`EngineConfig.msaa`), budget accordingly.
 - **G-6. Meshes:** one shared vertex buffer and one index buffer per vertex format with sub-allocation by (offset, count); a mesh handle resolves to a range. No buffer per mesh once total mesh count > 64 (R-012 may start with one buffer per mesh; R-082 moves to shared buffers).
 - **G-7. Readback is asynchronous.** GPU timestamp resolve uses a 3-slot readback ring (`map_async` on a previous frame's slot); never block the frame on GPU data.
 
@@ -162,18 +162,18 @@ Rules:
 
 | Component | Cap |
 |---|---|
-| Process baseline (binary, wgpu/Metal driver and caches) | 120 MB (verify) |
-| Render targets | 150 MB |
-| Textures | 48 MB |
-| GPU meshes | 16 MB |
-| CPU asset cache | 32 MB |
-| Decoded audio | 24 MB |
-| ECS + physics (4,096 colliders, BVH) | 16 MB |
-| Arenas (4 MiB + 256 KiB) + GPU rings | 8 MB |
-| Replay/trace buffers (10 min at 120 Hz) | 8 MB |
-| egui + diagnostics rings | 16 MB |
-| **Sum of caps** | **438 MB** |
-| **RSS target** | **≤ 512 MB**; growth after warm-up ≤ 1 MB per 10 min (leak gate) |
+| Process baseline (binary, wgpu/Metal driver and caches) | 120 MiB (verify) |
+| Render targets | 150 MiB |
+| Textures | 48 MiB |
+| GPU meshes | 16 MiB |
+| CPU asset cache | 32 MiB |
+| Decoded audio | 24 MiB |
+| ECS + physics (4,096 colliders, BVH) | 16 MiB |
+| Arenas (4 MiB + 256 KiB) + GPU rings | 8 MiB |
+| Replay/trace buffers (10 min at 120 Hz) | 8 MiB |
+| egui + diagnostics rings | 16 MiB |
+| **Sum of caps** | **438 MiB** |
+| **RSS target** | **≤ 512 MiB**; growth after warm-up ≤ 1 MiB per 10 min (leak gate) |
 
 ## 4. Data layout and cache
 
@@ -279,7 +279,7 @@ Per-pass timestamp queries (`RenderPassDescriptor.timestamp_writes`, wgpu `Query
 |---|---|---|---|
 | 1 (gate) | hosted macOS + Linux CI, every PR | zero allocs per tick across scenarios; size asserts; capacity freeze; arena high-water ≤ 50 %; query count per scenario vs `perf/baseline.ron`; draw-call and instance counts on the stress level (headless extract); a grep that fails on `Box<dyn` in the `character`, `parkour`, `physics` and `render` hot files | any alloc, any size change not in §4.1, > +10 % queries vs baseline (update the baseline in the PR with a reason) |
 | 2 (soft gate) | hosted CI, same job: build base and head, run both, `critcmp` | criterion medians | > +30 % on any bench (hosted runners are noisy); warn at +10 % |
-| 3 (milestone gate) | local M-series via `scripts/perf.sh`, before merging controller/render/physics changes and at R-102 | benches, 60 s frame-time run, GPU pass timings, RSS | > +10 % median with non-overlapping 95 % CIs; any §2.2/§2.3 row over budget; p99 over cap; RSS growth > 1 MB / 10 min. Results saved to `perf/results/<date>-<sha>.md` |
+| 3 (milestone gate) | local M-series via `scripts/perf.sh`, before merging controller/render/physics changes and at R-102 | benches, 60 s frame-time run, GPU pass timings, RSS | > +10 % median with non-overlapping 95 % CIs; any §2.2/§2.3 row over budget; p99 over cap; RSS growth > 1 MiB / 10 min. Results saved to `perf/results/<date>-<sha>.md` |
 
 Hosted runners give no stable timings across days, so only same-job A/B is trusted there. Absolute numbers come from tier 3 only.
 
@@ -345,7 +345,7 @@ Notes: tests and benches that need unwinding (`catch_unwind` in the harness) run
 | Bevy https://bevy.org/ | ECS stores components in tables or sparse sets per component (https://docs.rs/bevy_ecs/latest/bevy_ecs/component/enum.StorageType.html); deferred changes via Commands (https://github.com/bevyengine/bevy/blob/main/crates/bevy_ecs/README.md); built-in tracing spans with a Tracy workflow, Chrome traces and Xcode Metal debugger notes (https://github.com/bevyengine/bevy/blob/main/docs/profiling.md) | Deferred structural changes (hecs `CommandBuffer`); a span around every system, Tracy as the viewer; a separate extracted render copy | Parallel scheduler and per-system tracing spans in the tick (spans allocate with a formatting subscriber) |
 | Godot https://godotengine.org/ | Servers bypass the scene tree for speed and lower memory when nodes become the bottleneck (https://github.com/godotengine/godot-docs/blob/master/tutorials/performance/using_servers.rst); the performance guide sorts rendering work to avoid per-object state changes (https://github.com/godotengine/godot-docs/blob/master/tutorials/performance/index.rst); thread-safety rules per API (https://github.com/godotengine/godot-docs/blob/master/tutorials/performance/thread_safe_apis.rst) | Sort and merge draws by material/mesh (G-4); a thin data boundary between sim and renderer (our `RenderFrame`); state which APIs are thread-safe up front (§6) | Object-per-node scene tree; per-node overhead |
 | Fyrox https://fyrox.rs/ | Generational `Pool<T>` with `Handle<T>` for engine objects (https://docs.rs/fyrox-core/latest/fyrox_core/pool/struct.Pool.html), book at https://fyrox-book.github.io/ | `Pool<T>` + `Handle<T>` for assets, voices, GPU maps (M2) | Scene graph in a pool as the world model (we use hecs) |
-| macroquad https://github.com/not-fl3/macroquad | Minimal dependencies and fast clean builds; automatic geometry batching (README) | Few dependencies (D21 adds four); batching as the default, not an optimization pass | Global state; GL backend |
+| macroquad https://github.com/not-fl3/macroquad | Minimal dependencies and fast clean builds; automatic geometry batching (README) | Few dependencies (D21 adds five); batching as the default, not an optimization pass | Global state; GL backend |
 
 Other references used: Mike Acton, "Data-Oriented Design and C++" (https://www.youtube.com/watch?v=rX0ItVEVjHc); The Rust Performance Book (https://nnethercote.github.io/perf-book/); Cargo profiles (https://doc.rust-lang.org/cargo/reference/profiles.html); Fix Your Timestep (https://gafferongames.com/post/fix_your_timestep/).
 

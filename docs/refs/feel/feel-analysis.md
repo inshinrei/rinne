@@ -1,14 +1,14 @@
 # Feel analysis
 
-Reference only. Internal design analysis for Rinne's test game. We copy feel, not assets or IP (see `design/feel.md`). Video files stay on the box in `/workspace/engine-y/refs/feel/` and are not in the design zip.
+Reference only. Internal design analysis for Rinne's test game. We copy feel, not assets or IP (see `design/feel.md`). Video files are not in this repository.
 
-Written 2026-12-14. Companion: `sources.md` (clip metadata, links, per-clip move notes). The catalog below is merged from it.
+Written 2026-12-14. Clip metadata and links are kept off-repo.
 
 ## 0. How to read the numbers
 
 - **Observed** = seen in a contact sheet or strip (clip and timestamp given).
 - **Estimate** = quantitative value from the video analysis pass (frame counting against a ~1.8 m character). Treat as ±25 %. Every estimate is a starting tunable for `feel.ron`, not a fact about the game.
-- **Dev/press** = quoted from the developer or an article (links in sources.md).
+- **Dev/press** = quoted from the developer or an article (sources kept off-repo).
 - Clip timestamps are local clip time. Clip 03 source time = local + 1:48.
 - **No air dash was seen in any clip** and none is documented. The Rinne air dash is our own design (movement.md §5.15).
 
@@ -16,22 +16,21 @@ Written 2026-12-14. Companion: `sources.md` (clip metadata, links, per-clip move
 
 | # | File | Length | Use it for |
 |---|---|---|---|
-| 01 | 01-steam-race-mode-gameplay.mp4 | 0:59 | race flow, wall runs, bars, zipline, boost pads, pink/grey look |
-| 02 | 02-x-blue-greybox-wall-runs.mp4 | 1:01 | **wall runs** (flat + curved), camera roll and lag, blue/grey world |
-| 03 | 03-devlog-grey-polygon-gauntlet.mp4 | 1:36 | **grey polygon world**, wall run chains, wall jumps, bars, poles, zipline |
-| 04 | 04-bosco-gameplay-compilation.mp4 | 3:21 | swing bars, vault, poles, curved walls, speed trails, long wall-run sections |
-| 05 | 05-x-new-anims-ledge-pole.mp4 | 0:57 | animation: flips, pole, ledge hang and drop |
-| 06 | 06-x-environment-brutalist-greybox.mp4 | 1:13 | brutalist environment, curved walls, pipe slide |
-| 07 | 07-dev-multiplayer-tag-abilities.mp4 | 3:02 | TAG abilities and FX only; low priority for movement |
-| 08 | 08-x-swimming.mp4 | 0:57 | swimming (out of scope) |
+| 01 | clip 01 | 0:59 | race flow, wall runs, bars, zipline, boost pads, pink/grey look |
+| 02 | clip 02 | 1:01 | **wall runs** (flat + curved), camera roll and lag, blue/grey world |
+| 03 | clip 03 | 1:36 | **grey polygon world**, wall run chains, wall jumps, bars, poles, zipline |
+| 04 | clip 04 | 3:21 | swing bars, vault, poles, curved walls, speed trails, long wall-run sections |
+| 05 | clip 05 | 0:57 | animation: flips, pole, ledge hang and drop |
+| 06 | clip 06 | 1:13 | brutalist environment, curved walls, pipe slide |
+| 07 | clip 07 | 3:02 | TAG abilities and FX only; low priority for movement |
+| 08 | clip 08 | 0:57 | swimming (out of scope) |
 
 ### Game facts
 
-- **Modes:** single-player courses and races, with ghost replays and leaderboards (seen in 03). A multiplayer **TAG** demo was shown in Oct 2026 (07). Custom characters via VRM upload (X, 2026-10-11).
-- **Socials:** X @jankyanims, Instagram @jankyanims, Discord, Reddit (r/Unity3D dev updates).
+- **Modes:** single-player courses and races, with ghost replays and leaderboards (seen in 03). A multiplayer **TAG** demo was shown in Oct 2026 (07). Custom characters are imported by the player.
 - **Movement design points from the dev, via press:**
-  - Momentum-based running replaced a generic run/sprint system (80.lv, "Enjoy Smoother Movement").
-  - Skill-based, no auto-assist: "You have to press Space to roll right before you hit the ground, or you get stuck in a small landing pose. Have to press Ctrl midair to tuck over obstacles in time/on the ground to slide under things, or you get held up" (JankyAnims, quoted by 80.lv).
+  - Momentum-based running replaced a generic run/sprint system (developer interview).
+  - Skill-based, no auto-assist: "You have to press Space to roll right before you hit the ground, or you get stuck in a small landing pose. Have to press Ctrl midair to tuck over obstacles in time/on the ground to slide under things, or you get held up" (developer, via press).
   - Swing bars reworked to an immediate swing-off; chaining reworked swings with new pole mechanics and pole launches (80.lv, 2026-05-26).
   - Started as a wall-running demo (80.lv, 2026-02-25; Yelzkizi).
 
@@ -99,7 +98,7 @@ Format: **finding** (kind) · clips.
 ### 2.10 Feel factors ranked (estimate)
 1. Momentum preservation. 2. Wall-run camera roll. 3. Neon signposting. 4. Elastic camera lag. 5. Seamless slides. 6. Smooth blending with flourishes. 7. Wall-run gravity arc. 8. FOV kicks and speed lines. 9. Momentum-building interactables. 10. Hand/foot IK.
 
-### Move catalog (from sources.md)
+### Move catalog
 
 Times are local clip time. 03 source time in brackets.
 
@@ -129,7 +128,7 @@ Times are local clip time. 03 source time in brackets.
 | **Speed trail VFX** (cyan/pink) | 04 0:07–0:09, 0:24–0:27 | Clear as VFX |
 | **Ghost replay racing, leaderboards** | 03 0:00–0:05 and throughout | Clear |
 | **TAG abilities** (F/Q, shields, projectiles, vision mode) | 07 throughout | Mode-specific |
-| **Level editor, cosmetics, VRM characters** | 03 1:19–1:35; X 2026-10-11 | Out of movement scope |
+| **Level editor, cosmetics, VRM characters** | 03 1:19–1:35 | Out of movement scope |
 
 
 ## 3. Gaps and caveats

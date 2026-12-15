@@ -237,7 +237,7 @@ serde (https://github.com/serde-rs/serde) + RON for everything human-edited. Alt
 | C. Heavy machinery first: job system, parallel ECS (bevy_ecs), custom allocator, GPU-driven rendering | Throughput we do not need for one character; contradicts D1 and D3; harder determinism (D0) |
 
 **Recommend B.** Ivan asked for high performance and very good memory handling in every design and spec; B makes that checkable. Core of the standard (full text in [performance.md](performance.md)):
-- Budgets at 120 Hz (8.33 ms): tick ≤ 0.5 ms, CPU frame ≤ 3.0 ms, GPU ≤ 4.0 ms at 2560×1440 on an M1, audio callback ≤ 0.25 ms, RSS ≤ 512 MB; per-subsystem rows in §2.2 and §2.3 (targets to verify on hardware).
+- Budgets at 120 Hz (8.33 ms): tick ≤ 0.5 ms, CPU frame ≤ 3.0 ms, GPU ≤ 4.0 ms at 2560×1440 on an M1, audio callback ≤ 0.25 ms, RSS ≤ 512 MiB; per-subsystem rows in §2.2 and §2.3 (targets to verify on hardware).
 - Zero heap allocations per tick and per frame in steady state (counting allocator, `NoAllocGuard`, capacity-freeze test); wgpu, egui and kira allocations are tagged and capped separately.
 - Per-tick and per-frame bump arenas (bumpalo), generational pools and handles, fixed-capacity buffers, no `Box<dyn>` or strings in hot paths, SoA through hecs for hot components, persistent GPU ring buffers, instanced draw merging.
 - Single-threaded first; sim stays deterministic; presentation can go parallel later.

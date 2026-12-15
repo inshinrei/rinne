@@ -37,7 +37,7 @@ pub fn movement_sounds(audio: &mut Audio, events: &[MovementEvent], bank: &Movem
 ~~~
 
 ## bank.json schema (version 1)
-One file per bank, authored by the audio side as OGG + `spec.md` + `bank.json`, e.g. `/workspace/engine-y/audio/<id>/`, shipped to `games/test-a16277/assets/audio/<id>/`. Paths are relative to the bank.json folder. **JSON is the exception to D16 (RON):** it is a tool-delivered file, parsed with serde_json at load only. Unknown fields are an error (`deny_unknown_fields`); a missing file is not (see invariants).
+One file per bank, authored by the audio side as OGG + `spec.md` + `bank.json`, e.g. `<audio-source-dir>/<id>/`, shipped to `games/test-a16277/assets/audio/<id>/`. Paths are relative to the bank.json folder. **JSON is the exception to D16 (RON):** it is a tool-delivered file, parsed with serde_json at load only. Unknown fields are an error (`deny_unknown_fields`); a missing file is not (see invariants).
 
 ~~~json
 {
@@ -89,7 +89,7 @@ EventKey ↔ MovementEvent: `Jumped`←`Jumped`; `LandedSoft`/`LandedHard`/`Land
 - **Hot path:** `movement_sounds` (events → cues → `Audio::play`), once per frame; the mixing callback runs on kira's audio thread.
 - **Allocation policy:** mapping is allocation-free (compiled bank indexed by `EventKey`, fixed arrays, ArrayVec of ≤ 8 clips, no strings, no maps). `Audio::play` calls into kira and may allocate a few small objects; it runs under `AllocTag::Audio` with a cap of 8 allocs per play. The audio callback must not allocate or take locks (kira's design; verify in R-090). Decode OGG at load; no file I/O or decode after init.
 - **Data layout:** `cues` is a fixed array of ~27 entries (a few KB), contiguous; `clips` holds handles (8 B). Voice table is a `Pool<Voice>` ≤ 32.
-- **Memory budget:** decoded audio ≤ 24 MB total (48 kHz mono f32 ≈ 188 KB/s); one clip ≤ 5 s, loops ≤ 30 s; loads over budget fail with `AssetError::Budget`. Music streaming is out of the milestone.
+- **Memory budget:** decoded audio ≤ 24 MiB total (48 kHz mono f32 ≈ 187.5 KiB/s); one clip ≤ 5 s, loops ≤ 30 s; loads over budget fail with `AssetError::Budget`. Music streaming is out of the milestone.
 - **Budget share:** F4 = 0.05 ms per frame on the main thread (0.6 %); audio thread mix ≤ 0.25 ms per 5.33 ms callback (5 %).
 - **Measured by:** bench `events_to_sounds` (≤ 5 µs for 32 events), scope `frame.audio`, `Counter::AudioAllocs` per play, overlay voice count.
 

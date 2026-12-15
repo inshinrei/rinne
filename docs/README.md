@@ -13,7 +13,7 @@ Design and specs for Rinne (Rust game engine, repo https://github.com/inshinrei/
 8. `tasks.md`: 105 ordered tasks in 17 phases (99 core incl. R-096, R-144, R-156 and R-157, + 6 STRETCH of which 4 are approved stretch after R-142 and 2 deferred); the perf harness is R-005…R-009; capsule walks on a plane at R-025; P11–P16 are the v4 feel work.
 9. `modules/*.md`: per-subsystem types and signatures plus performance and memory; read when you reach the task that references them. v4 changes most in character, parkour, camera, animation, render, config, level.
 10. `character-model.md` (v5, updated in v6 for D28: 40k budget, normal map, tangents, hair cards, validator checks, deferred optimizations): when Ivan's player model is needed (not before P9; ideally by R-095; required for a meaningful R-129 and R-142), model spec, clip list, import check R-096, stand-ins.
-11. `needs.md`: engine-side asset needs (drafts, not sent; N-E12–N-E15 are v4, N-E16 is v5; N-E02, N-E03, N-E08, N-E16 updated in v6). `refs/feel/`: source list and the feel analysis (no video files in the pack).
+11. `needs.md`: engine-side asset needs (drafts, not sent; N-E12–N-E15 are v4, N-E16 is v5; N-E02, N-E03, N-E08, N-E16 updated in v6). `refs/feel/`: the feel analysis (no video files in the repo).
 
 ## Modules
 | Layer | Modules |

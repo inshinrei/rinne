@@ -421,7 +421,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: EngineConfig.msaa
 - Deps: R-080
 - Accept: Grid lines and edges smooth; toggle in config
-- Perf: opaque pass with MSAA 4× ≤ 2.0 ms GPU p99 at 2560×1440; MSAA targets ≈ 150 MB at 1440p; MSAA stays a config switch
+- Perf: opaque pass with MSAA 4× ≤ 2.0 ms GPU p99 at 2560×1440; MSAA targets ≈ 150 MiB at 1440p; MSAA stays a config switch
 
 ### R-082 glTF static meshes · M
 - Goal: Load glTF meshes, materials, node hierarchy; Entry::Gltf in levels
@@ -457,7 +457,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: audio.md `Audio`, `movement_sounds`
 - Deps: R-050
 - Accept: Footsteps match stride; landing sound volume scales with impact; `--no-default-features` builds silent
-- Perf: mapping allocates 0; ≤ 8 allocs per play under `AllocTag::Audio`; decoded audio ≤ 24 MB; bank has no strings on the hot path
+- Perf: mapping allocates 0; ≤ 8 allocs per play under `AllocTag::Audio`; decoded audio ≤ 24 MiB; bank has no strings on the hot path
 
 ### R-091 Spatial audio (optional) · S
 - Goal: Listener = camera, play_at
@@ -497,7 +497,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: character-model.md `CharacterDesc`, validator checks; animation.md `MAX_JOINTS`
 - Deps: R-092, R-093, R-095
 - Accept: swapping the model or the stand-in is a change of `character.ron` (or the GLB file) and needs no code change; the validator fails with a named check on: > 64 joints, > 4 weights per vertex, height outside 1.80 m ±5 %, non-unit scale, wrong facing, missing required bone or socket, forbidden extension (incl. KHR_mesh_quantization and EXT_meshopt_compression), missing minimum clip (`idle`, `walk`, `run`, `jump_start`, `fall`, `land`), **v6 (D28): > 40,000 triangles, > 2 materials, texture > 2048², a normal map without `TANGENT`, a cutout hair material that is not `alphaMode` MASK + `doubleSided`, `alphaMode` BLEND on any material**; warns on missing full-set clips and non-PNG images; prints an info note when triangles < 30,000 (below the 30–40k target). Unit tests use one fixture per error. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record
-- Perf: validator is offline (no runtime cost); skinned model load ≤ 50 ms including PNG decode of 2 × 2048² (measure; if PNG decode alone exceeds it, record the number and raise it here with a reason); the model stays inside the D28 character budget (≤ 40k tris, ≤ 2 materials, ≤ 2048² textures); textures are decoded, uploaded and released one at a time (CPU cache ≤ 32 MB, performance.md §3.3)
+- Perf: validator is offline (no runtime cost); skinned model load ≤ 50 ms including PNG decode of 2 × 2048² (measure; if PNG decode alone exceeds it, record the number and raise it here with a reason); the model stays inside the D28 character budget (≤ 40k tris, ≤ 2 materials, ≤ 2048² textures); textures are decoded, uploaded and released one at a time (CPU cache ≤ 32 MiB, performance.md §3.3)
 
 ### R-156 Normal-mapped skinned shader + tangent import · M
 - Status: v6, D28 (extends D6, does not overturn it)
@@ -725,7 +725,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: measure the v4 rows (F9, G6–G8, T3/F2/F3 changes), stress field with FX on, size asserts, soak
 - API: performance.md §2.2, §2.3, §4.1
 - Deps: R-141, R-084, R-085
-- Accept: Measured values written next to the targets; T/F rows ≤ budget, GPU ≤ 3.43 ms planned (cap 4.0); RSS growth ≤ 1 MB per 10 min with FX running; size asserts for `Mode`, `FeelState`, `AnimOut`, `Dust`, `TrailPoint` present
+- Accept: Measured values written next to the targets; T/F rows ≤ budget, GPU ≤ 3.43 ms planned (cap 4.0); RSS growth ≤ 1 MiB per 10 min with FX running; size asserts for `Mode`, `FeelState`, `AnimOut`, `Dust`, `TrailPoint` present
 - Perf: any row over budget blocks R-102 until a row is bought back
 
 ## P16 — STRETCH: rail interactables (D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred; movement.md §5.17)

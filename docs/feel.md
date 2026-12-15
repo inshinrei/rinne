@@ -17,7 +17,7 @@ The profile is the feel delta in one readable file and hot-reloads (R-111). Base
 
 ## 2. Findings → tunables
 
-Column "Engine" is the existing default (movement.md §7) or "new" for a tunable v4 adds. "Ref" is a clip and timestamp for the feel check (clip numbers: sources.md).
+Column "Engine" is the existing default (movement.md §7) or "new" for a tunable v4 adds. "Ref" is a clip and timestamp for the feel check (clip numbers: refs/feel/feel-analysis.md §1).
 
 ### 2.1 Ground and air
 

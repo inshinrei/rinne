@@ -144,7 +144,7 @@ Stand-ins are for development only and never ship as Ivan's character. They go t
 | `EXT_meshopt_compression` | Same reason: decoded to the engine format at load; adds a decoder dependency for disk size only | If load time or package size matters |
 | Skinned LOD1/LOD2 | No skinned LOD system; one hero at close camera does not need it, and 40k tris fits the budget (performance.md §2.3) | When more skinned characters or distant views appear |
 | Dropping fingers / hair cards at distance | Same: needs LOD switching per skinned mesh | With skinned LODs |
-| Compressed textures (KTX2/BC7/ASTC) | A8: first memory lever after the milestone; two 2048² textures fit the 48 MB cap with mips | After the milestone, or if more textured characters appear |
+| Compressed textures (KTX2/BC7/ASTC) | A8: first memory lever after the milestone; two 2048² textures fit the 48 MiB cap with mips | After the milestone, or if more textured characters appear |
 
 Models keeps the high-poly sculpt and the decimation sources so LODs and rebakes can be made later. GPU skinning is already R-094 and in milestone 2.
 
