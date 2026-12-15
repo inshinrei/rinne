@@ -98,6 +98,25 @@ fn wrong_version_is_reported_and_kept() {
 }
 
 #[test]
+fn overlapping_creates_leave_a_readable_file() {
+    let path = scratch("overlap").join("engine.ron");
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let path = path.clone();
+        handles.push(std::thread::spawn(move || {
+            EngineConfig::load_or_create(&path).expect("create")
+        }));
+    }
+    for handle in handles {
+        assert_eq!(handle.join().expect("thread"), EngineConfig::default());
+    }
+    assert_eq!(
+        load::<EngineConfig>(&path).unwrap(),
+        EngineConfig::default()
+    );
+}
+
+#[test]
 fn save_twice_leaves_the_file_and_no_tmp() {
     let path = scratch("save-twice").join("engine.ron");
     let tmp = tmp_beside(&path);
