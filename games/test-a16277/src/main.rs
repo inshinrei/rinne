@@ -16,6 +16,8 @@ fn main() {
     tracing::debug!("package version {}", env!("CARGO_PKG_VERSION"));
 }
 
+/// `rinne.ron` beside the executable, so `cargo run` and a double-click read the same file.
+/// `RINNE_CONFIG`, when set and non-empty, names another file; the tests use it.
 fn config_path() -> Result<PathBuf, String> {
     if let Ok(path) = std::env::var("RINNE_CONFIG")
         && !path.is_empty()
@@ -29,22 +31,27 @@ fn config_path() -> Result<PathBuf, String> {
     }
 }
 
+/// Prints `err` and exits 1. Used before the subscriber exists.
 fn fail(err: impl std::fmt::Display) -> ! {
     eprintln!("{err}");
     std::process::exit(1);
 }
 
+/// Installs the log subscriber on stderr. `RUST_LOG` overrides `log_filter`, the filter
+/// from `rinne.ron`. An unset, empty or blank `RUST_LOG` uses `log_filter`; an invalid one
+/// prints a message and uses it too. An empty, blank or invalid `log_filter` prints a
+/// message and uses `info`. Color is on only when stderr is a terminal. Runs once, before any
+/// other output, and builds each filter once.
 fn init_logging(log_filter: &str) {
     let filter = match rust_log_directive() {
-        Some(directive) => match tracing_subscriber::EnvFilter::try_new(&directive) {
-            Ok(filter) => filter,
-            Err(err) => {
-                let fallback = config_directive(log_filter);
-                eprintln!("RUST_LOG={directive:?} is invalid ({err}); using {fallback:?}");
-                tracing_subscriber::EnvFilter::new(fallback)
-            }
-        },
-        None => tracing_subscriber::EnvFilter::new(config_directive(log_filter)),
+        Some(directive) => {
+            tracing_subscriber::EnvFilter::try_new(&directive).unwrap_or_else(|err| {
+                let fallback = config_filter(log_filter);
+                eprintln!("RUST_LOG={directive:?} is invalid ({err}); using \"{fallback}\"");
+                fallback
+            })
+        }
+        None => config_filter(log_filter),
     };
     tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -59,15 +66,14 @@ fn rust_log_directive() -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
-fn config_directive(log_filter: &str) -> String {
+fn config_filter(log_filter: &str) -> tracing_subscriber::EnvFilter {
     let trimmed = log_filter.trim();
     if trimmed.is_empty() {
         eprintln!("log_filter is empty; using \"info\"");
-        return "info".to_string();
+        return tracing_subscriber::EnvFilter::new("info");
     }
-    if let Err(err) = tracing_subscriber::EnvFilter::try_new(trimmed) {
+    tracing_subscriber::EnvFilter::try_new(trimmed).unwrap_or_else(|err| {
         eprintln!("log_filter {trimmed:?} is invalid ({err}); using \"info\"");
-        return "info".to_string();
-    }
-    trimmed.to_string()
+        tracing_subscriber::EnvFilter::new("info")
+    })
 }
