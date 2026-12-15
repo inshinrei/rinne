@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::mem::MemBudgets;
+
 /// The file version this build reads and writes. A file with another version is rejected.
 pub const VERSION: u32 = 1;
 
@@ -22,6 +24,7 @@ pub struct EngineConfig {
     pub version: u32,
     /// A `tracing` filter directive. Checked by the game when it installs the subscriber.
     pub log_filter: String,
+    pub budgets: MemBudgets,
 }
 
 impl Default for EngineConfig {
@@ -29,6 +32,7 @@ impl Default for EngineConfig {
         Self {
             version: VERSION,
             log_filter: "info".to_string(),
+            budgets: MemBudgets::default(),
         }
     }
 }

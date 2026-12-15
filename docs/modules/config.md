@@ -15,7 +15,7 @@ pub struct ConfigError { pub path: PathBuf, pub line: Option<usize>, pub col: Op
 pub enum ConfigErrorKind { NotFound, Parse, Io, Version }   // Display: `path:line:col: msg` for Parse, `path: msg` otherwise
 pub struct LoadedConfig { pub config: EngineConfig, pub warning: Option<ConfigError> }
 impl EngineConfig { pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError>; }   // missing file: write defaults; permission or read-only failure: defaults plus warning, file untouched; missing directory, a parent that is a file, or a bad file: error, file untouched
-// R-004 (main 019e7c7): EngineConfig is `version` + `log_filter` with `#[serde(default, deny_unknown_fields)]`; the other fields arrive with their tasks. A missing `version` defaults to VERSION = 1. A leading UTF-8 BOM is stripped on read. `load` is generic over any DeserializeOwned type.
+// R-004 (main 019e7c7): EngineConfig is `version` + `log_filter` with `#[serde(default, deny_unknown_fields)]`; `budgets` landed with R-005 and the other fields still arrive with their tasks. A missing `version` defaults to VERSION = 1. A leading UTF-8 BOM is stripped on read. `load` is generic over any DeserializeOwned type.
 
 // v4 (D22): overrides-only profile. Layering: Tun::default() (engine) <- profile (RON, only the fields it names) -> compiled once into Tun + MomentumTable.
 pub fn load_profile<M: MoveSet>(path: &Path) -> Result<Profile<M::Tun>, ConfigError>;   // serde(default) per group; unknown field = error with line
