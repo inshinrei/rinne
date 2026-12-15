@@ -92,6 +92,25 @@ fn wrong_version_is_reported_and_kept() {
 }
 
 #[test]
+fn newer_file_with_new_fields_reports_its_version() {
+    let path = scratch("newer").join("engine.ron");
+    let body = "(version: 2, log_filter: \"info\", new_field: 1)";
+    std::fs::write(&path, body).unwrap();
+    let err = EngineConfig::load_or_create(&path).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::Version);
+    assert!(err.to_string().contains("found 2"), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), body.as_bytes());
+}
+
+#[test]
+fn unknown_field_at_the_current_version_stays_a_parse_error() {
+    let path = scratch("same-version").join("engine.ron");
+    std::fs::write(&path, "(version: 1, new_field: 1)").unwrap();
+    let err = EngineConfig::load_or_create(&path).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::Parse);
+}
+
+#[test]
 fn overlapping_creates_leave_a_readable_file() {
     let path = scratch("overlap").join("engine.ron");
     let mut handles = Vec::new();

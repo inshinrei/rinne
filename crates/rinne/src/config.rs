@@ -26,21 +26,24 @@ impl Default for EngineConfig {
 
 impl EngineConfig {
     pub fn load_or_create(path: &Path) -> Result<Self, ConfigError> {
-        match load::<Self>(path) {
-            Ok(config) if config.version == VERSION => Ok(config),
-            Ok(config) => Err(ConfigError {
-                path: path.to_path_buf(),
-                line: None,
-                col: None,
-                kind: ConfigErrorKind::Version,
-                msg: format!("expected version {VERSION}, found {}", config.version),
-            }),
+        let text = match read_text(path) {
+            Ok(text) => text,
             Err(err) if err.kind == ConfigErrorKind::NotFound => {
                 let config = Self::default();
                 save(path, &config)?;
-                Ok(config)
+                return Ok(config);
             }
-            Err(err) => Err(err),
+            Err(err) => return Err(err),
+        };
+        match parse::<Self>(path, &text) {
+            Ok(config) if config.version == VERSION => Ok(config),
+            Ok(config) => Err(version_error(path, config.version)),
+            // A newer file may have fields this build does not know. Report its
+            // version, not the first unknown field.
+            Err(err) => match peek_version(&text) {
+                Some(found) if found != VERSION => Err(version_error(path, found)),
+                _ => Err(err),
+            },
         }
     }
 }
@@ -76,8 +79,35 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 pub fn load<T: DeserializeOwned>(path: &Path) -> Result<T, ConfigError> {
-    let text = std::fs::read_to_string(path).map_err(|err| from_io(path, err))?;
-    ron::from_str(&text).map_err(|err| from_spanned(path, err))
+    parse(path, &read_text(path)?)
+}
+
+fn read_text(path: &Path) -> Result<String, ConfigError> {
+    std::fs::read_to_string(path).map_err(|err| from_io(path, err))
+}
+
+fn parse<T: DeserializeOwned>(path: &Path, text: &str) -> Result<T, ConfigError> {
+    ron::from_str(text).map_err(|err| from_spanned(path, err))
+}
+
+fn peek_version(text: &str) -> Option<u32> {
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
+    }
+    ron::from_str::<Header>(text)
+        .ok()
+        .map(|header| header.version)
+}
+
+fn version_error(path: &Path, found: u32) -> ConfigError {
+    ConfigError {
+        path: path.to_path_buf(),
+        line: None,
+        col: None,
+        kind: ConfigErrorKind::Version,
+        msg: format!("expected version {VERSION}, found {found}"),
+    }
 }
 
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
