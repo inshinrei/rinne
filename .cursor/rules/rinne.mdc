@@ -5,8 +5,10 @@ alwaysApply: true
 
 Read AGENTS.md before changing this repository.
 
-Do not add engine dependencies. Do not choose an ECS, a renderer, a windowing library, or any other engine architecture. Those decisions need an approved design from the repo owner. Design docs live outside this repository.
+Dependencies are the allowlist in AGENTS.md. Do not add a crate that the list does not name. Do not replace a decision in docs/decisions.md unless the repo owner approves the replacement.
+
+Every PR answers the checklist in docs/performance.md section 8. n/a is an answer.
 
 Rust is pinned to 1.100.1. The edition is 2024. Do not change either without the repo owner's approval.
 
-Non-trivial work uses pstack: poteto-mode, architect, foundational-thinking, and subtract-before-you-add.
+Non-trivial work uses pstack. Start with poteto-mode. Use architect before a change that crosses a function boundary. Use foundational-thinking before choosing core types or data structures. Use subtract-before-you-add before adding surface area.

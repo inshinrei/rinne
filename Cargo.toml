@@ -1,7 +1,3 @@
-# Virtual workspace for Rinne.
-# Crates are placeholders. Do not add engine dependencies without an approved
-# design decision from the repo owner.
-
 [workspace]
 resolver = "3"
 members = ["crates/rinne", "games/test-a16277"]

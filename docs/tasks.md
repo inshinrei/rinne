@@ -36,6 +36,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 ## P0 — Scaffold
 
 ### R-001 Approve decisions, unlock deps · S
+- Status: completed 2026-12-15
 - Goal: Ivan picks D1–D21 (done 2026-12-14, logged in decisions.md); update repo AGENTS.md and .cursor/rules/rinne.mdc to allow the approved crates, including the D21 additions (bumpalo, arrayvec, rustc-hash, criterion as dev-dependency, serde_json for the audio feature) and to point agents at performance.md and its review checklist (§8)
 - API: —
 - Deps: —
