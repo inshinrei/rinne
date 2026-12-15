@@ -2,8 +2,8 @@
 //!
 //! One crate, one module per subsystem, in five layers (docs/engine.md D1). A
 //! module may use the same or a lower layer; `tests/layers.rs` enforces that,
-//! and keeps `physics`, `character` and `parkour` free of `render`, `audio`
-//! and `platform` so the simulation runs headless.
+//! and keeps `world`, `physics`, `character`, `parkour`, and `config` free of
+//! `render`, `audio`, and `platform` so the simulation runs headless.
 
 // L0
 pub mod config;
@@ -38,7 +38,8 @@ pub mod ui;
 
 /// Returns the engine name.
 ///
-/// The test game calls this so the workspace dependency is real.
+/// The test game calls this so the workspace dependency is real before any
+/// subsystem exists.
 pub fn name() -> &'static str {
     "rinne"
 }

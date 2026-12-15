@@ -25,7 +25,7 @@ const LAYERS: &[(&str, u8)] = &[
 ];
 
 /// Modules the headless simulation links (engine.md D1, option C): no GPU, window or audio.
-const HEADLESS: &[&str] = &["physics", "character", "parkour"];
+const HEADLESS: &[&str] = &["world", "physics", "character", "parkour", "config"];
 const HEADLESS_FORBIDDEN: &[&str] = &["render", "audio", "platform"];
 
 #[test]
@@ -200,12 +200,24 @@ fn headless_module_importing_render_fails() {
         headless_offenders("physics", "use crate::{world, audio};"),
         names(&["audio"])
     );
+    assert_eq!(
+        headless_offenders("world", "use crate::platform::Window;"),
+        names(&["platform"])
+    );
+    assert_eq!(
+        headless_offenders("config", "use crate::render::Mesh;"),
+        names(&["render"])
+    );
 }
 
 #[test]
 fn headless_module_importing_a_sim_layer_passes() {
     assert_eq!(
         headless_offenders("parkour", "use crate::{character, physics, input, world};"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        headless_offenders("world", "use crate::config::EngineConfig;"),
         Vec::<String>::new()
     );
 }
