@@ -84,15 +84,12 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
     let body = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
         .map_err(|err| from_ron(path, err))?;
     let tmp = tmp_path(path);
-    std::fs::write(&tmp, body).map_err(|err| from_io(path, err))?;
-    match std::fs::rename(&tmp, path) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
-            std::fs::remove_file(path).map_err(|err| from_io(path, err))?;
-            std::fs::rename(&tmp, path).map_err(|err| from_io(path, err))
-        }
-        Err(err) => Err(from_io(path, err)),
+    let written = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(err) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(from_io(path, err));
     }
+    Ok(())
 }
 
 fn tmp_path(path: &Path) -> PathBuf {
