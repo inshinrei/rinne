@@ -88,6 +88,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-005, R-008, R-009
 - Accept: `cargo bench` runs on macOS; `scripts/perf.sh main` prints median ± 95 % CI per bench and fails on > +10 % with non-overlapping CIs (local) or > +30 % (CI mode); the script prints the benchmark-honesty checklist; a CI job runs A/B on a PR
 - Perf: thresholds live in performance.md §7.6 and nowhere else
+- Note: `scope_overhead` is not in this change. `scope!` is R-008. Shipped benches are `arena_alloc` and `pool_insert_remove`. `[profile.bench]` is set. The other profiles in performance.md §7.7 stay with R-009.
 
 ### R-008 Profiling scopes core · S
 - Goal: `scope!` → `SpanRing` record (+ Tracy zone with feature `tracy`), `Counter` enum, `Diagnostics` with 8,192-sample rings; no tracing spans in the tick
