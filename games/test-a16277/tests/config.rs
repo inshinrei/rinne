@@ -46,19 +46,27 @@ fn write_config(name: &str, body: &str) -> PathBuf {
 
 #[test]
 fn config_is_beside_the_executable_not_the_working_directory() {
-    let dir = scratch("exe-cwd");
-    let out = run(None, None, Some(&dir));
-    assert_ok(&out);
-    assert!(!dir.join("rinne.ron").exists());
-    let beside = Path::new(env!("CARGO_BIN_EXE_test-a16277"))
-        .parent()
-        .expect("binary has a parent")
-        .join("rinne.ron");
-    assert!(
-        beside.is_file(),
-        "expected {} after the run",
-        beside.display()
+    // Run a copy of the binary from a private directory, so the test never reads or writes
+    // the `rinne.ron` a developer keeps beside `target/debug/test-a16277`.
+    let root = scratch("exe-cwd");
+    let exe_dir = root.join("bin");
+    let cwd = root.join("cwd");
+    std::fs::create_dir_all(&exe_dir).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let exe = exe_dir.join(
+        Path::new(env!("CARGO_BIN_EXE_test-a16277"))
+            .file_name()
+            .unwrap(),
     );
+    std::fs::copy(env!("CARGO_BIN_EXE_test-a16277"), &exe).unwrap();
+    let mut cmd = Command::new(&exe);
+    cmd.current_dir(&cwd)
+        .env_remove("RUST_LOG")
+        .env_remove("RINNE_CONFIG");
+    let out = cmd.output().expect("run the copied binary");
+    assert_ok(&out);
+    assert!(!cwd.join("rinne.ron").exists());
+    assert!(exe_dir.join("rinne.ron").is_file());
 }
 
 #[test]
