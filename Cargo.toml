@@ -11,6 +11,13 @@ repository = "https://github.com/inshinrei/rinne"
 
 [workspace.dependencies]
 rinne = { path = "crates/rinne" }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = [
+    "ansi",
+    "env-filter",
+    "fmt",
+    "std",
+] }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }

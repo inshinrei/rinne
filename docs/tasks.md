@@ -50,6 +50,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: `cargo build` with/without features; a test greps `use crate::` and fails on an upward layer import
 
 ### R-003 Logging · S
+- Status: completed 2026-12-15 (pull request 5)
 - Goal: tracing init, filter from config/RUST_LOG. The subscriber is a game-binary dependency, not an engine dependency.
 - API: gameplay.md `init_logging`; diagnostics.md `scope!`
 - Deps: R-002

@@ -1,6 +1,6 @@
 # test-a16277
 
-`test-a16277` is a placeholder test game for the Rinne engine. The name is temporary. The binary depends on `rinne` and prints one line.
+`test-a16277` is a placeholder test game for the Rinne engine. The name is temporary. The binary depends on `rinne`, installs the log subscriber, and logs one info line at startup.
 
 From the workspace root:
 
