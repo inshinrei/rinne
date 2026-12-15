@@ -2,7 +2,7 @@
 
 Rinne is a game engine in Rust.
 
-This repository is a Cargo workspace. `crates/rinne` is the engine library. `games/test-a16277` is a small test game that exists to exercise the engine. `test-a16277` is a placeholder name. Both crates are placeholders that compile. Approved decisions are in `docs/decisions.md`. The dependency allowlist is in `AGENTS.md`.
+This repository is a Cargo workspace. `crates/rinne` is the engine library. `games/test-a16277` is a small test game that exists to exercise the engine. `test-a16277` is a placeholder name. Architecture is not chosen yet, so both crates are placeholders that compile. Design docs live outside this repository.
 
 Primary development is on macOS (Apple Silicon). The workspace also builds on Linux and Windows. Console targets are out of scope.
 
