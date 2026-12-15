@@ -1,11 +1,23 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
+use std::sync::{Mutex, MutexGuard};
+
+/// Writing an executable while another thread forks makes the child inherit the open file, and
+/// the next exec fails with "Text file busy". Every test that writes or spawns holds this lock.
+static SPAWN: Mutex<()> = Mutex::new(());
+
+fn lock() -> MutexGuard<'static, ()> {
+    SPAWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn check(dir: &str, ci: bool) -> Output {
+    let _guard = lock();
     let root = repo_root();
     let mut args = vec![
         "--check".to_string(),
@@ -121,4 +133,170 @@ fn no_benchmarks_at_all_fails() {
     assert!(!output.status.success(), "{}", dump(&output));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("no benchmarks found"), "{}", dump(&output));
+}
+
+#[cfg(unix)]
+mod run_mode {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
+    use super::{dump, lock, repo_root};
+
+    struct Sandbox {
+        dir: PathBuf,
+    }
+
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn write_exe(path: &Path, body: &str) {
+        fs::write(path, format!("#!/usr/bin/env bash\n{body}")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    /// A throwaway git repo plus fake `cargo` and `nm`. The fake bench executable
+    /// writes one criterion estimate per baseline, so `perf.sh <ref>` runs end to end
+    /// without compiling anything.
+    fn sandbox(name: &str) -> Sandbox {
+        let _guard = lock();
+        let dir = std::env::temp_dir().join(format!("rinne-perf-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let repo = dir.join("repo");
+        let bin = dir.join("bin");
+        fs::create_dir_all(repo.join("docs")).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        fs::copy(
+            repo_root().join("docs/performance.md"),
+            repo.join("docs/performance.md"),
+        )
+        .unwrap();
+        fs::write(repo.join("Cargo.toml"), "").unwrap();
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "x"]);
+
+        let exe = dir.join("bench-exe");
+        write_exe(
+            &exe,
+            r#"name="$3"
+echo "$name" >> "$FAKE_LOG"
+ns=1000
+if [[ "$name" == head ]]; then
+  ns="$HEAD_NS"
+  if [[ -n "${HEAD_SLOW_FIRST_ONLY:-}" && $(grep -c head "$FAKE_LOG") -gt 1 ]]; then ns=1000; fi
+fi
+d="$CARGO_TARGET_DIR/criterion/arena_alloc/$name"
+mkdir -p "$d"
+echo '{"median":{"point_estimate":'"$ns"',"confidence_interval":{"lower_bound":'"$ns"',"upper_bound":'"$ns"'}}}' > "$d/estimates.json"
+"#,
+        );
+        write_exe(
+            &bin.join("cargo"),
+            &format!(
+                r#"echo "$RUSTFLAGS" >> "$FAKE_RUSTFLAGS"
+echo '{{"reason":"compiler-artifact","target":{{"kind":["bench"]}},"executable":"{}"}}'
+"#,
+                exe.display()
+            ),
+        );
+        // The match is first and about 1.5 MB follow it, like nm on a real bench binary.
+        write_exe(
+            &bin.join("nm"),
+            r#"echo "0000000000000030 t _RIBencher4iteruNCarena_alloc0E"
+yes "0000000000000040 t _Rfiller" | head -n 60000
+"#,
+        );
+        Sandbox { dir }
+    }
+
+    fn run(sb: &Sandbox, head_ns: &str, args: &[&str], slow_first_only: bool) -> (Output, String) {
+        let _guard = lock();
+        let log = sb.dir.join("exe.log");
+        let flags = sb.dir.join("rustflags.log");
+        let path = format!(
+            "{}:{}",
+            sb.dir.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let mut cmd = Command::new(repo_root().join("scripts/perf.sh"));
+        cmd.args(args)
+            .current_dir(sb.dir.join("repo"))
+            .env("PATH", path)
+            .env("RUSTFLAGS", "-C target-cpu=native")
+            .env("HEAD_NS", head_ns)
+            .env("FAKE_LOG", &log)
+            .env("FAKE_RUSTFLAGS", &flags);
+        if slow_first_only {
+            cmd.env("HEAD_SLOW_FIRST_ONLY", "1");
+        }
+        let output = cmd.output().unwrap();
+        let order = fs::read_to_string(&log)
+            .unwrap_or_default()
+            .replace('\n', " ");
+        let flags = fs::read_to_string(&flags).unwrap_or_default();
+        assert!(
+            flags.contains("-align-all-functions=6") && flags.contains("target-cpu=native"),
+            "RUSTFLAGS lost a flag: {flags:?}"
+        );
+        (output, order.trim().to_string())
+    }
+
+    #[test]
+    fn run_mode_survives_large_nm_output_and_prints_alignment() {
+        let sb = sandbox("nm");
+        let (out, order) = run(&sb, "1000", &["HEAD"], false);
+        assert!(out.status.success(), "{}", dump(&out));
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("arena iter base addr mod 64 = 48"),
+            "{}",
+            dump(&out)
+        );
+        assert!(
+            stdout.contains("arena iter head addr mod 64 = 48"),
+            "{}",
+            dump(&out)
+        );
+        assert_eq!(order, "base head");
+    }
+
+    #[test]
+    fn run_mode_fails_a_doubled_bench_locally_and_in_ci() {
+        let sb = sandbox("double");
+        let (out, order) = run(&sb, "2000", &["HEAD"], false);
+        assert!(!out.status.success(), "{}", dump(&out));
+        assert_eq!(order, "base head");
+        let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], false);
+        assert!(!out.status.success(), "{}", dump(&out));
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("rerunning with head before base"),
+            "{}",
+            dump(&out)
+        );
+        assert_eq!(order, "base head base head head base");
+    }
+
+    #[test]
+    fn ci_reverse_order_rerun_can_clear_a_first_round_failure() {
+        let sb = sandbox("rerun");
+        let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], true);
+        assert!(out.status.success(), "{}", dump(&out));
+        assert_eq!(order, "base head head base");
+    }
 }
