@@ -111,3 +111,18 @@ fn bench_only_on_base_fails() {
     assert!(stdout.contains("gate/sample"), "{}", dump(&output));
     assert!(stdout.contains("### 7.8"), "{}", dump(&output));
 }
+
+#[test]
+fn criterion_change_dir_is_not_a_baseline() {
+    let output = check("with_change", false);
+    assert!(output.status.success(), "{}", dump(&output));
+    assert_bench_line(&output);
+}
+
+#[test]
+fn no_benchmarks_at_all_fails() {
+    let output = check("empty", false);
+    assert!(!output.status.success(), "{}", dump(&output));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no benchmarks found"), "{}", dump(&output));
+}

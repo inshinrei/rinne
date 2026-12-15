@@ -167,6 +167,8 @@ def collect(root):
             fail(f"unexpected estimates path: {path}")
         baseline = parts[-2]
         ident = "/".join(parts[:-2])
+        if baseline == "change":
+            continue
         grouped.setdefault(ident, []).append((baseline, read_median(path), path))
     records = {}
     for ident, items in grouped.items():
@@ -187,6 +189,8 @@ def overlaps(left, right):
 base = collect(base_root)
 head = collect(head_root)
 failed = False
+if not base and not head:
+    fail("no benchmarks found")
 for ident in sorted(set(base) | set(head)):
     if ident not in head:
         point, _low, _high = base[ident]
