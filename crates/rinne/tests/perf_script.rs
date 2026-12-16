@@ -176,9 +176,13 @@ mod run_mode {
     }
 
     /// A throwaway git repo plus fake `cargo` and `nm`. The fake bench executable
-    /// writes one criterion estimate per baseline, so `perf.sh <ref>` runs end to end
-    /// without compiling anything.
+    /// lists two ids and writes one criterion estimate per id and baseline, so
+    /// `perf.sh <ref>` runs end to end without compiling anything.
     fn sandbox(name: &str) -> Sandbox {
+        sandbox_with(name, false)
+    }
+
+    fn sandbox_with(name: &str, extra_exe: bool) -> Sandbox {
         let _guard = lock();
         let dir = std::env::temp_dir().join(format!("rinne-perf-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -197,33 +201,48 @@ mod run_mode {
         git(&repo, &["commit", "-q", "-m", "x"]);
 
         let exe = dir.join("bench-exe");
-        write_exe(
-            &exe,
-            r#"name="$3"
+        let exe_b = dir.join("bench-exe-b");
+        let bench = r#"if [[ "${1:-}" == "--list" ]]; then
+  printf '%s\n' "arena_alloc/arena_alloc: benchmark" "pool_insert_remove/pool_insert_remove: benchmark"
+  exit 0
+fi
+name=base
+id=arena_alloc
+prev=
+for arg in "$@"; do
+  if [[ "$prev" == "--save-baseline" ]]; then name="$arg"; fi
+  if [[ "$prev" == "--exact" ]]; then id="$arg"; fi
+  prev="$arg"
+done
 echo "$name" >> "$FAKE_LOG"
 ns=1000
 if [[ "$name" == head ]]; then
   ns="$HEAD_NS"
   if [[ -n "${HEAD_SLOW_FIRST_ONLY:-}" && $(grep -c head "$FAKE_LOG") -gt 1 ]]; then ns=1000; fi
 fi
-d="$CARGO_TARGET_DIR/criterion/arena_alloc/$name"
+d="$CARGO_TARGET_DIR/criterion/$id/$name"
 mkdir -p "$d"
 echo '{"median":{"point_estimate":'"$ns"',"confidence_interval":{"lower_bound":'"$ns"',"upper_bound":'"$ns"'}}}' > "$d/estimates.json"
-"#,
+"#;
+        write_exe(&exe, bench);
+        let mut cargo = format!(
+            "echo \"$RUSTFLAGS\" >> \"$FAKE_RUSTFLAGS\"\necho '{{\"reason\":\"compiler-artifact\",\"target\":{{\"kind\":[\"bench\"]}},\"executable\":\"{}\"}}'\n",
+            exe.display()
         );
-        write_exe(
-            &bin.join("cargo"),
-            &format!(
-                r#"echo "$RUSTFLAGS" >> "$FAKE_RUSTFLAGS"
-echo '{{"reason":"compiler-artifact","target":{{"kind":["bench"]}},"executable":"{}"}}'
-"#,
-                exe.display()
-            ),
-        );
-        // The match is first and about 1.5 MB follow it, like nm on a real bench binary.
+        if extra_exe {
+            write_exe(&exe_b, bench);
+            cargo.push_str(&format!(
+                "echo '{{\"reason\":\"compiler-artifact\",\"target\":{{\"kind\":[\"bench\"]}},\"executable\":\"{}\"}}'\n",
+                exe_b.display()
+            ));
+        }
+        write_exe(&bin.join("cargo"), &cargo);
+        // The arena symbol is repeated. A large filler follows, like nm on a real bench binary.
         write_exe(
             &bin.join("nm"),
             r#"echo "0000000000000030 t _RIBencher4iteruNCarena_alloc0E"
+echo "0000000000000030 t _RIBencher4iteruNCarena_alloc0E"
+echo "0000000000000040 t _RIBencher4iteruNCpool_insert_remove0E"
 yes "0000000000000040 t _Rfiller" | head -n 60000
 "#,
         );
@@ -264,21 +283,20 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
 
     #[test]
     fn run_mode_survives_large_nm_output_and_prints_alignment() {
-        let sb = sandbox("nm");
+        let sb = sandbox_with("nm", true);
         let (out, order) = run(&sb, "1000", &["HEAD"], false);
         assert!(out.status.success(), "{}", dump(&out));
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.contains("arena iter base addr mod 64 = 48"),
-            "{}",
-            dump(&out)
-        );
-        assert!(
-            stdout.contains("arena iter head addr mod 64 = 48"),
-            "{}",
-            dump(&out)
-        );
-        assert_eq!(order, "base head");
+        for line in [
+            "bench-exe _RIBencher4iteruNCarena_alloc0E iter base addr mod 64 = 48",
+            "bench-exe _RIBencher4iteruNCpool_insert_remove0E iter base addr mod 64 = 0",
+            "bench-exe _RIBencher4iteruNCarena_alloc0E iter head addr mod 64 = 48",
+            "bench-exe-b _RIBencher4iteruNCarena_alloc0E iter base addr mod 64 = 48",
+            "bench-exe-b _RIBencher4iteruNCpool_insert_remove0E iter head addr mod 64 = 0",
+        ] {
+            assert_eq!(stdout.matches(line).count(), 1, "{line}\n{}", dump(&out));
+        }
+        assert_eq!(order, "base head base head base head base head");
     }
 
     #[test]
@@ -286,7 +304,7 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
         let sb = sandbox("double");
         let (out, order) = run(&sb, "2000", &["HEAD"], false);
         assert!(!out.status.success(), "{}", dump(&out));
-        assert_eq!(order, "base head");
+        assert_eq!(order, "base head base head");
         let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], false);
         assert!(!out.status.success(), "{}", dump(&out));
         assert!(
@@ -294,7 +312,10 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
             "{}",
             dump(&out)
         );
-        assert_eq!(order, "base head base head head base");
+        assert_eq!(
+            order,
+            "base head base head base head base head head base head base"
+        );
     }
 
     #[test]
@@ -302,6 +323,6 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
         let sb = sandbox("rerun");
         let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], true);
         assert!(out.status.success(), "{}", dump(&out));
-        assert_eq!(order, "base head head base");
+        assert_eq!(order, "base head base head head base head base");
     }
 }
