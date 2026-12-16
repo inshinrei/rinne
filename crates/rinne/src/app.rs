@@ -167,20 +167,10 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         _window: WindowId,
         event: WindowEvent,
     ) {
-        let close = {
-            let Some(ctx) = self.ctx.as_mut() else {
-                return;
-            };
-            match platform::translate(&event) {
-                Some(PlatformEvent::Resized(_)) => {
-                    let _ = ctx.window.physical_size();
-                    false
-                }
-                Some(PlatformEvent::CloseRequested) => true,
-                _ => false,
-            }
-        };
-        if close {
+        if self.ctx.is_none() {
+            return;
+        }
+        if platform::translate(&event) == Some(PlatformEvent::CloseRequested) {
             self.shutdown_once(event_loop);
         }
     }

@@ -75,7 +75,7 @@ impl rinne::Game for TestGame {
                     tracing::info!("resized {w}x{h}");
                     ctx.request_close();
                 } else {
-                    ctx.window.raw().request_redraw();
+                    ctx.window.request_redraw();
                 }
             }
         }

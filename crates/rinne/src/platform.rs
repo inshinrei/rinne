@@ -43,6 +43,10 @@ impl Window {
             .request_inner_size(PhysicalSize::new(size.0, size.1));
     }
 
+    pub fn request_redraw(&self) {
+        self.inner.request_redraw();
+    }
+
     pub fn raw(&self) -> Arc<winit::window::Window> {
         Arc::clone(&self.inner)
     }
