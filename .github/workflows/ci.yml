@@ -78,7 +78,7 @@ jobs:
         run: |
           set -o pipefail
           RINNE_RESOLVE_PROFILE=1 cargo test -p rinne --test profiles resolved_release_profile -- --exact --nocapture | tee "$RUNNER_TEMP/profile-resolve.txt"
-          grep -q "test resolved_release_profile ... ok" "$RUNNER_TEMP/profile-resolve.txt"
+          grep -qx "rinne: resolved release profile checked" "$RUNNER_TEMP/profile-resolve.txt"
 
   miri:
     name: miri

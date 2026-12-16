@@ -50,6 +50,7 @@ fn workspace_profiles_and_target_cpu() {
 #[test]
 fn resolved_release_profile() {
     if std::env::var("RINNE_RESOLVE_PROFILE").ok().as_deref() != Some("1") {
+        println!("rinne: resolved release profile skipped");
         return;
     }
     let root = repo_root();
@@ -104,6 +105,7 @@ fn resolved_release_profile() {
             );
         }
     }
+    println!("rinne: resolved release profile checked");
 }
 
 struct TargetDir(PathBuf);
