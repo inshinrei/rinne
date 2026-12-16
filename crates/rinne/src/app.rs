@@ -1,4 +1,4 @@
-//! Opens one window and calls the game. No fixed step and no render yet.
+//! Opens one window and calls the game.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -13,7 +13,6 @@ use crate::diag::Diagnostics;
 use crate::mem::{Arenas, BudgetFault};
 use crate::platform::{self, PlatformEvent, Window};
 
-/// Startup failure. Later tasks add asset, level, render, and bank variants.
 #[derive(Debug)]
 pub enum RinneError {
     Config(ConfigError),
@@ -44,7 +43,6 @@ impl From<ConfigError> for RinneError {
     }
 }
 
-/// The game the engine calls. Methods other than `init` do nothing unless overridden.
 pub trait Game: 'static {
     fn init(&mut self, ctx: &mut Ctx) -> Result<(), RinneError> {
         let _ = ctx;
@@ -64,7 +62,6 @@ pub trait Game: 'static {
     }
 }
 
-/// What the game can touch. `request_close` is the only way to set `close`.
 pub struct Ctx {
     pub config: EngineConfig,
     pub window: Window,
@@ -79,8 +76,6 @@ impl Ctx {
     }
 }
 
-/// Checks budgets, opens one window, and runs until close.
-///
 /// The loop waits. It does not poll. `shutdown` runs once.
 pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
     config.budgets.check().map_err(budget_error)?;

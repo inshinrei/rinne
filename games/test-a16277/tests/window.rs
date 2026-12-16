@@ -1,6 +1,3 @@
-//! R-010 acceptance: the window logs its scale, a resize reaches 800x600, and a
-//! zero frame arena exits 1 instead of panicking.
-
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 

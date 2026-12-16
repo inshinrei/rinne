@@ -1,5 +1,3 @@
-//! The window and the winit events this crate translates.
-
 use std::sync::Arc;
 
 use winit::dpi::PhysicalSize;
@@ -8,7 +6,6 @@ use winit::event_loop::ActiveEventLoop;
 
 use crate::config::WindowConfig;
 
-/// One OS window.
 pub struct Window {
     inner: Arc<winit::window::Window>,
 }
@@ -18,7 +15,6 @@ impl Window {
         event_loop: &ActiveEventLoop,
         config: &WindowConfig,
     ) -> Result<Self, winit::error::OsError> {
-        // R-011 applies `vsync` and `fullscreen` with the surface.
         let attributes = winit::window::Window::default_attributes()
             .with_title(config.title.clone())
             .with_inner_size(PhysicalSize::new(config.size.0, config.size.1));
@@ -52,7 +48,6 @@ impl Window {
     }
 }
 
-/// A window event. No input variant yet (R-022).
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum PlatformEvent {
     Resized((u32, u32)),
@@ -63,7 +58,6 @@ pub enum PlatformEvent {
 
 const _: () = assert!(std::mem::size_of::<PlatformEvent>() <= 24);
 
-/// No `String`, `Vec`, or format. `ScaleFactorChanged` is matched by reference.
 pub(crate) fn translate(event: &WindowEvent) -> Option<PlatformEvent> {
     match event {
         WindowEvent::Resized(size) => Some(PlatformEvent::Resized((size.width, size.height))),

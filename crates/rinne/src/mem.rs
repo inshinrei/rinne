@@ -575,7 +575,6 @@ impl Default for MemBudgets {
     }
 }
 
-/// 64 MiB. A larger KiB value must not reach `Bump::with_capacity`.
 const MAX_ARENA_KIB: u32 = 64 * 1024;
 
 /// A budget field outside the inclusive range in [`MemBudgets::check`].

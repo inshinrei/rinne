@@ -17,15 +17,11 @@ use crate::mem::{BudgetFault, MemBudgets};
 pub const VERSION: u32 = 1;
 
 /// Startup window. `size` is physical pixels.
-///
-/// `vsync` and `fullscreen` are stored and not applied until a surface exists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct WindowConfig {
     pub title: String,
     pub size: (u32, u32),
-    pub vsync: bool,
-    pub fullscreen: bool,
 }
 
 impl Default for WindowConfig {
@@ -33,8 +29,6 @@ impl Default for WindowConfig {
         Self {
             title: "rinne".to_string(),
             size: (1280, 720),
-            vsync: true,
-            fullscreen: false,
         }
     }
 }
