@@ -100,6 +100,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Perf: scope names are the ones in performance.md §2.2
 
 ### R-009 Profiles, target-cpu, size asserts, tier-1 CI · S
+- Status: completed 2026-12-16 (pull request 12)
 - Goal: `[profile.*]` from performance.md §7.7, `.cargo/config.toml` (`target-cpu=apple-m1` on aarch64-apple-darwin), size-assert test scaffold (each type in §4.1 gets its `const _: () = assert!(..)` when the type is created), CI job `perf-tier1` (zero-alloc harness, size asserts, capacity freeze, `Box<dyn` grep)
 - API: performance.md §4.1, §7.6, §7.7
 - Deps: R-002, R-006
