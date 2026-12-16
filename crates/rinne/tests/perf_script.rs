@@ -237,6 +237,16 @@ echo '{"median":{"point_estimate":'"$ns"',"confidence_interval":{"lower_bound":'
             ));
         }
         write_exe(&bin.join("cargo"), &cargo);
+        write_exe(
+            &bin.join("rustc"),
+            r#"if [[ "${1:-}" == "--print" && "${2:-}" == "host-tuple" ]]; then
+  printf '%s\n' aarch64-apple-darwin
+  exit 0
+fi
+printf 'unexpected rustc args: %s\n' "$*" >&2
+exit 1
+"#,
+        );
         // The arena symbol is repeated. A large filler follows, like nm on a real bench binary.
         write_exe(
             &bin.join("nm"),
@@ -262,7 +272,7 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
         cmd.args(args)
             .current_dir(sb.dir.join("repo"))
             .env("PATH", path)
-            .env("RUSTFLAGS", "-C target-cpu=native")
+            .env_remove("RUSTFLAGS")
             .env("HEAD_NS", head_ns)
             .env("FAKE_LOG", &log)
             .env("FAKE_RUSTFLAGS", &flags);
@@ -275,7 +285,7 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
             .replace('\n', " ");
         let flags = fs::read_to_string(&flags).unwrap_or_default();
         assert!(
-            flags.contains("-align-all-functions=6") && flags.contains("target-cpu=native"),
+            flags.contains("align-all-functions=6") && flags.contains("target-cpu=apple-m1"),
             "RUSTFLAGS lost a flag: {flags:?}"
         );
         (output, order.trim().to_string())
