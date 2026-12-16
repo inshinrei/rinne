@@ -76,6 +76,10 @@ fn section_4_1_sizes() {
 fn hot_files_have_no_box_dyn() {
     assert!(contains_box_dyn("let x: Box<dyn Send> = todo!();"));
     assert!(contains_box_dyn("Box <\n dyn Send>"));
+    assert!(contains_box_dyn("Box</*c*/dyn Send>"));
+    assert!(contains_box_dyn("Box</*\nc\n*/dyn Send>"));
+    assert!(contains_box_dyn("Box<//c\ndyn Send>"));
+    assert!(!contains_box_dyn("Box</*dyn*/>"));
     assert!(!contains_box_dyn("Box<dyno>"));
     assert!(!contains_box_dyn("Boxed<dyn Send>"));
     assert!(!contains_box_dyn("let boxed = 1;"));
@@ -111,8 +115,41 @@ fn dyn_after_box(bytes: &[u8], mut j: usize) -> bool {
     if j >= bytes.len() || bytes[j] != b'<' {
         return false;
     }
-    j = skip_ws(bytes, j + 1);
+    j = skip_gap(bytes, j + 1);
     bytes[j..].starts_with(b"dyn") && !bytes.get(j + 3).is_some_and(|byte| is_ident(*byte))
+}
+
+fn skip_gap(bytes: &[u8], mut i: usize) -> usize {
+    loop {
+        if i >= bytes.len() {
+            return i;
+        }
+        let next = skip_ws(bytes, i);
+        if next != i {
+            i = next;
+            continue;
+        }
+        if bytes[i..].starts_with(b"//") {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i..].starts_with(b"/*") {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            if i + 1 < bytes.len() {
+                i += 2;
+            } else {
+                return bytes.len();
+            }
+            continue;
+        }
+        return i;
+    }
 }
 
 fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
