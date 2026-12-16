@@ -148,7 +148,10 @@ fn rust_log_warn_overrides_debug_filter() {
     let path = write_config("override-warn", "(version: 1, log_filter: \"debug\")");
     // winit warns when the X server has no XSETTINGS owner. The game target stays quiet.
     let err = assert_ok(&run(Some(&path), Some("warn"), None));
-    assert!(err.lines().all(|line| line.contains("winit::")), "{err}");
+    assert!(
+        err.lines().all(|line| line.contains("WARN winit::")),
+        "{err}"
+    );
 }
 
 #[test]

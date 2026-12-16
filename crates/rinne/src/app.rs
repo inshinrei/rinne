@@ -1,16 +1,15 @@
 //! Opens one window and calls the game.
 
 use std::fmt;
-use std::path::PathBuf;
 
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
-use crate::config::{ConfigError, ConfigErrorKind, EngineConfig};
+use crate::config::{ConfigError, EngineConfig};
 use crate::diag::Diagnostics;
-use crate::mem::{Arenas, BudgetFault};
+use crate::mem::Arenas;
 use crate::platform::{self, PlatformEvent, Window};
 
 #[derive(Debug)]
@@ -78,7 +77,14 @@ impl Ctx {
 
 /// The loop waits. It does not poll. `shutdown` runs once.
 pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
-    config.budgets.check().map_err(budget_error)?;
+    config
+        .budgets
+        .check()
+        .map_err(|fault| config_range(fault.field, fault.value))?;
+    config
+        .window
+        .check()
+        .map_err(|(field, value)| config_range(field, value))?;
     let event_loop = EventLoop::new().map_err(window_error)?;
     let mut app = Loop {
         config: Some(config),
@@ -95,14 +101,12 @@ pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
     }
 }
 
-fn budget_error(fault: BudgetFault) -> RinneError {
-    RinneError::Config(ConfigError {
-        path: PathBuf::from("config"),
-        line: None,
-        col: None,
-        kind: ConfigErrorKind::Range,
-        msg: fault.to_string(),
-    })
+fn config_range(field: &str, value: u32) -> RinneError {
+    RinneError::Config(crate::config::range_fault("config", field, value))
+}
+
+fn requests_close(ready: bool, event: &WindowEvent) -> bool {
+    ready && platform::translate(event) == Some(PlatformEvent::CloseRequested)
 }
 
 fn window_error(err: impl fmt::Display) -> RinneError {
@@ -162,10 +166,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         _window: WindowId,
         event: WindowEvent,
     ) {
-        if self.ctx.is_none() {
-            return;
-        }
-        if platform::translate(&event) == Some(PlatformEvent::CloseRequested) {
+        if requests_close(self.ctx.is_some(), &event) {
             self.shutdown_once(event_loop);
         }
     }
@@ -201,5 +202,33 @@ impl<G: Game> Loop<G> {
             }
         }
         event_loop.exit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::requests_close;
+    use crate::diag::{AllocTag, NoAllocGuard, thread_stats};
+    use winit::dpi::PhysicalSize;
+    use winit::event::WindowEvent;
+
+    #[test]
+    fn close_request_is_the_only_event_that_shuts_down_and_it_allocates_nothing() {
+        let before = thread_stats(AllocTag::Ours);
+        let _probe = Vec::<u8>::with_capacity(8);
+        let after = thread_stats(AllocTag::Ours);
+        assert!(
+            after.allocs > before.allocs,
+            "CountingAlloc is not installed for this test"
+        );
+
+        let close = WindowEvent::CloseRequested;
+        let resized = WindowEvent::Resized(PhysicalSize::new(800, 600));
+        let redraw = WindowEvent::RedrawRequested;
+        let _guard = NoAllocGuard::new("window event");
+        assert!(!requests_close(false, &close));
+        assert!(requests_close(true, &close));
+        assert!(!requests_close(true, &resized));
+        assert!(!requests_close(true, &redraw));
     }
 }

@@ -190,7 +190,7 @@ fn old_file_with_version_and_log_filter_uses_the_default_window() {
     assert_eq!(loaded.log_filter, "info");
 }
 
-fn assert_budget_range(body: &str, field: &str, value: u32) {
+fn assert_out_of_range(body: &str, field: &str, value: u32) {
     let path = scratch("range").join("engine.ron");
     std::fs::write(&path, body).unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -206,7 +206,7 @@ fn assert_budget_range(body: &str, field: &str, value: u32) {
 
 #[test]
 fn zero_frame_arena_is_out_of_range_and_keeps_the_file() {
-    assert_budget_range(
+    assert_out_of_range(
         "(version: 1, budgets: (frame_arena_kib: 0,))",
         "frame_arena_kib",
         0,
@@ -215,11 +215,41 @@ fn zero_frame_arena_is_out_of_range_and_keeps_the_file() {
 
 #[test]
 fn max_frame_arena_is_out_of_range_and_keeps_the_file() {
-    assert_budget_range(
+    assert_out_of_range(
         "(version: 1, budgets: (frame_arena_kib: 4294967295,))",
         "frame_arena_kib",
         u32::MAX,
     );
+}
+
+#[test]
+fn zero_window_width_is_out_of_range_and_keeps_the_file() {
+    assert_out_of_range("(version: 1, window: (size: (0, 720),))", "size", 0);
+}
+
+#[test]
+fn tall_window_is_out_of_range_and_keeps_the_file() {
+    assert_out_of_range(
+        "(version: 1, window: (size: (800, 16385),))",
+        "size",
+        16_385,
+    );
+}
+
+#[test]
+fn max_window_side_loads() {
+    let path = scratch("window-max").join("engine.ron");
+    std::fs::write(&path, "(version: 1, window: (size: (1, 16384),))").unwrap();
+    let loaded = expect_config(&path);
+    assert_eq!(loaded.window.size, (1, 16_384));
+}
+
+#[test]
+fn load_parses_a_zero_window_side() {
+    let path = scratch("load-window-zero").join("engine.ron");
+    std::fs::write(&path, "(version: 1, window: (size: (0, 720),))").unwrap();
+    let loaded = load::<EngineConfig>(&path).unwrap();
+    assert_eq!(loaded.window.size, (0, 720));
 }
 
 #[test]

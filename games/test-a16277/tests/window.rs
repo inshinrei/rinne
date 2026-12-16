@@ -1,5 +1,9 @@
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::io::Read;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 fn scratch(name: &str) -> std::path::PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -13,19 +17,120 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 fn run(smoke: &str, config_body: Option<&str>) -> Output {
+    run_until(smoke, config_body, |_| {})
+}
+
+fn run_until(smoke: &str, config_body: Option<&str>, on_ready: impl FnOnce(u32)) -> Output {
+    let mut on_ready = Some(on_ready);
     let dir = scratch(smoke);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_test-a16277"));
     cmd.env_remove("RUST_LOG");
     cmd.env("RINNE_SMOKE", smoke);
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
     if let Some(body) = config_body {
         std::fs::write(dir.join("rinne.ron"), body).expect("write config");
     }
-    cmd.output().expect("run test-a16277")
+    let mut child = Reap(Some(cmd.spawn().expect("run test-a16277")));
+    let stdout = child
+        .0
+        .as_mut()
+        .expect("child")
+        .stdout
+        .take()
+        .expect("stdout");
+    let stderr = child
+        .0
+        .as_mut()
+        .expect("child")
+        .stderr
+        .take()
+        .expect("stderr");
+    let seen = Arc::new(AtomicBool::new(false));
+    let seen_reader = Arc::clone(&seen);
+    let stdout_thread = thread::spawn(move || read_all(stdout));
+    let stderr_thread = thread::spawn(move || read_until(stderr, b"physical_size", &seen_reader));
+    let started = Instant::now();
+    let status = loop {
+        if seen.load(Ordering::Relaxed)
+            && let Some(close) = on_ready.take()
+        {
+            close(child.0.as_ref().expect("child").id());
+        }
+        match child.0.as_mut().expect("child").try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() > Duration::from_secs(20) => {
+                let status = child.finish();
+                let err =
+                    String::from_utf8_lossy(&stderr_thread.join().expect("stderr")).into_owned();
+                let _ = stdout_thread.join();
+                panic!("timed out ({status}):\n{err}");
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+            Err(err) => panic!("wait: {err}"),
+        }
+    };
+    child.0 = None;
+    Output {
+        status,
+        stdout: stdout_thread.join().expect("stdout"),
+        stderr: stderr_thread.join().expect("stderr"),
+    }
+}
+
+struct Reap(Option<Child>);
+
+impl Reap {
+    fn finish(&mut self) -> std::process::ExitStatus {
+        let mut child = self.0.take().expect("child");
+        let _ = child.kill();
+        child.wait().expect("wait for killed test game")
+    }
+}
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn read_all(mut pipe: impl Read) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let _ = pipe.read_to_end(&mut buf);
+    buf
+}
+
+fn read_until(mut pipe: impl Read, marker: &[u8], seen: &AtomicBool) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let mut tmp = [0; 256];
+    loop {
+        match pipe.read(&mut tmp) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&tmp[..n]);
+                if !seen.load(Ordering::Relaxed)
+                    && buf.windows(marker.len()).any(|window| window == marker)
+                {
+                    seen.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+    buf
 }
 
 fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn shutdowns(err: &str) -> usize {
+    err.lines()
+        .filter(|line| line.contains("test_a16277: shutdown"))
+        .count()
 }
 
 fn finite_after(err: &str, marker: &str) -> f64 {
@@ -40,6 +145,75 @@ fn finite_after(err: &str, marker: &str) -> f64 {
         .unwrap_or_else(|_| panic!("{token} is not a number in {err}"))
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn request_platform_close(pid: u32, title: &str) {
+    let start = Instant::now();
+    let mut last = String::new();
+    while start.elapsed() < Duration::from_secs(3) {
+        let result = platform_close(pid, title);
+        match result {
+            Ok(()) => return,
+            Err(err) => last = err,
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    panic!("could not close window {title} of pid {pid}: {last}");
+}
+
+#[cfg(target_os = "macos")]
+fn platform_close(pid: u32, _title: &str) -> Result<(), String> {
+    let script = r#"on run argv
+  set targetPid to (item 1 of argv) as integer
+  tell application "System Events"
+    tell (first process whose unix id is targetPid)
+      click (first button of window 1 whose subrole is "AXCloseButton")
+    end tell
+  end tell
+end run"#;
+    let mut child = Command::new("osascript")
+        .arg("-")
+        .arg(pid.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| err.to_string())?;
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .expect("osascript stdin")
+        .write_all(script.as_bytes())
+        .map_err(|err| err.to_string())?;
+    let out = child.wait_with_output().map_err(|err| err.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        ))
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn platform_close(_pid: u32, title: &str) -> Result<(), String> {
+    let out = Command::new("xdotool")
+        .args(["search", "--name", title, "windowclose"])
+        .output()
+        .map_err(|err| err.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        ))
+    }
+}
+
 #[test]
 fn close_logs_scale_and_size() {
     let out = run("1", None);
@@ -49,6 +223,7 @@ fn close_logs_scale_and_size() {
     assert!(err.contains("scale_factor "), "{err}");
     assert!(finite_after(&err, "scale_factor ").is_finite(), "{err}");
     assert!(err.contains("physical_size "), "{err}");
+    assert_eq!(shutdowns(&err), 1, "{err}");
     assert!(!err.contains("out of memory"), "{err}");
 }
 
@@ -58,6 +233,19 @@ fn resize_reaches_800_by_600() {
     let err = stderr(&out);
     assert!(out.status.success(), "{err}");
     assert!(err.contains("resized 800x600"), "{err}");
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn window_manager_close_runs_shutdown_once() {
+    let title = format!("rinne-close-{}-{}", std::process::id(), line!());
+    let body = format!("(version: 1, window: (title: {title:?}, size: (800, 600)),)");
+    let out = run_until("stay", Some(&body), |pid| {
+        request_platform_close(pid, &title)
+    });
+    let err = stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert_eq!(shutdowns(&err), 1, "{err}");
 }
 
 #[test]

@@ -80,6 +80,11 @@ impl rinne::Game for TestGame {
             }
         }
     }
+
+    fn shutdown(&mut self, ctx: &mut rinne::Ctx) {
+        let _ = ctx;
+        tracing::info!("shutdown");
+    }
 }
 
 /// `rinne.ron` beside the executable, so `cargo run` and a double-click read the same file.

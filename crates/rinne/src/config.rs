@@ -11,17 +11,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::mem::{BudgetFault, MemBudgets};
+use crate::mem::MemBudgets;
 
 /// The file version this build reads and writes. A file with another version is rejected.
 pub const VERSION: u32 = 1;
 
-/// Startup window. `size` is physical pixels.
+/// Startup window. `size` is physical pixels. Each side must be in `1..=16_384`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct WindowConfig {
     pub title: String,
     pub size: (u32, u32),
+}
+
+const MAX_WINDOW_SIDE: u32 = 16_384;
+
+impl WindowConfig {
+    pub(crate) fn check(&self) -> Result<(), (&'static str, u32)> {
+        for value in [self.size.0, self.size.1] {
+            if !(1..=MAX_WINDOW_SIDE).contains(&value) {
+                return Err(("size", value));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for WindowConfig {
@@ -69,7 +82,8 @@ impl EngineConfig {
     /// Loads `path`. A missing file is created with the defaults. If the directory
     /// refuses that write, the defaults come back in `LoadedConfig::warning` and the
     /// file stays missing. A missing directory, a parse error, another `version`,
-    /// or a budget outside its range is an error and leaves the path untouched.
+    /// a budget outside its range, or a window side outside `1..=16_384` is an
+    /// error and leaves the path untouched.
     pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError> {
         let text = match read_text(path) {
             Ok(text) => text,
@@ -168,13 +182,13 @@ fn version_error(path: &Path, found: u32) -> ConfigError {
     }
 }
 
-fn range_error(path: &Path, fault: BudgetFault) -> ConfigError {
+pub(crate) fn range_fault(path: impl Into<PathBuf>, field: &str, value: u32) -> ConfigError {
     ConfigError {
-        path: path.to_path_buf(),
+        path: path.into(),
         line: None,
         col: None,
         kind: ConfigErrorKind::Range,
-        msg: fault.to_string(),
+        msg: format!("{field}: {value} out of range"),
     }
 }
 
@@ -182,7 +196,10 @@ fn checked(path: &Path, config: EngineConfig) -> Result<EngineConfig, ConfigErro
     config
         .budgets
         .check()
-        .map_err(|fault| range_error(path, fault))?;
+        .map_err(|fault| range_fault(path, fault.field, fault.value))?;
+    if let Err((field, value)) = config.window.check() {
+        return Err(range_fault(path, field, value));
+    }
     Ok(config)
 }
 
