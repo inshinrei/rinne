@@ -60,7 +60,7 @@ fn resolved_release_profile() {
     let _cleanup = TargetDir(target.clone());
 
     let output = Command::new("cargo")
-        .args(["build", "--release", "-p", "test-a16277", "-v", "--offline"])
+        .args(["build", "--release", "-p", "test-a16277", "-v"])
         .current_dir(&root)
         .env("CARGO_TARGET_DIR", &target)
         .env_remove("RUSTFLAGS")
