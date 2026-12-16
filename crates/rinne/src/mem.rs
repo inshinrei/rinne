@@ -1,5 +1,5 @@
 use std::alloc::Layout;
-use std::fmt::Write;
+use std::fmt::{self, Write};
 use std::marker::PhantomData;
 use std::mem::size_of;
 
@@ -538,6 +538,7 @@ impl<T> Scratch<T> {
 /// Capacities for arenas, pools, events, and asset bytes.
 ///
 /// A missing field takes [`Default`]. An unknown field is a parse error.
+/// [`MemBudgets::check`] rejects a value outside its inclusive range.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MemBudgets {
@@ -571,6 +572,48 @@ impl Default for MemBudgets {
             cpu_asset_mib: 32,
             audio_mib: 24,
         }
+    }
+}
+
+/// 64 MiB. A larger KiB value must not reach `Bump::with_capacity`.
+const MAX_ARENA_KIB: u32 = 64 * 1024;
+
+/// A budget field outside the inclusive range in [`MemBudgets::check`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BudgetFault {
+    pub field: &'static str,
+    pub value: u32,
+}
+
+impl fmt::Display for BudgetFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {} out of range", self.field, self.value)
+    }
+}
+
+impl MemBudgets {
+    /// The first field outside its inclusive range. Defaults pass.
+    pub fn check(&self) -> Result<(), BudgetFault> {
+        let rows = [
+            ("tick_arena_kib", self.tick_arena_kib, 1, MAX_ARENA_KIB),
+            ("frame_arena_kib", self.frame_arena_kib, 1, MAX_ARENA_KIB),
+            ("max_entities", self.max_entities, 1, 16_384),
+            ("max_colliders", self.max_colliders, 1, 4_096),
+            ("max_draw_items", self.max_draw_items, 1, 4_096),
+            ("max_debug_lines", self.max_debug_lines, 1, 16_384),
+            ("max_events_per_frame", self.max_events_per_frame, 1, 128),
+            ("max_voices", self.max_voices, 1, 32),
+            ("texture_mib", self.texture_mib, 0, 48),
+            ("mesh_mib", self.mesh_mib, 0, 16),
+            ("cpu_asset_mib", self.cpu_asset_mib, 0, 32),
+            ("audio_mib", self.audio_mib, 0, 24),
+        ];
+        for (field, value, min, max) in rows {
+            if !(min..=max).contains(&value) {
+                return Err(BudgetFault { field, value });
+            }
+        }
+        Ok(())
     }
 }
 

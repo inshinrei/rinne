@@ -23,7 +23,7 @@ impl FrameArena {
 }
 #[derive(Debug)]
 pub struct Arenas { pub tick: FrameArena /* 256 KiB */, pub frame: FrameArena /* 4 MiB */ }   // field of Ctx
-impl Arenas { pub fn from_budgets(budgets: &MemBudgets) -> Self; }         // KiB * 1024, saturating. Budgets are not range-checked yet (S4 follow-up)
+impl Arenas { pub fn from_budgets(budgets: &MemBudgets) -> Self; }         // KiB * 1024, saturating. Call `check` first so a KiB count cannot reach `Bump::with_capacity` as `u32::MAX`.
 
 /// An 8-byte generational index. `Copy` does not depend on `T`; the phantom only brands the handle.
 /// Copy, Clone, PartialEq, Eq, Hash (index and generation) and Debug are implemented by hand.
@@ -94,6 +94,16 @@ pub struct MemBudgets {
     pub mesh_mib: u32,              // 16
     pub cpu_asset_mib: u32,         // 32
     pub audio_mib: u32,             // 24
+}
+/// A field `check` rejected. `field` is the struct field name.
+pub struct BudgetFault { pub field: &'static str, pub value: u32 }
+impl MemBudgets {
+    pub fn check(&self) -> Result<(), BudgetFault>;  // one table, inclusive. Defaults pass.
+    // tick_arena_kib, frame_arena_kib: 1..=65_536 (64 MiB). Arena KiB may not be 0.
+    // max_entities 1..=16_384, max_colliders 1..=4_096, max_draw_items 1..=4_096,
+    // max_debug_lines 1..=16_384, max_events_per_frame 1..=128, max_voices 1..=32.
+    // Those caps are performance.md §2.5. texture_mib 0..=48, mesh_mib 0..=16,
+    // cpu_asset_mib 0..=32, audio_mib 0..=24 (§3.3). Asset MiB may be 0.
 }
 ~~~
 

@@ -11,10 +11,33 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::mem::MemBudgets;
+use crate::mem::{BudgetFault, MemBudgets};
 
 /// The file version this build reads and writes. A file with another version is rejected.
 pub const VERSION: u32 = 1;
+
+/// Startup window. `size` is physical pixels.
+///
+/// `vsync` and `fullscreen` are stored and not applied until a surface exists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct WindowConfig {
+    pub title: String,
+    pub size: (u32, u32),
+    pub vsync: bool,
+    pub fullscreen: bool,
+}
+
+impl Default for WindowConfig {
+    fn default() -> Self {
+        Self {
+            title: "rinne".to_string(),
+            size: (1280, 720),
+            vsync: true,
+            fullscreen: false,
+        }
+    }
+}
 
 /// The engine's startup settings. Missing fields take their `Default` value; unknown
 /// fields are an error, so a typo never passes silently.
@@ -24,6 +47,7 @@ pub struct EngineConfig {
     pub version: u32,
     /// A `tracing` filter directive. Checked by the game when it installs the subscriber.
     pub log_filter: String,
+    pub window: WindowConfig,
     pub budgets: MemBudgets,
 }
 
@@ -32,6 +56,7 @@ impl Default for EngineConfig {
         Self {
             version: VERSION,
             log_filter: "info".to_string(),
+            window: WindowConfig::default(),
             budgets: MemBudgets::default(),
         }
     }
@@ -49,8 +74,8 @@ pub struct LoadedConfig {
 impl EngineConfig {
     /// Loads `path`. A missing file is created with the defaults. If the directory
     /// refuses that write, the defaults come back in `LoadedConfig::warning` and the
-    /// file stays missing. A missing directory, a parse error, or another `version`
-    /// is an error and leaves the path untouched.
+    /// file stays missing. A missing directory, a parse error, another `version`,
+    /// or a budget outside its range is an error and leaves the path untouched.
     pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError> {
         let text = match read_text(path) {
             Ok(text) => text,
@@ -60,10 +85,12 @@ impl EngineConfig {
             Err(err) => return Err(err),
         };
         match parse::<Self>(path, &text) {
-            Ok(config) if config.version == VERSION => Ok(LoadedConfig {
-                config,
-                warning: None,
-            }),
+            Ok(config) if config.version == VERSION => {
+                checked(path, config).map(|config| LoadedConfig {
+                    config,
+                    warning: None,
+                })
+            }
             Ok(config) => Err(version_error(path, config.version)),
             // A newer file may have fields this build does not know. Report its
             // version, not the first unknown field.
@@ -93,6 +120,7 @@ pub enum ConfigErrorKind {
     Parse,
     Io,
     Version,
+    Range,
 }
 
 impl fmt::Display for ConfigError {
@@ -146,6 +174,24 @@ fn version_error(path: &Path, found: u32) -> ConfigError {
     }
 }
 
+fn range_error(path: &Path, fault: BudgetFault) -> ConfigError {
+    ConfigError {
+        path: path.to_path_buf(),
+        line: None,
+        col: None,
+        kind: ConfigErrorKind::Range,
+        msg: fault.to_string(),
+    }
+}
+
+fn checked(path: &Path, config: EngineConfig) -> Result<EngineConfig, ConfigError> {
+    config
+        .budgets
+        .check()
+        .map_err(|fault| range_error(path, fault))?;
+    Ok(config)
+}
+
 /// Writes pretty RON to a unique tmp file beside `path`, then renames it over `path`.
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
     let body = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
@@ -154,7 +200,7 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
 }
 
 fn create_default(path: &Path) -> Result<LoadedConfig, ConfigError> {
-    let config = EngineConfig::default();
+    let config = checked(path, EngineConfig::default())?;
     let body = ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default())
         .map_err(|err| from_ron(path, err))?;
     match persist(path, body) {
