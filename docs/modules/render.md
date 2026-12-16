@@ -78,7 +78,7 @@ pub mod primitives { pub fn cuboid(size: Vec3) -> MeshData; pub fn wedge(size: V
 | 1 | Shadow | 2048² Depth32Float | sun ortho, 60 m box snapped to texels around camera; front-face culling + slope bias. **0.6:** skinned casters use `shadow_skinned`; cutout hair uses `shadow_skinned_cutout` (samples base-colour alpha, discards below the cutoff, no culling) |
 | 2 | Opaque | MSAA 4× color (sRGB) + Depth32Float | **0.6:** skinned draws first among the opaque draws: `lit_skinned` / `lit_skinned_normal` (body), then `lit_skinned_cutout` (hair: alpha test + alpha-to-coverage, two-sided, depth write on). `lit.wgsl`: Lambert + hemisphere ambient + 3×3 PCF; triplanar world grid when `grid` set; emissive accent; crease AO from the instance mask; exp2 fog. **0.4:** after the opaque draws, in the same pass: `fx_trail.wgsl` (additive ribbons) and `fx_dust.wgsl` (alpha billboards), depth-tested, no depth write, 2 draw calls; then the AO contact decals (1 instanced draw, multiply) |
 | 3 | Debug lines | same | `lines.wgsl`, depth-tested, then x-ray pass at 30 % alpha |
-| 4 | egui | swapchain | egui-wgpu. **0.4:** `fx_speed.wgsl`, a fullscreen alpha-blended triangle with procedural radial streaks, is drawn first in the same swapchain pass (1 draw call) |
+| 4 | egui | swapchain | egui-wgpu. **0.4:** `fx_speed.wgsl`, a fullscreen alpha-blended triangle with procedural radial streaks, is drawn first in the same swapchain pass (1 draw call). **0.20 (D36):** pass 4 order is `fx_speed` → `ui.wgsl` (game UI: 1 instanced draw of 32 B `UiInstance`, 2048² R8 glyph atlas at group 1, no MSAA, analytic AA) → egui |
 
 No new render pass and no render graph: the FX are extra pipelines inside passes 2 and 4 (D6 stays option A).
 
@@ -179,6 +179,9 @@ pub fn pick_pipeline(skinned: bool, m: &Material, shadow: bool) -> PipelineKey {
 - Ghost (R-144) uses dithered alpha-to-coverage on the skinned pipelines; the cutout variant multiplies its coverage by the hair alpha, so the ghost keeps hair holes.
 
 **Budget (estimates, performance.md §2.3):** G9 hero body (skinning ≈ 25k verts + normal-mapped shading) 0.08 ms; G10 hair (cutout, two-sided, ≈ 3× overdraw) 0.05 ms; G1 shadow +0.03 ms for the alpha-tested hair caster. GPU total 3.43 → 3.59 ms of 4.0.
+
+## Game UI draw (0.20, D36)
+One pipeline `ui.wgsl`, one draw call, painter order. Instances come from `game_ui::UiDrawList` into a `FrameRing<UiInstance>` (capacity 4,096 × 32 B = 128 KiB per frame slot); the atlas is uploaded at init, resize and scale change only (`GpuCreations` stays 0 per frame). Budget G11 ≤ 0.10 ms GPU; memory GPU atlas 4 MiB + instance ring 3 × 128 KiB. **0.22 (D39):** a ground ring decal under the lock-on target is drawn in pass 2, depth-tested, next to the AO contact decals (1 instanced draw, ≤ 1 ring), only while a target is locked; look from N-E22. Budget G12 ≤ 0.02 ms GPU, from the slack. The game UI font is a TTF asset file in the game folder, hot-reloadable (D39). Types: proposals/game-ui.md (kept outside the repo) §8.
 
 ## Left out
 PBR (D6 option B later), IBL, point/spot lights, cascades, bloom and general post-FX (the speed-lines draw is the only screen-space effect), a general particle system (the dust ring and the 4 trails are fixed pools), generic transparency sorting (FX are additive or order-independent), GPU-driven/indirect instancing (merged runs only), frustum culling (add when >2k instances; about 0.02 ms on CPU), render thread.

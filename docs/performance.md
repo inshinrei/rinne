@@ -53,6 +53,10 @@ At 120 Hz one frame = one tick = 8.33 ms. At a 60 Hz display, two ticks per fram
 
 The 0.61 ms between 2.39 and the 3.0 cap is deliberate slack, not a pool to spend. A subsystem that wants more must buy it from another row in the same PR.
 
+**0.20 game UI (D36, D21 amendment).** New row **F10 game UI ≤ 0.08 ms** per frame (scope `ui.game`), taken from the slack by Ivan's amendment: CPU plan 2.39 → 2.47 ms of 3.0 (slack 0.53 ms). Game UI is on in every gameplay frame, and it allocates nothing; "UI hidden" in §3.1 means the egui debug panels are hidden.
+
+**0.20 combat (D37, milestone 2).** Planned rows for combat scenes: **T6** combat + lock-on ≤ 0.01 ms and **T7** NPCs (AI, motor, nav, projectiles) ≤ 0.06 ms per tick. Worst case (char-tsubame + 8 enemies) ≈ 0.52 ms per tick against the 0.5 ms cap; D37 keeps the cap and updates enemies without a token and farther than 12 m every 2nd frame. R-170 measures and sets the rows.
+
 ### 2.3 GPU budget (2560×1440, MSAA 4×, M1)
 
 | # | Pass | Budget p99 | Notes |
@@ -65,9 +69,11 @@ The 0.61 ms between 2.39 and the 3.0 cap is deliberate slack, not a pool to spen
 | G6 | FX draws: trail ribbons + dust billboards, additive/alpha, no depth write | 0.10 ms | 0.4; ≤ 192 particles, 4 × 24 ribbon segments |
 | G7 | Speed lines: fullscreen procedural triangle | 0.08 ms | 0.4; 1 draw, ALU only |
 | G8 | AO contact decals: ≤ 128 instanced quads, multiply | 0.05 ms | 0.4 |
-| G9 | Hero body: GPU skinning ≈ 25k verts (48 B skinned vertex) + normal-mapped Lambert shading, MSAA 4× | 0.08 ms | 0.6 (D28); ≤ 40k tris. Skinning ≈ 0.03, shading ≈ 0.05 (estimate: character ≤ ~4 % of 2560×1440 pixels at the 4 m camera, ×4 samples) |
+| G9 | Hero body: GPU skinning ≈ 25k verts (48 B skinned vertex) + normal-mapped Lambert shading, MSAA 4× | 0.08 ms | 0.6 (D28); ≤ 40k tris at the time, now no LOD0 cap (D38, current model 88k tris; measured by R-176, proposed). Skinning ≈ 0.03, shading ≈ 0.05 (estimate: character ≤ ~4 % of 2560×1440 pixels at the 4 m camera, ×4 samples) |
 | G10 | Hero hair: alpha-cutout, two-sided, alpha test + alpha-to-coverage, ≈ 3× overdraw | 0.05 ms | 0.6 (D28); hair ≈ 1–2 % of pixels × 3 layers × 4 samples; `discard` disables early-Z for those draws |
 | | **GPU total** | **3.59 ms**, cap **4.0 ms** | 0.6: was 3.43 (+0.16: G1 +0.03, G9 0.08, G10 0.05). Headroom 0.41 ms. Stress field: cap 6.0 ms (FX + decals off in the stress field) |
+| G11 | Game UI: 1 instanced draw in pass 4, swapchain, no MSAA (game_ui; D36) | 0.10 ms | 0.20: from the slack (D21 amendment); GPU plan 3.59 → 3.69 ms of 4.0, headroom 0.31 ms. Combat enemies add ≈ 0.21 ms (estimate, D37), plan ≈ 3.90 ms |
+| G12 | Ground ring decal under the lock-on target: 1 instanced depth-tested decal in pass 2 (D39) | 0.02 ms | 0.22: from the slack (D21 amendment, like D36); GPU plan 3.69 → 3.71 ms of 4.0, headroom 0.29 ms |
 
 Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal debugger / GPU counters, https://developer.apple.com/documentation/xcode/optimizing-gpu-performance) are for investigation, not for the gate.
 
@@ -89,7 +95,11 @@ Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal
 | FX: dust particles / trail segments / speed-line streaks | ≤ 96 / ≤ 48 / 48 | 192 / 96 / 48 | fixed pools; overflow overwrites oldest, counted `FxOverflow` |
 | Momentum rules / moveset moves | ≤ 24 / ≤ 12 | 64 / 16 | `ArrayVec` capacity; load fails above |
 | Voices | ≤ 6 | 16 | 32 |
-| Skinned characters / joints each | 1 / 128 | 8 / 128 | 8 / 128 (D34; was 64) |
+| Skinned characters / joints each | 1 / 128 | 8 / 128; combat scenes 16 / 128 (D37) | 8 / 128; combat scenes 16 (D37: player + 8 enemies = 9; enemies ≤ 64 joints) |
+| Combatants / hurt capsules each / hit capsules per window | ≤ 9 / ≤ 4 / ≤ 2 | 16 / 4 / 2 | 16 (`hitmask` is u16), D37 |
+| Combat events per frame | ≤ 8 | 32 | 64 (`EventBuf<CombatEvent, 64>`), D37 |
+| Projectiles | ≤ 3 | 16 | 32, D37 |
+| Game UI instances per frame | ≤ 512 | 2,048 | 4,096, D36 |
 
 ## 3. Memory rules
 
@@ -126,7 +136,7 @@ Measured with per-pass timestamp queries (§7.5). Apple's GPU tools (Xcode Metal
 |---|---|
 | Textures on GPU | ≤ 48 MiB (e.g. 2 × 2048² or 8 × 1024², RGBA8 with mips = +33 %; sRGB for colour textures, linear for normal maps); single texture ≤ 2048² |
 | Meshes on GPU | ≤ 16 MiB; static vertex 32 B (pos f32×3, normal f32×3, uv f32×2), skinned vertex 48 B (pos f32×3, normal f32×3, uv f32×2, tangent Snorm16×4, joints Uint8×4, weights Unorm8×4; 0.6, was 40 B); index u32 (u16 when ≤ 65,535 verts) |
-| Character | ≤ 40k tris LOD0, target 30–40k (D28, N-E02; was 20k). 40k tris / ≈ 25k verts = 1.14 MiB vertex (48 B) + 0.23 MiB index (u16) ≈ 1.4 MiB. Textures: base colour + normal map, 2 × 2048² RGBA8 = 32.0 MiB without mips, 42.7 MiB with mips (+33 %). **Hero total on GPU ≈ 33.4 MiB without mips, ≈ 44.0 MiB with mips**: inside the 48 MiB texture cap and 16 MiB mesh cap, but with mips only ≈ 5.3 MiB of the texture cap is left for anything else |
+| Character | No LOD0 triangle cap (D38, 2026-12-16; char-heroine, current model 88k tris; was ≤ 40k, D28). 40k tris / ≈ 25k verts = 1.14 MiB vertex (48 B) + 0.23 MiB index (u16) ≈ 1.4 MiB. Textures: base colour + normal map, 2 × 2048² RGBA8 = 32.0 MiB without mips, 42.7 MiB with mips (+33 %). **Hero total on GPU ≈ 33.4 MiB without mips, ≈ 44.0 MiB with mips**: inside the 48 MiB texture cap and 16 MiB mesh cap, but with mips only ≈ 5.3 MiB of the texture cap is left for anything else |
 | CPU asset cache (decoded, not yet uploaded or kept on purpose) | ≤ 32 MiB |
 | Decoded audio | ≤ 24 MiB (48 kHz mono f32 = 187.5 KiB per second ⇒ ~130 s total); one clip ≤ 5 s, loops ≤ 30 s |
 | Process footprint (RSS) | ≤ 512 MiB on the range and on the stress field (§3.5) |
@@ -172,7 +182,8 @@ Rules:
 | Arenas (4 MiB + 256 KiB) + GPU rings | 8 MiB |
 | Replay/trace buffers (10 min at 120 Hz) | 8 MiB |
 | egui + diagnostics rings | 16 MiB |
-| **Sum of caps** | **438 MiB** |
+| Game UI (D36): CPU ≤ 256 KiB; GPU atlas 4 MiB + instance ring 3 × 128 KiB | 6 MiB |
+| **Sum of caps** | **438 MiB** (444 MiB with game UI, D36; still under the 512 MiB RSS target) |
 | **RSS target** | **≤ 512 MiB**; growth after warm-up ≤ 1 MiB per 10 min (leak gate) |
 
 ## 4. Data layout and cache
@@ -203,6 +214,9 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `Dust` / `TrailPoint` | 40 B / 20 B | pools: 7.5 KiB, 2 KiB |
 | `Contact` / `SlideHit` / `RayHit` | ≤ 32 B / 32 B / 40 B | |
 | `DebugLine` | 32 B (a: Vec3, b: Vec3, color: u32 + pad) | GPU vertex 16 B |
+| `FrameData` / `Combatant` / `CombatClock` | ≤ 160 B / ≤ 64 B / ≤ 16 B | D37, R-162; `FrameData` ≤ 160 B since D39 (was ≤ 128 B: sector shape, projectile, deflect_posture) |
+| `CombatEvent` / `Hitstop` / `TargetLock` / `Brain` | ≤ 48 B / 2 B / ≤ 24 B / ≤ 64 B | D37 |
+| `UiInstance` | 32 B | Pod, D36 |
 
 ### 4.2 Rules
 
@@ -375,7 +389,7 @@ Other references used: Mike Acton, "Data-Oriented Design and C++" (https://www.y
 ## 10. Dependencies D21 adds (all small, no transitive surprises)
 `bumpalo` (arena; feature `collections`), `arrayvec` (fixed-capacity buffers), `rustc-hash` (FxHashMap for cold maps keyed by handle/path), `criterion` (dev only), `serde_json` (only for `bank.json`, feature `audio`). `smallvec` stays for cold, rarely-spilling lists (`Children`). Nothing else; R-001 adds them to the allowed list in AGENTS.md and .cursor/rules/rinne.mdc.
 
-### 10.1 Crate allowlist (synced with the repo, main `6681bc3`, D29–D32, D35)
+### 10.1 Crate allowlist (synced with the repo, main `f41e3e1`, D29–D32, D35)
 Mirrors the "Dependencies" section of the repo's `AGENTS.md`.
 
 Add a crate only when this list names it. Shared dependencies belong in the workspace `Cargo.toml`. The task that first uses a crate pins its version, runs `cargo tree -e features -i <crate>`, and does not widen the Features cell.
@@ -409,6 +423,8 @@ A cell that lists feature names means `default-features = false` and exactly tho
 | tracing-subscriber | game binary | `std`, `fmt`, `ansi`, `env-filter` | D17 |
 | wgpu | always | `std`, `metal`, `dx12`, `vulkan`, `wgsl` | D5 |
 | winit | always | defaults | D4 |
+
+Approved by D36 (2026-12-16), not yet in the repo's AGENTS.md: **fontdue** 0.9.5 (game_ui glyph atlas; features `std`, `simd`, no `parallel`). R-172 adds it to the repo allowlist and verifies with `cargo tree -e features -i fontdue`.
 - `serde_json` parses `bank.json` only. Human-edited files stay RON.
 - `smallvec` is for cold lists that rarely spill. `Children` is the example in the design.
 - `tracing` is for logs. Tick and frame code does not open tracing spans. The engine crate does not depend on `tracing-subscriber`. The game binary installs that subscriber before `run`.
@@ -422,7 +438,7 @@ A cell that lists feature names means `default-features = false` and exactly tho
 - Feature flags `audio`, `dev`, `tracy`, `dhat-heap`, `alloc-count`, and `parkour` are gates on this list. `audio` and `parkour` are on by default (D35). R-002 creates `audio`, `dev`, `tracy`, `alloc-count`, and `parkour`. The task that first needs `dhat-heap` creates it.
 
 ## 11. Verify first (risks to the numbers)
-1. **Rapier/parry queries may allocate internally** (best-first BVH traversal can use a heap). R-040 measures allocs per query with the counting allocator. If non-zero: use the traversal variants that take a caller-provided stack (`QueryScratch` exists for this), or call parry's BVH directly. The 0-alloc tick gate does not move.
+1. **Rapier/parry queries may allocate internally** (best-first BVH traversal can use a heap). R-040 measures allocs per query with the counting allocator; from 0.20 the measurement and fix are the separate early task **R-171** (D37). A review-box spike on 2026-12-16 saw a capsule `cast_shape` in rapier3d 0.36.1 allocate about 4 times per call, and moving 18 sensor capsules + `detect_collisions` allocate 16 times per call (rays and overlaps 0). If non-zero: use the traversal variants that take a caller-provided stack (`QueryScratch` exists for this), or call parry's BVH directly. The 0-alloc tick gate does not move.
 2. **wgpu allocates inside encoders and submit.** Budgeted as the `Wgpu` tag (§3.1), not hidden.
 3. **kira allocates when starting a sound** (handles). Counted under `Audio`; the cap is the measured baseline.
 4. **Timestamp queries on Apple GPUs** (pass-boundary only vs inside passes): verify features on M1 in R-085.

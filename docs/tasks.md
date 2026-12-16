@@ -1,6 +1,6 @@
 # Tasks — ordered implementation plan
 
-Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds P11–P16 (D22/D23). P11–P15 land before the P10 gate; P16 is STRETCH (0.5, D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred). 0.6 adds R-156 and R-157 (D28: hero normal map and cutout hair) after R-096 and amends R-094 and R-096. 0.10 adds P17 (D34): R-160 spring-bone hair after R-142, and R-161 GPU strand hair prototype, post-milestone and deferred; R-093, R-094 and R-096 use 128 joints. 0.11 syncs with main `339fb07` after PR #4 merged: R-002 completed, default features audio and parkour, the headless layer rule (D35). 0.12 syncs with main `38ded5d` after PR #5 merged: R-003 completed (logs on stderr, `RUST_LOG` fallback to `info`), R-004 accepts the `log_filter` wiring. 0.13 syncs with main `019e7c7` after PR #6 merged: R-004 completed, needs.md owner names shortened.** Do in order unless deps say otherwise. Sizes: S ≤ half a day, M ≈ 1–2 days, L ≈ 3–5 days. ★ = first playable. Each task ends green on `cargo fmt --check`, clippy -D warnings, `cargo test`.
+Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds P11–P16 (D22/D23). P11–P15 land before the P10 gate; P16 is STRETCH (0.5, D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred). 0.6 adds R-156 and R-157 (D28: hero normal map and cutout hair) after R-096 and amends R-094 and R-096. 0.10 adds P17 (D34): R-160 spring-bone hair after R-142, and R-161 GPU strand hair prototype, post-milestone and deferred; R-093, R-094 and R-096 use 128 joints. 0.11 syncs with main `339fb07` after PR #4 merged: R-002 completed, default features audio and parkour, the headless layer rule (D35). 0.12 syncs with main `38ded5d` after PR #5 merged: R-003 completed (logs on stderr, `RUST_LOG` fallback to `info`), R-004 accepts the `log_filter` wiring. 0.13 syncs with main `019e7c7` after PR #6 merged: R-004 completed, needs.md owner names shortened. 0.20 (D36, D37, approved by Ivan 2026-12-16): R-162–R-170 approved, R-171 split from R-040, R-172–R-175 added, sections reordered into execution order.** Do in order unless deps say otherwise. Sizes: S ≤ half a day, M ≈ 1–2 days, L ≈ 3–5 days. ★ = first playable. Each task ends green on `cargo fmt --check`, clippy -D warnings, `cargo test`.
 
 ## Overview
 
@@ -10,29 +10,32 @@ Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds P11–P16 (D22/D23). 
 | P1 Window and first pixels | R-010…R-014 (5) | lit cube on a grid plane |
 | P2 First playable: capsule on a plane | R-020…R-025 (6) | capsule walks on a plane (R-025) |
 | P3 Debug, tuning, diagnostics | R-030…R-034 (5) | live tuning + stats + frame/alloc overlay |
-| P4 Physics and controller core | R-040…R-046 (7) | walk the real level: slopes, stairs |
+| P4 Physics and controller core | R-040…R-046 + R-171 (8) | walk the real level: slopes, stairs; R-171 Rapier query allocation check right after R-040 (D37) |
+| P11 Customizable character core (D22) | R-110…R-114 (5) | generic MoveSet runtime, momentum rules, hot-reload profile; **R-110, R-112, R-113 land before R-050** |
 | P5 Base moves | R-050…R-055 (6) | jump, slide, crouch, cameras |
 | P6 Parkour moves | R-060…R-069 (10) | full parkour moveset |
 | P7 Test range and workflow | R-070…R-075 (6) | complete test range, replays |
-| P8 Rendering completeness | R-080…R-085 (6) | shadows, glTF, hot reload, GPU timings |
-| P9 Audio and animation basics | R-090…R-095 (6) | sounds, skinned sample model |
-| P10 Polish and milestone gate | R-100…R-102 (3) | milestone sign-off; **executes after P11–P15** |
-| P11 Customizable character core (D22) | R-110…R-114 (5) | generic MoveSet runtime, momentum rules, hot-reload profile; **R-110, R-112, R-113 land before R-050** |
 | P12 Reference moves: feel, air dash, wall runs (D23) | R-115…R-123 (9) | feel.ron feel, curved walls, air dash, boost pads, flourish events |
+| P8 Rendering completeness | R-080…R-085 (6) | shadows, glTF, hot reload, GPU timings |
+| P9 Audio and animation basics (+ R-096, R-156, R-157) | R-090…R-096, R-156, R-157 (9) + R-176 proposed | sounds, skinned sample model, player model import, normal map, cutout hair |
 | P13 Camera, animation feel, FX (D23) | R-125…R-129 (5) | elastic camera, roll, shake, speed lines, trails, dust, lean + IK |
 | P14 Grey-box look (D23) | R-134…R-136 (3) | 1 m / 4 m grid, flat sky + fog, crease AO, neon accents |
 | P15 Feel course, checks, sign-off (D23) | R-140…R-143 (4) | feel course scene, F1–F10 checks, Ivan's feel pass, perf gate |
+| P10 Polish and milestone gate | R-100…R-102 (3) | milestone 1 sign-off; **executes after P11–P15** |
+| P18 Combat sim core (D37) | R-162…R-164 (3) | frame clock, frame tables, analytic hit volumes, hitstop, target dummy; may start before R-142 |
 | P16 STRETCH: rail interactables | R-150…R-155 (6) | approved stretch after R-142 (D24): R-150, R-151 swing bar, R-153 zipline, R-155; deferred: R-152 pole, R-154 pipe slide |
-| P9 add-on (0.5) | R-096 (1) | player model import + validation |
-| P9 add-on (0.6, D28) | R-156, R-157 (2) | normal-mapped skinned shader + tangent import; cutout hair + alpha-tested shadows |
 | P15 add-on (0.5, D26) | R-144 (1) | ghost-run overlay, only after R-142 sign-off |
 | P17 Hair (0.10, D34) | R-160, R-161 (2) | R-160 spring-bone hair, after R-142; R-161 GPU strand hair prototype, post-milestone, deferred |
+| P19 Game UI layer (D36) | R-172…R-175 (4) | HUD, title, pause, settings, confirm; gamepad focus; world markers on the dummy; after R-142 |
+| P18 Combat and AI (D37) | R-165…R-170 (6) | lock-on, NPC controllers, enemy FSMs + tokens, flow field, perches, projectiles, combat arena budget gate; milestone 2, after R-142 |
 
-**Totals: 107 tasks = 69 (0.3) + 26 core new (P11–P15) + 6 STRETCH (P16) + 2 (0.5: R-096, R-144) + 2 (0.6: R-156, R-157) + 2 (0.10: R-160, R-161).** Core = 99 (95 + R-096 + R-144 + R-156 + R-157). P16: 4 approved stretch, 2 deferred. P17: R-160 approved after R-142, R-161 deferred.
+**Totals (0.22): 121 tasks = 107 (through 0.19) + 9 combat (P18, R-162–R-170, D37) + 1 Rapier allocation check (R-171, D37) + 4 game UI (P19, R-172–R-175, D36).** Of the 107: 99 core (incl. R-096, R-144, R-156, R-157), 6 STRETCH (P16: 4 approved stretch, 2 deferred), 2 hair (P17: R-160 after R-142, R-161 deferred). Done: 10 (R-001–R-010).
 
-Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the gate). P8 rest and P9 (+ R-096, + R-156, R-157) are the "real engine" basics. P10 closes (R-100 engine defaults, R-102 acceptance). R-144 (ghost overlay) runs after R-142 sign-off and is not a gate for R-102. P16 approved stretch (R-150, R-151, R-153, R-155) runs after R-142 and is outside the milestone gate; R-152 and R-154 are deferred. P17: R-160 (spring-bone hair) runs after R-142 and is outside the milestone gate; R-161 (GPU strand hair prototype) is post-milestone and deferred.
+R-176 (P9, hero skinning and shadow GPU cost on the M1) is **proposed, awaiting Ivan** and not counted in the 121.
 
-**Execution order:** P0–P4, then R-110, R-112, R-113 (they must exist before R-050), P5–P9 interleaved with P11–P15 by deps, P10 last. Ids are not renumbered; deps are the source of truth.
+Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the gate). P8 rest and P9 (+ R-096, + R-156, R-157) are the "real engine" basics. P10 closes (R-100 engine defaults, R-102 acceptance). R-144 (ghost overlay) runs after R-142 sign-off and is not a gate for R-102. P16 approved stretch (R-150, R-151, R-153, R-155) runs after R-142 and is outside the milestone gate; R-152 and R-154 are deferred. P17: R-160 (spring-bone hair) runs after R-142 and is outside the milestone gate; R-161 (GPU strand hair prototype) is post-milestone and deferred. **0.20 (D36, D37):** R-171 runs right after R-040. P18 combat sim core (R-162–R-164) may run before R-142 once its deps are done. P19 game UI (R-172–R-175) and the rest of P18 (R-165–R-170, milestone 2) run after the R-142 sign-off. None of these is a gate for R-102.
+
+**Execution order (0.20):** P0–P3, P4 with R-171 right after R-040, P11 (R-110, R-112, R-113 must exist before R-050), P5, P6, P7, P12, P8, P9, P13, P14, P15 up to the R-142 feel sign-off, P10 milestone gate; then P18 combat sim core (R-162–R-164, allowed earlier), P16 stretch, R-144, P17; then P19 game UI (R-172–R-175); then P18 combat and AI (R-165–R-170). The sections below follow this order. Ids are not renumbered; deps are the source of truth.
 
 ## P0 — Scaffold
 
@@ -106,7 +109,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-002, R-006
 - Accept: `cargo build --release` uses lto fat, 1 codegen unit, panic abort (a test reads the resolved profile); `cargo test` runs on macOS and Linux with the default test profile (unwind); lto fat vs thin build time and runtime difference recorded in the task notes; tier-1 job green. From R-007 (N13): `perf/baseline.ron` is still the empty scaffold (`queries: {}, sizes: {}`); fill its `sizes` table with the §4.1 sizes here. The `queries` counts are filled by the first task that counts queries. From R-008 (N10): a Miri job next to tier-1 runs `cargo +nightly miri test -p rinne --test scopes`. From the alignment review: `perf.sh` builds with the config flags plus the align flag, and the run-mode test checks both
 - Perf: any later PR that changes a §4.1 size edits the table in the same PR
-- Note: One cold `cargo build --release -p test-a16277` on an M1 Pro (10 cores, load 8.9 to 13.2) on 2026-12-16. Fat wall 15.91 s, user 26.58 s. Thin wall 13.90 s, user 28.57 s. The game rustc line was `opt-level=3`, `panic=abort`, `codegen-units=1`, `target-cpu=apple-m1`, and `lto=fat` or `lto=thin`. One sample each, and user time went the other way, so the 2 s wall gap is not a build-time result. `arena_alloc` median 2.4755 µs fat and 2.4611 µs thin per 1024 allocs (2.42 ns and 2.40 ns each), 30 samples, warm-up 1 s, measurement 3 s. The 95 % intervals overlap. No measurable runtime difference. Capacity freeze stays with R-046. Cargo forces unwind for `cargo test` and `cargo test --release`, so the bench profile does not set `panic`. A §4.1 row marked ≤ is a ceiling. The task that adds that type asserts `size_of::<T>() <= N`. An exact row asserts `size_of::<T>() == N`.
+- Note: One cold `cargo build --release -p test-a16277` on an M1 Pro (10 cores, load 8.9 to 13.2) on 2026-12-16. Fat wall 15.91 s, user 26.58 s. Thin wall 13.90 s, user 28.57 s. The game rustc line was `opt-level=3`, `panic=abort`, `codegen-units=1`, `target-cpu=apple-m1`, and `lto=fat` or `lto=thin`. One sample each, and user time went the other way, so the 2 s wall gap is not a build-time result. `arena_alloc` median 2.4755 µs fat and 2.4611 µs thin per 1024 allocs (2.42 ns and 2.40 ns each), 30 samples, warm-up 1 s, measurement 3 s. The 95 % intervals overlap. No measurable runtime difference. Capacity freeze stays with R-046. Cargo forces unwind for `cargo test` and `cargo test --release`, so the bench profile does not set `panic`. A §4.1 row marked ≤ is a ceiling. The task that adds that type asserts `size_of::<T>() <= N`. An exact row asserts `size_of::<T>() == N`. Optional follow-ups from the PR #12 review: the Miri job runs on floating `nightly` (pin a dated nightly if it starts flaking) and does not run Tree Borrows (`-Zmiri-tree-borrows`, about 30 s more); a killed `resolved_release_profile` test leaves `/tmp/rinne-profile-<pid>` behind; the `Box<dyn` scan misses type aliases (`type B<T: ?Sized> = Box<T>; B<dyn Send>`), a comment before `<` (`Box/*c*/<dyn Send>`), and a nested block comment.
 
 ## P1 — Window and first pixels
 
@@ -117,7 +120,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-003, R-004
 - Accept: Empty window opens on macOS; resize/close work; Retina scale logged. Budgets are validated when the config loads: `MemBudgets::check()` runs from `EngineConfig::load_or_create`, and a value out of range (for example `frame_arena_kib` of 0 or `u32::MAX`, which today panics at startup with a bare "out of memory") prints `path: field: value out of range` and exits 1 instead of panicking
 - Perf: the winit callback adds no allocation per event after warm-up (counted, informational)
-- Note: The window is a real winit window. `rinne::run` owns the event loop with `ControlFlow::Wait`. `Ctx` holds `config`, `window`, `mem`, and `diag`. `MemBudgets::check` runs from `load_or_create` and from `run` before `Arenas::from_budgets`. Each window side must be in `1..=16_384`; `load_or_create` and `run` reject any other side before the window opens. `PlatformEvent` has no `Input` variant yet (R-022). There is no cursor grab. `WindowConfig` is `title` and `size`. `vsync` and `fullscreen` arrive in R-011 with the surface. `Game::ui`, the other `Ctx` fields, and the phase loop are later tasks.
+- Note: The window is a real winit window. `rinne::run` owns the event loop with `ControlFlow::Wait`. `Ctx` holds `config`, `window`, `mem`, and `diag`. `MemBudgets::check` runs from `load_or_create` and from `run` before `Arenas::from_budgets`. Each window side must be in `1..=16_384`; `load_or_create` and `run` reject any other side before the window opens. `PlatformEvent` has no `Input` variant yet (R-022). There is no cursor grab. `WindowConfig` is `title` and `size`. `vsync` and `fullscreen` arrive in R-011 with the surface. `Game::ui`, the other `Ctx` fields, and the phase loop are later tasks. On Linux, tests and the test game run under `xvfb-run -a` (CI installs `xvfb` and `libxkbcommon-x11-0`); the Linux close test sends `WM_DELETE_WINDOW` to the window over X11 itself, so it needs no window manager. Optional follow-ups from the PR #13 review: N8, `read_until` in `games/test-a16277/tests/window.rs` rescans the buffer and the pid is unused on Linux (cosmetic); N9, the test's X11 loader leaks the display if a symbol lookup fails after `XOpenDisplay`; N10, no test catches a double `shutdown`: removing the once-only guard in `shutdown_once` still passes the suite (the engine is correct).
 
 ### R-011 wgpu surface + clear · S
 - Goal: Device, surface, present clear colour, resize, vsync. Pin `wgpu` 30, the major `egui-wgpu` 0.38 depends on, so the tree has one `wgpu`. Move to 31 when an `egui-wgpu` release depends on it.
@@ -231,7 +234,15 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - API: physics.md all
 - Deps: R-021
 - Accept: Unit tests: ray/shape cast against a box return correct toi/normal; only the physics module imports `rapier3d`, and `parry` / `na` are that crate's re-exports
-- Perf: allocs per query measured with the counting allocator (performance.md §11 item 1): 0 required, or a documented exception with the count and the workaround; `QueryScratch` reused; replace the µs targets in performance.md §2.2 and §7.2 with measured values (ray ≤ 1, capsule cast ≤ 5, overlap ≤ 3, contacts ≤ 8 µs on the range)
+- Perf: `QueryScratch` reused; replace the µs targets in performance.md §2.2 and §7.2 with measured values (ray ≤ 1, capsule cast ≤ 5, overlap ≤ 3, contacts ≤ 8 µs on the range). Allocs per query are measured and fixed in R-171 (split out 2026-12-16, D37)
+
+### R-171 Rapier query allocation check and fix · S
+- Status: approved 2026-12-16 (D37, Q10); split out of R-040 as its own early task, right after R-040 and before R-042
+- Goal: measure heap allocations per physics query with the counting allocator (performance.md §11 item 1) for ray, capsule and sphere `shape_cast`, `overlap_any`, `contacts` and sensor moves on the range-like scene; if a query allocates, switch to a traversal that takes a caller-provided stack (`QueryScratch`) or call parry's BVH directly, inside the physics module
+- API: physics.md `Queries`, `QueryScratch`; performance.md §11 item 1
+- Deps: R-040, R-006
+- Accept: a counting-allocator test runs 10,000 of each query kind after warm-up and asserts 0 allocations per query; the per-query allocation counts before the fix are written into performance.md §11 item 1 (review-box spike reference: capsule `cast_shape` about 4 allocations per call, moving 18 sensor capsules + `detect_collisions` 16 per call, rays and overlaps 0, rapier3d 0.36.1); query results are unchanged (R-040 unit tests still pass)
+- Perf: 0 allocations per query and per tick (S11); no query slower than before the fix by more than the R-007 gate (+10 %)
 
 ### R-041 Level v0 + hot reload · M
 - Goal: LevelDesc (Box, Ramp, Stairs, Cylinder, Group, Repeat), load→meshes+colliders, file watch reload
@@ -274,6 +285,43 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-045
 - Accept: `cargo test` runs walk/slope/step scenarios headless on macOS + Linux CI. With feature `tracy`, the zero-alloc warm-up hits every `scope!` call site first: the Tracy location allocates once on first use. Capacity-freeze check (moved from R-006): `tooling::testing::assert_zero_alloc_ticks` snapshots every `Scratch`/`Vec` capacity registered with `Freeze` after warm-up and requires equality at the end (performance.md §7.1). Deferred from R-006 (N2): a nested `NoAllocGuard` whose drop sees a violation sets the guard depth to 0, which disarms the outer guard; if the inner panic is caught, the outer guard no longer detects anything. Fix it here if nested guards are used after a caught failure: restore the depth from before the inner guard and exclude the panic allocation another way. Deferred from R-006 (N7): `thread_stats` has no total across tags and no reset, and `AllocStats` has no `PartialEq` or `Sub`, so callers diff snapshots by hand; add them here or in R-008 if needed
 - Perf: `Sim::step` passes `assert_zero_alloc_ticks` on every scenario (warm-up 240 ticks); `perf/baseline.ron` records queries per scenario; trace and recorder buffers are pre-reserved
+
+## P11 — Customizable character core (D22)
+
+### R-110 Move / MoveSet traits + generic tick · L
+- Goal: `rinne::character` runtime: `Move`, `MoveSet`, `CharCore`, `Controller<M>`, `MoveCtx`, `Senses` (probe cache), `CoreTimers`/`Buffered`/`CdSlot`, generic `tick`; no concrete move in the module
+- API: character.md "Move runtime (D22)"
+- Deps: R-042, R-043, R-005
+- Accept: A test `MoveSet` with two toy moves (Walk, Hop) runs under `tick`: priority order respected, `Instant` entry chains, forced `Flow::To` works, `exit` is called once per change; a grep test fails if `rinne::character` names `WallRun`, `Dash` or `Ladder`
+- Perf: `tick` allocates 0 (`assert_zero_alloc`); no `Box<dyn>`; each `Senses` probe runs at most once per tick (counter-asserted); `MoveCtx` is 2 refs + scalars (no clone); bench `tick_generic` ≤ 0.02 ms for the toy set
+
+### R-111 Profile<T>: load, compile, hot reload, editor panel · M
+- Goal: overrides-only RON profile on top of engine defaults, compiled between ticks; editor panel with "differs from default" marks
+- API: config.md `load_profile`, `apply_profile`; character.md `Profile<T>`; ui.md Tuning panel
+- Deps: R-110, R-032
+- Accept: Edit `profiles/feel.ron` while running: change visible within 1 s (S6); a parse or range error keeps the old profile and shows path:line; a missing profile = engine defaults; Save writes only differing fields
+- Perf: apply = struct move + ≤ 2 KiB copy at a tick boundary; the tick after a reload allocates 0 (`assert_zero_alloc`); profile ≤ 2 KiB asserted
+
+### R-112 Momentum rule table · S
+- Goal: `Momentum` enum and `Rule` table applied by the runtime on every mode change, default Keep
+- API: character.md "Momentum rules"; feel.md §3 table
+- Deps: R-110
+- Accept: Unit tests per variant (Keep, Scale, Floor, Cap, Redirect, Set); a rule from→to is looked up once per change; a table above 64 rules fails the profile compile; replay hash changes only when the table changes
+- Perf: `ArrayVec<Rule, 64>` (≤ 1.6 KiB), linear scan over ≤ 24 typical rules only on a mode change (not per tick)
+
+### R-113 moveset! macro + ParkourSet shell · M
+- Goal: `moveset!` generates `Mode`, `ORDER`, dispatch and size asserts; `ParkourSet` declared with the moves that exist so far (adds one line per later move)
+- API: character.md `moveset!`; parkour.md `ParkourSet`
+- Deps: R-110
+- Accept: Compile-test: a game crate defines `MyMoves` = parkour moves + one custom `Move` with 3 lines of composition; removing `WallRun` from the list compiles and the move never triggers; `Mode` ≤ 112 B assert fails the build if a state outgrows it
+- Perf: dispatch is a `match` on the enum (no vtable); bench `parkour_tick` identical to a hand-written match within noise (A/B script R-007)
+
+### R-114 Sim<M> generic harness · S
+- Goal: `Sim`, `Replay`, scenarios generic over `M: MoveSet`; replay stores profile name + hash
+- API: tooling.md `Sim<M>`
+- Deps: R-046, R-113
+- Accept: R-075 scenarios compile unchanged against `Sim<ParkourSet>`; a replay recorded with profile A refuses (with a clear message) to run under profile B unless forced
+- Perf: no per-step allocation (`Sim::step` under `assert_zero_alloc`); trace buffer pre-reserved
 
 ## P5 — Base moves
 
@@ -422,6 +470,71 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: `cargo test` covers all moves in movement.md; CI green on macOS + Linux
 - Perf: every scenario runs under `assert_zero_alloc_ticks` and its query count is checked against `perf/baseline.ron` (+10 % allowed, update with a reason)
 
+## P12 — Reference moves: feel, air dash, wall runs (D23)
+
+### R-115 Ground, air and jump feel · M
+- Goal: movement.md §4.1: heading turn rate, air steering, overspeed decay, auto_run, jump apex hang, all in the feel profile
+- API: `GroundTun`, `AirTun`, `JumpTun` 0.4 fields; feel.md §2.1–2.2
+- Deps: R-051, R-111, R-112
+- Accept: Feel checks F1–F3 pass on `feel.ron`: steady 8.0 ±3 % m/s (ref 01 0:15); 90 % speed in ≤ 0.2 s (ref 02 0:24); jump apex 2.6 ±0.1 m, airtime 1.1–1.3 s (ref 02 0:12–0:14); engine-default zones Z1–Z11 still pass
+- Perf: 0 new queries; added step cost ≤ 0.01 ms; scenario runs under `assert_zero_alloc_ticks`
+
+### R-116 Landing classes 0.4 and landing roll · S
+- Goal: movement.md §5.5/§4.1: soft ≤ 10, free zone 10–11.5, hard ≥ 11.5 m/s; roll window 0.25 s, 100 % speed kept, roll pops to run, `RollIn` flourish hook
+- API: `LandTun`, `Landed(LandKind)`; feel.md §2.3
+- Deps: R-052, R-115
+- Accept: Drop from Z9 tower: hard landing with penalty (ref 01 0:25–0:26); same drop with roll in the window keeps 100 % speed and returns to run (ref 01 0:31; 05 0:09); a roll pressed 0.30 s early does nothing; F7 roll row passes
+- Perf: 0 new queries (reuses the landing probe); roll buffer is a timer in `CoreTimers`
+
+### R-117 Level entries: ArcWall, Pad, accent field · M
+- Goal: level.md `ArcWall` (7.5° facets, mesh and collider from one table), `Pad` (sensor volume), optional `accent`, `SensorKind::BoostPad`
+- API: level.md 0.4 entries; physics.md `SensorKind`
+- Deps: R-041, R-040
+- Accept: A 90° concave and a 90° convex ArcWall (R = 6 m) load, render and collide with matching numbers; hot reload keeps the player; ≤ 48 colliders per 360°; a validation error for radius ≤ 0 shows path
+- Perf: load adds 0 steady-state allocations; collider chain pre-reserved from the description; stress level load ≤ 140 ms (level.md)
+
+### R-118 Wall run 0.4: gravity curve, entry window, kick · M
+- Goal: movement.md §5.9 0.4: three-phase gravity (arc 0.35, plateau, smoothstep to 1.0 at τ=1), entry window 20–45°, entry kick ≥ 60° with jump, speed floor (never reduces speed), `wallrun.fall_exit_vy`
+- API: `WallRunTun` 0.4; feel.md §2.4
+- Deps: R-065, R-111, R-112, R-115
+- Accept: F4: entry at 30° gives 1.8–2.4 s of wall run with speed loss ≤ 5 % (ref 02 0:04–0:07); the character rises along an arc then plateaus then drops (compare the three phases with 02 0:04–0:07 frame by frame); entry at 15° or 60° is rejected as specified; wall-jump chain of 5 works (ref 03 0:43–0:47)
+- Perf: ≤ 2 rays per tick on straight walls (unchanged); no per-tick allocation
+
+### R-119 Curved-wall follow · M
+- Goal: movement.md §5.9 curved walls: per-tick inward ray, ±20° fan rays, look-ahead ray, normal smoothing, max turn rate; redirect, not scale
+- API: `Detect::wall_follow`; `WallFollowRays` counter
+- Deps: R-118, R-117
+- Accept: F5: 20/20 scripted runs along a concave and a convex R = 6 m ArcWall complete the arc and exit with ≥ 95 % entry speed (ref 04 0:52–0:56; 06 0:32–0:35); a wall that turns faster than `max_turn_rate` ends the run into Airborne with momentum; debug draw shows the normal and rays
+- Perf: ≤ 4 rays per tick (`WallFollowRays` ≤ 4, counter-asserted), total queries ≤ 28 typical; 0 allocations; T3 row stays ≤ 0.12 ms
+
+### R-120 Air dash move · M
+- Goal: movement.md §5.15 `Mode::Dash`: linear speed profile, 4.5 m in 0.16 s, flat vertical default (`dash.vertical = Flat`, approved D27; `CameraPitch` stays a tunable option), 1 charge, refill on Ground/WallRun/WallJump/Ledge, cooldown 0.25 s; `Action::Dash`
+- API: parkour.md `AirDash` move, `DashState`, `DashTun`; input.md `Action::Dash`
+- Deps: R-051, R-112, R-113, R-118
+- Accept: F6: 4.5 m ±2 % in open air at 60 and 120 Hz, duration 0.16 s ±1 tick (our own design: no reference clip; the feel reads as a short burst like the boost exit in 04 0:24–0:27); exit speed ≥ 9.0 m/s; the charge is spent and refilled as specified
+- Perf: 0 queries when the path is clear except the one forward sweep per tick (≤ 1); `DashState` ≤ 32 B asserted; 0 allocations
+
+### R-121 Air dash interactions and tests · M
+- Goal: dash into a wall within 10–60° attaches to a wall run (≤ 2 ticks), head-on bumps, ceiling clamp, ledge grace, dash-to-wall-jump chain
+- API: movement.md §5.15 tests list
+- Deps: R-120, R-063, R-066, R-119
+- Accept: Scenario tests per the movement.md §5.15 list at 60 and 120 Hz, all green; dash at 30° into a wall → WallRun within 2 ticks with speed ≥ exit speed; Z13 (air dash gaps) completes; replay of the chain is deterministic
+- Perf: scenarios under `assert_zero_alloc_ticks`; query counts in `perf/baseline.ron` (≤ +10 %)
+
+### R-122 Boost pad · S
+- Goal: movement.md §5.16: pad sensor → `Redirect` to pad dir + `Floor(pad speed)`, lift, `BoostPad` event, overspeed decays back to run speed
+- API: `SensorKind::BoostPad`, `MovementEvent::BoostPad`, `PadTun`
+- Deps: R-117, R-112
+- Accept: Z14: running over a pad adds speed along the pad dir and lift per level data (ref 01 0:07, 0:16, 0:36); boosted speed bleeds to 8.0 at 1.5 m/s² (ref 04 0:24–0:27); an air pad works the same; the event carries pad id
+- Perf: pad overlap is an AABB test inside the sensor loop (0 queries); T5 ≤ 0.02 ms with 8 sensors
+
+### R-123 AnimBridge and flourish slots · M
+- Goal: animation.md Part 3: `AnimBridge`, `FlourishSlot` (JumpFlip, DashTwist, VaultFlip, WallExitSpin, RollIn) as procedural rotations on the visual root, new events AirDashStart/End, BoostPad, Custom
+- API: animation.md `AnimBridge`, `AnimOut`, `FlourishRule`
+- Deps: R-050, R-116, R-120
+- Accept: A leap with predicted airtime ≥ 0.7 s plays JumpFlip (ref 04 0:37–0:39; 05 0:08–0:09); dash plays DashTwist; rolled landing plays RollIn; flourishes never change the sim replay hash (S10 test, Placeholder vs flourishes on)
+- Perf: `AnimOut` Copy ≤ 160 B on the stack; presentation RNG separate from sim; 0 allocations; bridge update ≤ 0.02 ms
+
 ## P8 — Rendering completeness
 
 ### R-080 Shadow map · M
@@ -511,8 +624,8 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Goal: data-only player visual: `assets/character.ron` names the GLB, clip map and bone map; a debug-build subcommand `validate-character <file.glb>` (feature `dev`) checks the model against [character-model.md](character-model.md) §2 and §4 and prints a report
 - API: character-model.md `CharacterDesc`, validator checks; animation.md `MAX_JOINTS`
 - Deps: R-092, R-093, R-095
-- Accept: swapping the model or the stand-in is a change of `character.ron` (or the GLB file) and needs no code change; the validator fails with a named check on: > 128 joints (D34; was 64), > 4 weights per vertex, height outside 1.80 m ±5 %, non-unit scale, wrong facing, missing required bone or socket, forbidden extension (incl. KHR_mesh_quantization and EXT_meshopt_compression), missing minimum clip (`idle`, `walk`, `run`, `jump_start`, `fall`, `land`), **0.6 (D28): > 40,000 triangles, > 2 materials, texture > 2048², a normal map without `TANGENT`, a cutout hair material that is not `alphaMode` MASK + `doubleSided`, `alphaMode` BLEND on any material**; warns on missing full-set clips and non-PNG images; prints an info note when triangles < 30,000 (below the 30–40k target). Unit tests use one fixture per error. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record
-- Perf: validator is offline (no runtime cost); skinned model load ≤ 50 ms including PNG decode of 2 × 2048² (measure; if PNG decode alone exceeds it, record the number and raise it here with a reason); the model stays inside the D28 character budget (≤ 40k tris, ≤ 2 materials, ≤ 2048² textures); textures are decoded, uploaded and released one at a time (CPU cache ≤ 32 MiB, performance.md §3.3)
+- Accept: swapping the model or the stand-in is a change of `character.ron` (or the GLB file) and needs no code change; the validator fails with a named check on: > 128 joints (D34; was 64), > 4 weights per vertex, height outside 1.80 m ±5 %, non-unit scale, wrong facing, missing required bone or socket, forbidden extension (incl. KHR_mesh_quantization and EXT_meshopt_compression), missing minimum clip (`idle`, `walk`, `run`, `jump_start`, `fall`, `land`), **0.6 (D28): > 2 materials, texture > 2048², a normal map without `TANGENT`, a cutout hair material that is not `alphaMode` MASK + `doubleSided`, `alphaMode` BLEND on any material**; warns on missing full-set clips and non-PNG images; reports the triangle count with no triangle limit (D38; the 40k error and the 30k note are gone). Unit tests use one fixture per error. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record. Runs on CesiumMan-format and on the CC0 stand-in (which needs a bone-name map); its output goes into the R-142 record
+- Perf: validator is offline (no runtime cost); skinned model load ≤ 50 ms including PNG decode of 2 × 2048² (measure; if PNG decode alone exceeds it, record the number and raise it here with a reason); the model stays inside the character budget (no LOD0 triangle cap, D38; ≤ 2 materials, ≤ 2048² textures); textures are decoded, uploaded and released one at a time (CPU cache ≤ 32 MiB, performance.md §3.3)
 
 ### R-156 Normal-mapped skinned shader + tangent import · M
 - Status: 0.6, D28 (extends D6, does not overturn it)
@@ -530,128 +643,13 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: the heroine's hair cards render with soft MSAA edges and holes where the alpha is below the cutoff; hair seen from behind, from the side and while the camera orbits shows no sorting artifacts (no cards popping in front of or behind others as the view changes); the hair casts a hair-shaped shadow, not solid quads; with MSAA off the hair falls back to a hard alpha test and still renders correctly; a BLEND material fails to load with a named error; sim unchanged
 - Perf: 0 allocations per frame; `GpuCreations` = 0 in steady state; G10 (hair) ≤ 0.05 ms GPU p99; shadow pass G1 ≤ 0.43 ms incl. the hair caster; hero adds ≤ 4 draw calls (body + hair in opaque and shadow), total ≤ 150; GPU total ≤ 4.0 ms (plan 3.59 ms, measured in R-084/R-143 style runs with the hero)
 
-## P10 — Polish and milestone gate
-
-### R-100 Feel pass · M
-- Goal: Tune the **engine defaults** (no profile) on the range with Ivan; save tuning.ron. The feel profile is tuned in R-142
-- API: Tunables
-- Deps: R-075
-- Accept: Ivan signs off feel; defaults updated in movement.md
-
-### R-101 Windows build check · S
-- Goal: CI or manual Windows build + run
-- API: —
-- Deps: R-070
-- Accept: `cargo run -p test-a16277` works on Windows (logged once)
-
-### R-102 Milestone acceptance run · S
-- Goal: Walk the goals.md checklist
-- API: —
-- Deps: all core tasks (P0–P15; P16 only if picked)
-- Accept: Every criterion in goals.md checked with evidence (video/replay file), including feel goals S19–S26 (R-141 report)
-- Perf: performance.md §2.2 and §2.3 filled with measured numbers (incl. rows F9, G6–G8); S11–S18 checked with evidence. The tier-3 run checks `scope_overhead` ≤ 50 ns on aarch64 macOS. R3: the aarch64 clock does two u64 divisions per read; check that if `scope_overhead` on the Mac comes close to 50 ns. Hosted Linux is not that gate: the x86 path is two `Instant` reads and measured about 50 ns in CI and higher on a loaded box
-
-## P11 — Customizable character core (D22)
-
-### R-110 Move / MoveSet traits + generic tick · L
-- Goal: `rinne::character` runtime: `Move`, `MoveSet`, `CharCore`, `Controller<M>`, `MoveCtx`, `Senses` (probe cache), `CoreTimers`/`Buffered`/`CdSlot`, generic `tick`; no concrete move in the module
-- API: character.md "Move runtime (D22)"
-- Deps: R-042, R-043, R-005
-- Accept: A test `MoveSet` with two toy moves (Walk, Hop) runs under `tick`: priority order respected, `Instant` entry chains, forced `Flow::To` works, `exit` is called once per change; a grep test fails if `rinne::character` names `WallRun`, `Dash` or `Ladder`
-- Perf: `tick` allocates 0 (`assert_zero_alloc`); no `Box<dyn>`; each `Senses` probe runs at most once per tick (counter-asserted); `MoveCtx` is 2 refs + scalars (no clone); bench `tick_generic` ≤ 0.02 ms for the toy set
-
-### R-111 Profile<T>: load, compile, hot reload, editor panel · M
-- Goal: overrides-only RON profile on top of engine defaults, compiled between ticks; editor panel with "differs from default" marks
-- API: config.md `load_profile`, `apply_profile`; character.md `Profile<T>`; ui.md Tuning panel
-- Deps: R-110, R-032
-- Accept: Edit `profiles/feel.ron` while running: change visible within 1 s (S6); a parse or range error keeps the old profile and shows path:line; a missing profile = engine defaults; Save writes only differing fields
-- Perf: apply = struct move + ≤ 2 KiB copy at a tick boundary; the tick after a reload allocates 0 (`assert_zero_alloc`); profile ≤ 2 KiB asserted
-
-### R-112 Momentum rule table · S
-- Goal: `Momentum` enum and `Rule` table applied by the runtime on every mode change, default Keep
-- API: character.md "Momentum rules"; feel.md §3 table
-- Deps: R-110
-- Accept: Unit tests per variant (Keep, Scale, Floor, Cap, Redirect, Set); a rule from→to is looked up once per change; a table above 64 rules fails the profile compile; replay hash changes only when the table changes
-- Perf: `ArrayVec<Rule, 64>` (≤ 1.6 KiB), linear scan over ≤ 24 typical rules only on a mode change (not per tick)
-
-### R-113 moveset! macro + ParkourSet shell · M
-- Goal: `moveset!` generates `Mode`, `ORDER`, dispatch and size asserts; `ParkourSet` declared with the moves that exist so far (adds one line per later move)
-- API: character.md `moveset!`; parkour.md `ParkourSet`
-- Deps: R-110
-- Accept: Compile-test: a game crate defines `MyMoves` = parkour moves + one custom `Move` with 3 lines of composition; removing `WallRun` from the list compiles and the move never triggers; `Mode` ≤ 112 B assert fails the build if a state outgrows it
-- Perf: dispatch is a `match` on the enum (no vtable); bench `parkour_tick` identical to a hand-written match within noise (A/B script R-007)
-
-### R-114 Sim<M> generic harness · S
-- Goal: `Sim`, `Replay`, scenarios generic over `M: MoveSet`; replay stores profile name + hash
-- API: tooling.md `Sim<M>`
-- Deps: R-046, R-113
-- Accept: R-075 scenarios compile unchanged against `Sim<ParkourSet>`; a replay recorded with profile A refuses (with a clear message) to run under profile B unless forced
-- Perf: no per-step allocation (`Sim::step` under `assert_zero_alloc`); trace buffer pre-reserved
-
-## P12 — Reference moves: feel, air dash, wall runs (D23)
-
-### R-115 Ground, air and jump feel · M
-- Goal: movement.md §4.1: heading turn rate, air steering, overspeed decay, auto_run, jump apex hang, all in the feel profile
-- API: `GroundTun`, `AirTun`, `JumpTun` 0.4 fields; feel.md §2.1–2.2
-- Deps: R-051, R-111, R-112
-- Accept: Feel checks F1–F3 pass on `feel.ron`: steady 8.0 ±3 % m/s (ref 01 0:15); 90 % speed in ≤ 0.2 s (ref 02 0:24); jump apex 2.6 ±0.1 m, airtime 1.1–1.3 s (ref 02 0:12–0:14); engine-default zones Z1–Z11 still pass
-- Perf: 0 new queries; added step cost ≤ 0.01 ms; scenario runs under `assert_zero_alloc_ticks`
-
-### R-116 Landing classes 0.4 and landing roll · S
-- Goal: movement.md §5.5/§4.1: soft ≤ 10, free zone 10–11.5, hard ≥ 11.5 m/s; roll window 0.25 s, 100 % speed kept, roll pops to run, `RollIn` flourish hook
-- API: `LandTun`, `Landed(LandKind)`; feel.md §2.3
-- Deps: R-052, R-115
-- Accept: Drop from Z9 tower: hard landing with penalty (ref 01 0:25–0:26); same drop with roll in the window keeps 100 % speed and returns to run (ref 01 0:31; 05 0:09); a roll pressed 0.30 s early does nothing; F7 roll row passes
-- Perf: 0 new queries (reuses the landing probe); roll buffer is a timer in `CoreTimers`
-
-### R-117 Level entries: ArcWall, Pad, accent field · M
-- Goal: level.md `ArcWall` (7.5° facets, mesh and collider from one table), `Pad` (sensor volume), optional `accent`, `SensorKind::BoostPad`
-- API: level.md 0.4 entries; physics.md `SensorKind`
-- Deps: R-041, R-040
-- Accept: A 90° concave and a 90° convex ArcWall (R = 6 m) load, render and collide with matching numbers; hot reload keeps the player; ≤ 48 colliders per 360°; a validation error for radius ≤ 0 shows path
-- Perf: load adds 0 steady-state allocations; collider chain pre-reserved from the description; stress level load ≤ 140 ms (level.md)
-
-### R-118 Wall run 0.4: gravity curve, entry window, kick · M
-- Goal: movement.md §5.9 0.4: three-phase gravity (arc 0.35, plateau, smoothstep to 1.0 at τ=1), entry window 20–45°, entry kick ≥ 60° with jump, speed floor (never reduces speed), `wallrun.fall_exit_vy`
-- API: `WallRunTun` 0.4; feel.md §2.4
-- Deps: R-065, R-111, R-112, R-115
-- Accept: F4: entry at 30° gives 1.8–2.4 s of wall run with speed loss ≤ 5 % (ref 02 0:04–0:07); the character rises along an arc then plateaus then drops (compare the three phases with 02 0:04–0:07 frame by frame); entry at 15° or 60° is rejected as specified; wall-jump chain of 5 works (ref 03 0:43–0:47)
-- Perf: ≤ 2 rays per tick on straight walls (unchanged); no per-tick allocation
-
-### R-119 Curved-wall follow · M
-- Goal: movement.md §5.9 curved walls: per-tick inward ray, ±20° fan rays, look-ahead ray, normal smoothing, max turn rate; redirect, not scale
-- API: `Detect::wall_follow`; `WallFollowRays` counter
-- Deps: R-118, R-117
-- Accept: F5: 20/20 scripted runs along a concave and a convex R = 6 m ArcWall complete the arc and exit with ≥ 95 % entry speed (ref 04 0:52–0:56; 06 0:32–0:35); a wall that turns faster than `max_turn_rate` ends the run into Airborne with momentum; debug draw shows the normal and rays
-- Perf: ≤ 4 rays per tick (`WallFollowRays` ≤ 4, counter-asserted), total queries ≤ 28 typical; 0 allocations; T3 row stays ≤ 0.12 ms
-
-### R-120 Air dash move · M
-- Goal: movement.md §5.15 `Mode::Dash`: linear speed profile, 4.5 m in 0.16 s, flat vertical default (`dash.vertical = Flat`, approved D27; `CameraPitch` stays a tunable option), 1 charge, refill on Ground/WallRun/WallJump/Ledge, cooldown 0.25 s; `Action::Dash`
-- API: parkour.md `AirDash` move, `DashState`, `DashTun`; input.md `Action::Dash`
-- Deps: R-051, R-112, R-113, R-118
-- Accept: F6: 4.5 m ±2 % in open air at 60 and 120 Hz, duration 0.16 s ±1 tick (our own design: no reference clip; the feel reads as a short burst like the boost exit in 04 0:24–0:27); exit speed ≥ 9.0 m/s; the charge is spent and refilled as specified
-- Perf: 0 queries when the path is clear except the one forward sweep per tick (≤ 1); `DashState` ≤ 32 B asserted; 0 allocations
-
-### R-121 Air dash interactions and tests · M
-- Goal: dash into a wall within 10–60° attaches to a wall run (≤ 2 ticks), head-on bumps, ceiling clamp, ledge grace, dash-to-wall-jump chain
-- API: movement.md §5.15 tests list
-- Deps: R-120, R-063, R-066, R-119
-- Accept: Scenario tests per the movement.md §5.15 list at 60 and 120 Hz, all green; dash at 30° into a wall → WallRun within 2 ticks with speed ≥ exit speed; Z13 (air dash gaps) completes; replay of the chain is deterministic
-- Perf: scenarios under `assert_zero_alloc_ticks`; query counts in `perf/baseline.ron` (≤ +10 %)
-
-### R-122 Boost pad · S
-- Goal: movement.md §5.16: pad sensor → `Redirect` to pad dir + `Floor(pad speed)`, lift, `BoostPad` event, overspeed decays back to run speed
-- API: `SensorKind::BoostPad`, `MovementEvent::BoostPad`, `PadTun`
-- Deps: R-117, R-112
-- Accept: Z14: running over a pad adds speed along the pad dir and lift per level data (ref 01 0:07, 0:16, 0:36); boosted speed bleeds to 8.0 at 1.5 m/s² (ref 04 0:24–0:27); an air pad works the same; the event carries pad id
-- Perf: pad overlap is an AABB test inside the sensor loop (0 queries); T5 ≤ 0.02 ms with 8 sensors
-
-### R-123 AnimBridge and flourish slots · M
-- Goal: animation.md Part 3: `AnimBridge`, `FlourishSlot` (JumpFlip, DashTwist, VaultFlip, WallExitSpin, RollIn) as procedural rotations on the visual root, new events AirDashStart/End, BoostPad, Custom
-- API: animation.md `AnimBridge`, `AnimOut`, `FlourishRule`
-- Deps: R-050, R-116, R-120
-- Accept: A leap with predicted airtime ≥ 0.7 s plays JumpFlip (ref 04 0:37–0:39; 05 0:08–0:09); dash plays DashTwist; rolled landing plays RollIn; flourishes never change the sim replay hash (S10 test, Placeholder vs flourishes on)
-- Perf: `AnimOut` Copy ≤ 160 B on the stack; presentation RNG separate from sim; 0 allocations; bridge update ≤ 0.02 ms
+### R-176 Hero skinning and shadow GPU cost (88k tris) · S
+- Status: proposed, awaiting Ivan (D38, 2026-12-16: no hero LOD0 triangle cap)
+- Goal: measure the GPU cost of the char-heroine hero model (88k tris) for skinning and the shadow pass on the M1, and record the measured values as a performance.md row (G9/G10 and shadow G1 context). Measurement only; it does not set a triangle cap or a new budget
+- API: diagnostics GPU timestamps (performance.md §2.3)
+- Deps: R-157, R-096, R-084
+- Accept: on the M1, with the char-heroine model, GPU timestamps recorded for hero skinning + shading and for the hero's shadow caster (body + hair), median and p99 over the usual perf run; the numbers are written next to G9, G10 and G1 in performance.md; if a measured value exceeds a planned row, the gap is reported to Ivan, not resolved here
+- Perf: measurement task; no new runtime cost
 
 ## P13 — Camera, animation feel, FX (D23)
 
@@ -743,6 +741,55 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Accept: Measured values written next to the targets; T/F rows ≤ budget, GPU ≤ 3.43 ms planned (cap 4.0); RSS growth ≤ 1 MiB per 10 min with FX running; size asserts for `Mode`, `FeelState`, `AnimOut`, `Dust`, `TrailPoint` present
 - Perf: any row over budget blocks R-102 until a row is bought back
 
+## P10 — Polish and milestone gate
+
+### R-100 Feel pass · M
+- Goal: Tune the **engine defaults** (no profile) on the range with Ivan; save tuning.ron. The feel profile is tuned in R-142
+- API: Tunables
+- Deps: R-075
+- Accept: Ivan signs off feel; defaults updated in movement.md
+
+### R-101 Windows build check · S
+- Goal: CI or manual Windows build + run
+- API: —
+- Deps: R-070
+- Accept: `cargo run -p test-a16277` works on Windows (logged once)
+
+### R-102 Milestone acceptance run · S
+- Goal: Walk the goals.md checklist
+- API: —
+- Deps: all core tasks (P0–P15; P16 only if picked)
+- Accept: Every criterion in goals.md checked with evidence (video/replay file), including feel goals S19–S26 (R-141 report)
+- Perf: performance.md §2.2 and §2.3 filled with measured numbers (incl. rows F9, G6–G8); S11–S18 checked with evidence. The tier-3 run checks `scope_overhead` ≤ 50 ns on aarch64 macOS. R3: the aarch64 clock does two u64 divisions per read; check that if `scope_overhead` on the Mac comes close to 50 ns. Hosted Linux is not that gate: the x86 path is two `Instant` reads and measured about 50 ns in CI and higher on a loaded box
+
+## P18 — Combat sim core (D37; may start before the R-142 sign-off)
+
+Approved 2026-12-16 (D37). Sim only, no assets, so these may run before R-142 once their deps are done; milestone 1 scope is unchanged. Numbers follow game/research/movement-combat.md §4 (60 fps frames; 2 ticks per frame at 120 Hz). Ids: char-tsubame, enemy-ashigaru, enemy-tate, enemy-karasu (game/names.md). char-tsubame is a separate model from char-heroine; her model is a future, separate handoff (N-E26, D38). Spec: proposals/combat.md (kept outside the repo).
+
+### R-162 Combat clock, frame tables, combat input · M
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off; may start earlier (sim only, no assets)
+- Goal: `combat` module (L3, headless set): `CombatClock` (60 Hz frame clock from the tick, `k = tick_hz / 60`), `FrameData` + `MoveTable` loaded from `combat.ron` through the Profile hot-reload path, `Combatant` + `ActionSlot` + `request` (cancel windows, input buffer in frames), `MoveIntent.action: ActionView`; input `Action` gains Attack, Heavy, Deflect (held = guard), Dodge, LockOn
+- API: proposals/combat.md §3.3–§3.4; input.md `Action`; character.md `MoveIntent`
+- Deps: R-110, R-111, R-022, R-046
+- Accept: config load rejects a `tick_hz` that is not a multiple of 60 with a clear error; `combat.ron` with Design's §4 tables loads, and a bad range (active past total, deflect below the 4 f floor, duplicate name) fails with the entry path; a light attack 7/3/13 started at frame F is in startup for frames F..F+6, active F+7..F+9, recovery F+10..F+22 and idle at F+23, at 60 and 120 Hz; a press that lands on the second tick of a frame starts the action on the next frame start; a cancel inside its window starts the new move and outside it buffers for the buffer length; hot reload of `combat.ron` applies between ticks
+- Perf: 0 allocations per tick; `FrameData` ≤ 160 B (156 B measured, D40), `Combatant` ≤ 64 B, `CombatClock` ≤ 16 B (size asserts, performance.md §4.1 rows added)
+
+### R-163 Combat volumes and hit resolution · L
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off; may start earlier (sim only, no assets)
+- Goal: analytic hurt capsules (≤ 4 per combatant, root-relative, from data) and swept hit shapes (≤ 2 per active window; capsules, plus the tate sweep's analytic sector 3.0 m / front 180° / y ≤ 0.8 m, D39; previous frame pose → current); team filter; hit-once per action and target; i-frame evade, deflect window with Design's spam rule (D39: 12 f; −4 f per non-deflecting press within 30 f of the previous press, floor 4; +4 f per 30 f without a press, up to 12; a successful deflect resets to 12), guard and `GuardRule`; contacts collected per frame then applied; `CombatEvents`; a target dummy `Combatant` with a health value (also the game-ui.md U2 target); the game crate applies HP, posture, Flow and style rank from the events
+- API: proposals/combat.md §3; `combat::frame_step`, `CombatEvent`, `Contact`
+- Deps: R-162, R-073, R-075
+- Accept: a scripted fight (char-tsubame vs the dummy and one scripted attacker: light 7/3/13, heavy 16/4/24, a deflected 3-string 18/4/14 → 18/4/14 → 28/5/34 (D39), a dodge whose i-frames f4–f17 cover an active frame, a spammed deflect reaching the 4 f floor, a posture break) replayed at 60 and 120 Hz gives identical event logs (frame, attacker, target, move, contact kind) and identical invulnerability results, with every contact ≥ 5 cm inside or outside its volume; the tate sweep sector hits a player standing beside tate inside the 3.0 m half-disc and misses one outside it; spammed deflect presses shrink the window from the previous press, it recovers 4 f per 30 f without a press, and a success resets it to 12 f; posture break and deathblow appear as `Custom` id 0 and id 1; same-team attacks never connect; one attack never hits the same target twice; a 3-frame active light attack crossing a target at 8 m/s still connects (swept volume); trades in one frame land both ways regardless of entity order
+- Perf: `frame_step` ≤ 10 µs on M1 for player + 8 attackers with all windows active (bench `combat_frame_9`), 0 physics queries, 0 allocations per tick (`assert_zero_alloc_ticks`); spike reference: 96 capsule tests 1.05 µs on the review box
+
+### R-164 Hitstop · S
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off; may start earlier (sim only, no assets)
+- Goal: `character::Hitstop` per-entity tick counter; `tick<M>` skips frozen controllers (velocity kept, gravity paused); action frames, AI and Flow timers don't advance; `freeze` takes the max, never stacks; values from the tables (light 4 f, heavy 7 f, deflect 6 f, posture break 10 f); camera, UI, audio and input buffering keep running; the animator pauses clip time while frozen (presentation)
+- API: proposals/combat.md §4
+- Deps: R-163
+- Accept: in a hit test the attacker and target each stay frozen for exactly N frames (N·k ticks) for each of light, heavy, deflect and posture break, at 60 and 120 Hz; other combatants keep moving; a press during hitstop is buffered and starts on the first free frame; the replay hash is identical across 3 runs; the camera shake and UI fade keep updating during the freeze
+- Perf: ≤ 0.2 µs per tick for 9 counters; 0 allocations
+
 ## P16 — STRETCH: rail interactables (D24: R-150, R-151, R-153, R-155 approved stretch after R-142; R-152, R-154 deferred; movement.md §5.17)
 
 ### R-150 STRETCH Rail framework · approved stretch, after R-142 · L
@@ -820,3 +867,91 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-160, R-094
 - Accept: the test asset renders and simulates strands; the perf gate is passed before strands are used on any shipped character: measured GPU cost on M1 at 2560×1440 written down, and the 4 ms GPU budget re-planned to fit it
 - Perf: estimate 1–3 ms GPU on M1 against about 0.4 ms headroom in the 4 ms budget (plan 3.59 ms), so the gate decides; 0 allocations per frame in our code
+
+## P19 — Game UI layer (D36; after R-142)
+
+Approved 2026-12-16 (D36): option B, egui debug-only + engine-owned `game_ui` layer. Runs after the R-142 feel sign-off. Spec: proposals/game-ui.md (kept outside the repo) §8. D39 (2026-12-16): the ground ring decal under lock-on targets is approved (R-174); the font ships as a TTF asset file in the game folder, hot-reloadable (R-172).
+
+### R-172 Game UI core: pipeline, atlas, layout · M
+- Status: approved 2026-12-16 (D36); after R-142
+- Goal: L4 module `game_ui`: `ui.wgsl` in pass 4 between `fx_speed` and egui (1 instanced draw of 32 B `UiInstance`: rect, rounded rect, ring/arc SDF, triangle, glyph), 2048² R8 atlas baked with fontdue (new allowlisted crate, features `std`, `simd`), `GlyphSource` seam, `UiDrawList` (frozen 4,096), `UiLayout` (reference px at 1080p, user scale 0.8–1.2, 5 % safe rect, anchors), `ui_theme.ron` hot reload
+- API: proposals/game-ui.md §8; render.md pass 4; performance.md §10.1 (fontdue)
+- Deps: R-142, R-081, R-083
+- Accept: text, rects, rounded rects, bars, rings and arcs draw in painter order in 1 draw call; layout tests at 16:9, 16:10 and 21:9 keep the 5 % safe area and scale 80–120 %; 28 px at 1080p renders at 37.3 px at 1440p; a theme edit hot-reloads; a screenshot test compares 28 px text against the browser concepts; `cargo tree -e features -i fontdue` shows no `parallel`; the font is a TTF asset file in the game folder (Inter, OFL), loaded through the asset system and hot-reloaded on change (re-bake the atlas, upload once), not `include_bytes!` (D39)
+- Perf: 0 allocations per frame (alloc harness, HUD 600 frames); F10 ≤ 0.08 ms, G11 ≤ 0.10 ms (bench `game_ui_build`, GPU timestamp); `GpuCreations` 0 per frame
+
+### R-173 Widgets, focus navigation, tweens · M
+- Status: approved 2026-12-16 (D36); after R-172
+- Goal: immediate widgets text, rect, rounded rect, bar, ring/arc, button, toggle, slider, confirm dialog (modal scope); `FocusState` geometric 4-direction navigation with per-direction overrides, hold-repeat (0.40 s delay, 0.08 s interval); `Input::ui_view` → `UiInput` with keyboard and pad parity and last-device prompts (text labels); `TweenTable<32>` fade and pulse with an alpha stack
+- API: proposals/game-ui.md §8; input.md `UiInput`
+- Deps: R-172, R-074
+- Accept: every menu item is reachable and operable with the pad and the keyboard alone; overrides win over the geometric choice; focus cannot leave a modal and Back closes it; sliders change by step on left/right and repeat while held; prompts switch between keyboard and pad labels with the last device; a fade reaches 0 and 1 in the set time (0.15–0.25 s) and a pulse returns to 1.0; focus-graph and tween unit tests pass
+- Perf: 0 allocations per frame with menus open; focus pass over ≤ 64 nodes and ≤ 32 tweens inside F10
+
+### R-174 Game screens, HUD and world markers · M
+- Status: approved 2026-12-16 (D36); after R-173
+- Goal: title, pause, settings (UI scale, invert Y, volume sliders and toggles as Design lists) and confirm-quit screens; the HUD per Design's chosen concept in `game_ui`; `hud()` moves out of egui and the debug readouts (speed, mode) stay in an egui F1 panel; `project()` world anchors with on-screen and offscreen results; lock-on reticle and target bar for one target, the R-163 static target dummy; the ground ring decal under the lock-on target (D39): a depth-tested ring decal in pass 2 next to the AO contact decals, drawn only while a target is locked, look from N-E22
+- API: proposals/game-ui.md §6–§8; ui.md `hud`; combat `TargetLock` (R-165)
+- Deps: R-173, R-072, R-163
+- Accept: title → play → pause → settings → resume and quit-with-confirm work with pad and keyboard; pause stops sim ticks and the menu keeps drawing; the HUD shows the contextual Flow element with a 0.15–0.25 s fade; the reticle and bar stay on the dummy's projected point while the camera moves and report Offscreen behind the camera; removing the game UI leaves the replay hash unchanged; HUD look uses grey, white and one accent, never the interactable neons; the ground ring appears under the locked target, follows it on the ground, is hidden by occluding geometry and disappears when the lock breaks
+- Perf: 0 allocations per frame with HUD + settings open for 600 frames; F10 and G11 within budget; ring decal G12 ≤ 0.02 ms GPU
+
+### R-175 Game UI gates · S
+- Status: approved 2026-12-16 (D36); after R-174
+- Goal: wire the game UI gates: zero-alloc frame test (HUD + settings, 600 frames), bench `game_ui_build` (HUD and settings variants) in perf tier 1, GPU timestamp on the ui draw, counters `UiInstances` and `UiMissingGlyphs`, size assert `UiInstance` = 32 B
+- API: performance.md §2.2 F10, §2.3 G11, §7
+- Deps: R-174, R-034, R-085
+- Accept: all gates run in CI or locally as the tier requires; F10 and G11 measured on M1 and written into performance.md next to the estimates; the frame allocation count is 0 with the HUD and menus open
+- Perf: F10 ≤ 0.08 ms CPU, G11 ≤ 0.10 ms GPU
+
+## P18 — Combat and AI (D37; milestone 2, after R-142)
+
+Approved 2026-12-16 (D37): milestone 2 phase after the R-142 feel sign-off. The HUD dot uses the game UI world anchors; until they land, R-165 falls back to the egui debug painter.
+
+### R-165 Lock-on targeting and camera framing · M
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off
+- Goal: `world::TargetLock` and `Targetable`; `combat::update_lock` on frame ticks (toggle to the best target ≤ 20 m inside a 60° cone with LOS, Look-axis flick switches left or right, break after > 1.0 s without LOS or beyond 25 m; all in `LockTun`); attacks face the locked target; camera `LockFraming` blends 3.5 m / −12° / FOV 75 ↔ 4.5 m / −15° / FOV 70 with the existing springs, feel layer on top; HUD dot through game-ui.md `project()` (egui debug painter until game UI lands)
+- API: proposals/combat.md §5; camera.md (lock-on leaves "Left out")
+- Deps: R-163, R-125, R-126, R-055
+- Accept: with 3 dummies at known angles, toggle picks the one nearest the view centre and ignores one at 21 m and one behind a wall; a flick right picks the next one to the right, a flick left the next to the left; the lock breaks 60 frames after LOS is lost (not at 59) and at once beyond 25 m; framing settles to locked values within 0.5 s and back on release, with no pop when the spring arm pulls in; lock state replays identically from InputFrames; the camera still adds exactly 1 shape cast per frame
+- Perf: ≤ 1 ray per frame tick while locked, ≤ 16 on toggle or switch; pick ≤ 1 µs; camera F2 +0.005 ms; 0 allocations
+
+### R-166 NPC controller and enemy movesets · M
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off
+- Goal: enemy `moveset!` (Ground, Airborne, Act, Perch, PerchJump, Stagger) on `Controller<M>`; NPC motor params (max_slides 2, no step-up on arena floors); enemies step once per frame with dt = 1/60, spread over the frame's ticks by slot parity; frame-clock render interpolation for these entities; steering separation (≥ 1.0 m) that moves enemies, never the player
+- API: proposals/combat.md §6.6; character.md; parkour.md ("AI/NPC use" leaves "Left out")
+- Deps: R-110, R-113, R-162
+- Accept: 8 enemies walking scripted paths on the arena give identical positions (bit-exact) at 60 and 120 Hz; no enemy overlaps another or the player by more than 2 cm for 10 min of a random-input bot; no stuck enemy (S8 rule); enemy motion renders smoothly at a 120 Hz display (no 60 Hz judder in the interpolation test)
+- Perf: ≤ 4 queries per enemy step; 8 enemies ≤ 0.04 ms per tick on M1 (bench `npc_step_8`); 0 allocations
+
+### R-167 Enemy brains: FSM, perception, attack tokens · L
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off
+- Goal: `ai` module (L3, headless set): `Brain` + per-archetype FSM (enemy-ashigaru strings, enemy-tate front guard 140° (D39) and the perilous low sweep with a 30 f `Telegraph::Perilous`, enemy-karasu perch → throw → relocate → dive kick) with a weighted attack pick from `ai.ron`; perception (range, 120° cone, round-robin LOS 1 per frame tick, arena-wide alert); `AttackDirector` with 2 tokens and 1.5–3.0 s cooldowns from a seeded sim RNG; AI LOD (D37 Q7 b): enemies without a token and farther than 12 m from the player think and step every 2nd frame
+- API: proposals/combat.md §6.1–§6.3, §6.7
+- Deps: R-163, R-166
+- Accept: with 8 ashigaru engaged, at most 2 are in an attack action on every frame of a 10 min bot run, and each enemy's gap between attempts is within 1.5–3.0 s; the ashigaru 3-string plays 18/4/14 → 18/4/14 → 28/5/34 frame-exact (D39); the tate shield bash is 14/6/30 frame-exact; tate guards lights from the front, a heavy or a hit from behind lands, and the sweep shows its telegraph exactly 30 f before active and can't be guarded or deflected; the overlay shows each brain's state; the replay hash is identical 3/3; tokenless enemies farther than 12 m update every 2nd frame and the LOD never changes the replay hash for a fixed input script
+- Perf: `think` ≤ 8 µs per frame tick for 8 brains on M1 (bench `ai_think_8`), ≤ 1 query per frame tick for perception; 0 allocations
+
+### R-168 Grid flow-field navigation · M
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off
+- Goal: `NavGrid` rasterized from the level's colliders at load (1 m cells, walkable + height class), `Arena` level entry; BFS flow field to the player, rebuilt when the player changes cell and time-sliced (≤ 256 cells per tick); steering samples it; "no path" falls back to hold position
+- API: proposals/combat.md §6.4; level.md `Arena`
+- Deps: R-041, R-166
+- Accept: enemies reach the player around an L-shaped wall and through a 2 m gap on the test arena; a level hot reload rebuilds the grid; a walled-off enemy holds instead of pushing into the wall; reload twice does not grow RSS
+- Perf: build ≤ 20 ms at load for a 32 × 32 m arena; ≤ 10 µs per tick time slice on M1; grid ≤ 24 KiB; 0 allocations per tick (spike: 34 µs per full 32×32 rebuild on the review box)
+
+### R-169 Perches, perch jumps, projectiles · M
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off
+- Goal: level `Perch` entries (point, normal, radius) with an accent; karasu `Perch`/`PerchJump` moves (`Curve::Bezier`, 1 `fits` check on landing); dive kick as a combat action from a 4 m perch, 22 f commitment (10 f windup + 12 f flight) at 18 m/s, ending on ground contact (D39); `combat` projectile pool (≤ 32, kinematic, one world ray per projectile per frame tick, analytic swept sphere vs hurt capsules, a deflect reflects to team 0)
+- API: proposals/combat.md §6.5–§6.6; level.md `Perch`
+- Deps: R-117, R-163, R-167
+- Accept: karasu lands on authored perches only and faces out from the wall; a 3-kunai fan at 18 m/s hits a standing player and misses one dodging with i-frames; a deflected kunai flies back and can hit karasu; kunai stop at walls; the dive kick hits once and ends on landing, with 22 f from launch commitment to the end of flight from 4 m; identical event logs at 60 and 120 Hz for a scripted karasu sequence
+- Perf: ≤ 3 rays per frame tick for 3 kunai; 0 queries in flight for perch jumps; 0 allocations
+
+### R-170 Combat arena, stress scene, budget gate · M
+- Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off
+- Goal: `levels/combat-arena.ron` from Design's layout (N-E23) with spawns, perches, cover; a stress scenario: char-tsubame + 8 enemies (5 ashigaru, 2 tate, 1 karasu) all engaged; budget rows T6 (combat + lock-on) and T7 (NPCs) in performance.md, set from measurement. D37 Q7 (b): the 0.5 ms tick cap stays; AI LOD applies to tokenless enemies farther than 12 m; D21 is touched only if the measurement says so, with Ivan
+- API: proposals/combat.md §7
+- Deps: R-163, R-164, R-165, R-166, R-167, R-168, R-169, R-084
+- Accept: the stress scenario runs 10 min with no stuck state and no NaN; tick p99, queries per tick and allocations are recorded on M1 in performance.md next to the §7 estimates; the replay hash is identical 3/3; the chosen budget option (question 7) holds
+- Perf: queries per tick ≤ 64 p99; 0 allocations per tick; tick p99 within the approved cap; CPU frame ≤ 3.0 ms p99 at 120 Hz

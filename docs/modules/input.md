@@ -36,6 +36,10 @@ pub struct ActionSet(u32);   // bitset over Action
 - If several ticks run in one frame, the edge goes to the first tick only.
 - Sim only reads `InputFrame`. Camera yaw/pitch are input to the frame, so replay reproduces look direction.
 
+## Combat and game UI actions (0.20, D36/D37)
+- `Action` gains `Attack, Heavy, Deflect /*held = guard*/, Dodge, LockOn` (D37, R-162). Target switch is a flick on the Look axis while locked. 16 of 32 `ActionSet` bits used. `InputFrame` stays the replay format, so lock and combat actions replay.
+- Game UI (D36): `impl Input { pub fn ui_view(&mut self, dt: f32) -> UiInput; }` builds menu navigation (edges, hold-repeat, last device) once per frame from `ui_*` bindings. `UiInput` is not part of `InputFrame` and is not replayed.
+
 ## Left out
 Contexts/layers, chords, rebinding UI (edit `input.ron`), touch.
 

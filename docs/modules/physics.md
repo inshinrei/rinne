@@ -73,5 +73,10 @@ pub struct QueryFilter { pub exclude_sensors: bool, pub only_tags: Option<Surfac
 - ArcWall = a chain of cuboid colliders (≤ 7.5° per segment); wall-run follow uses only rays and the existing sweep, so no new collider kind. Curved-wall per-tick follow costs ≤ 4 rays (movement.md §5.9): typical queries 24 → ≤ 28, cap 64 unchanged (performance.md §2.5).
 - Sensors: `SensorBuf` stays `ArrayVec<_, 8>`; a pad overlap is a pure AABB test inside the existing sensor loop (T5 0.02 ms).
 
+## Combat and AI (0.20, D37)
+Combat hit detection uses no physics queries: analytic capsules in `combat`. Queries added by combat scenes: lock-on LOS 1 ray per frame tick (≤ 16 on toggle or switch), perception LOS 1 per frame tick (round-robin), projectiles ≤ 1 ray each per frame tick, NPC motor ≤ 4 per enemy step. Worst case ≈ 49 per tick, under the 64 cap.
+
+**Allocation check split out (R-171).** The review-box spike saw a capsule `cast_shape` in rapier3d 0.36.1 allocate about 4 times per call (rays and overlaps 0), and moving 18 sensor capsules + `detect_collisions` allocate 16 times per call. R-171 measures and fixes this before more motor work lands; R-040 keeps the wrapper.
+
 ## Left out
 Dynamic/kinematic bodies, joints, CCD, collision events, physics materials beyond `SurfaceTag`, the Rapier KCC.

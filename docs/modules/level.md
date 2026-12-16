@@ -32,10 +32,19 @@ pub fn reload_level(ctx: &mut Ctx, h: &mut LevelHandle, desc: &LevelDesc) -> Res
 ```
 ## Invariants
 - One description → render mesh **and** collider from the same numbers (no drift). ArcWall: the mesh and the collider chain use the same segment table (radius, 7.5° step).
-- Accent by role (R-136): wall-run face (`tag` WallRun or any ArcWall) → `WallRun`; `Pad` → `BoostPad`; `Beam` → `Beam`; `Ladder` → `Ladder`; ledge-height box tops (marked `ledge: true`) → `Ledge`; kill volumes → `Hazard`; `Rail` → `Rail`. Neutral geometry stays grey.
+- Accent by role (R-136): wall-run face (marked `accent: Some(WallRun)`, or any ArcWall) → `WallRun`; `Pad` → `BoostPad`; `Beam` → `Beam`; `Ladder` → `Ladder`; ledge-height box tops (marked `ledge: true`) → `Ledge`; kill volumes → `Hazard`; `Rail` → `Rail`. Neutral geometry stays grey.
 - `load_level` computes the 6-bit crease `ao_mask` per static box (render.md) and the contact decals for boxes > 1 m tall; stress levels set `ao: false`.
 - Reload = unload + load; on parse error keep the old level and show the error in the UI.
 - Validation: overlapping spawn, zero sizes, unknown materials → `LevelError` with entry path (`entries[12].Group.entries[3]`).
+## Conventions (positions and yaw)
+- `Box.at`, `Cylinder.at` and `Pad.at` are the **centre** of the primitive (the shared unit mesh is centred on its origin; colliders are `Cuboid { half }`). `size` is the full extents (x, y, z), not half-extents. Level `spawn.pos` and enemy `Spawn.at` are the feet position on the floor.
+- `yaw_deg` rotates about +Y: **0 faces −Z**, positive yaw turns toward −X, so facing = (−sin yaw, 0, −cos yaw). 90 = −X, 180 = +Z, 270 = +X. Same for `Spawn.yaw_deg` and the level `spawn`.
+- `ledge: true` on a box marks a ledge-height top for the `Ledge` accent (an accent flag, not a `SurfaceTag` field).
+- Wall run: a wall face is runnable by default; `SurfaceTag.no_wallrun: true` forbids it (there is no `WallRun` surface tag). The blue accent is visual only and is set with `accent: Some(WallRun)`.
+
+## Combat entries (0.20, D37, R-169/R-168)
+`Perch { at: Vec3, normal: Vec3, radius: f32 }` (karasu perch points, accent kind Perch; its colour is Art's, N-E22) · `Spawn { archetype: String, at: Vec3, yaw_deg: f32, group: u8 }` (every spawn is active at level load; `group` = alert group: an enemy that sees the player alerts the spawns with the same `group`, combat.md §6.3) · `Arena { bounds: Aabb, nav_cell: f32 }` (one `NavGrid` per arena). Cold path only.
+
 ## Left out
 Streaming, prefabs beyond Group/Repeat, CSG, editor gizmos.
 

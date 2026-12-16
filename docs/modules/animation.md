@@ -77,6 +77,9 @@ pub enum Trigger { Jumped, AirDashStart, TraversalVault, WallRunEndJump, Landed(
 - **Flourishes** are chosen on events by `FlourishRule` (a jump with `airtime_predicted ≥ flip_min_airtime` plays JumpFlip; AirDashStart → DashTwist; a vault → VaultFlip; a wall run ended by a jump → WallExitSpin; a rolled landing → RollIn). They are procedural rotations of the visual root until Models delivers clips (N-E08); then a slot can name a `ClipId` instead.
 - **Blend:** every clip change uses `blend_time` (0.12 s) crossfade; flourishes overlay and fade out over their last 20 %.
 
+## Combat clips (0.20, D37)
+Combat windows are sim-side frame tables (`combat.ron`), never clip events, so S10 holds. Clips are authored to the tables and time-warped so the contact pose lands on the first active frame. While `Hitstop` is frozen the animator pauses clip time (presentation). Combat lunges are procedural; clip root motion stays traversal-only. The deathblow is a snap over 4 frames plus two authored clips.
+
 ## Left out
 Anim graph/state machine, blend spaces, additive layers, general IK solver (only the 4 two-bone chains), retargeting, morph targets.
 
