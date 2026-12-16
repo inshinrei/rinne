@@ -296,23 +296,88 @@ print_cpu() {
 print_arena_align() {
   local label="$1"
   local exe="$2"
-  local addr
-  addr=$(nm "$exe" 2>/dev/null | awk '/Bencher4iter/ && /arena_alloc/ && !seen { print $1; seen = 1 }' || true)
-  if [[ -z "$addr" ]]; then
-    echo "arena iter $label: symbol not found"
+  local base syms line addr sym
+  base=$(basename "$exe")
+  # Read nm to completion. Exiting awk at the first hit closes the pipe and bash
+  # aborts on nm's SIGPIPE under set -o pipefail.
+  syms=$(nm "$exe" 2>/dev/null | awk '/Bencher4iter/ && !seen[$NF] { seen[$NF] = 1; print $1, $NF }' || true)
+  if [[ -z "$syms" ]]; then
+    echo "$base iter $label: symbol not found"
     return
   fi
-  echo "arena iter $label addr mod 64 = $((16#$addr % 64))"
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    addr=${line%% *}
+    sym=${line#* }
+    echo "$base $sym iter $label addr mod 64 = $((16#$addr % 64))"
+  done <<< "$syms"
 }
 
-run_exes() {
-  local target="$1"
-  local baseline="$2"
-  shift 2
+print_align_exes() {
+  local label="$1"
+  shift
   local exe
   for exe in "$@"; do
-    env -u CRITERION_HOME CARGO_TARGET_DIR="$target" "$exe" --bench --save-baseline "$baseline"
+    print_arena_align "$label" "$exe"
   done
+}
+
+# Benchmark ids in base order, then ids that exist only on head.
+collect_ids() {
+  local be="$1"
+  local he="$2"
+  local -a seen
+  local seen_n=0
+  local exe line i which=0
+  for exe in "$be" "$he"; do
+    which=$((which + 1))
+    [[ -z "$exe" ]] && continue
+    if [[ $which -eq 2 && "$exe" == "$be" ]]; then
+      continue
+    fi
+    while IFS= read -r line; do
+      [[ -z "$line" ]] && continue
+      i=0
+      while [[ $i -lt $seen_n ]]; do
+        if [[ "${seen[$i]}" == "$line" ]]; then
+          continue 2
+        fi
+        i=$((i + 1))
+      done
+      seen[$seen_n]=$line
+      seen_n=$((seen_n + 1))
+      printf '%s\n' "$line"
+    done < <("$exe" --list 2>/dev/null | awk -F': ' '$2 == "benchmark" { print $1 }' || true)
+  done
+}
+
+run_one() {
+  local target="$1"
+  local baseline="$2"
+  local exe="$3"
+  local id="$4"
+  if [[ -z "$exe" ]]; then
+    return 0
+  fi
+  if [[ -n "$id" ]]; then
+    env -u CRITERION_HOME CARGO_TARGET_DIR="$target" "$exe" --bench --save-baseline "$baseline" --exact "$id"
+  else
+    env -u CRITERION_HOME CARGO_TARGET_DIR="$target" "$exe" --bench --save-baseline "$baseline"
+  fi
+}
+
+run_id() {
+  local first="$1"
+  local be="$2"
+  local he="$3"
+  local id="$4"
+  if [[ "$first" == "base" ]]; then
+    run_one "$base_target" base "$be" "$id"
+    run_one "$head_target" head "$he" "$id"
+  else
+    run_one "$head_target" head "$he" "$id"
+    run_one "$base_target" base "$be" "$id"
+  fi
 }
 
 run_critcmp() {
@@ -352,18 +417,41 @@ base_exes=("${found_exes[@]}")
 collect_exes "$root/Cargo.toml" "$head_target"
 head_exes=("${found_exes[@]}")
 print_cpu
-print_arena_align base "${base_exes[0]}"
-print_arena_align head "${head_exes[0]}"
+print_align_exes base "${base_exes[@]}"
+print_align_exes head "${head_exes[@]}"
 run_pair() {
   local first="$1"
   rm -rf "$base_target/criterion" "$head_target/criterion"
-  if [[ "$first" == "base" ]]; then
-    run_exes "$base_target" base "${base_exes[@]}"
-    run_exes "$head_target" head "${head_exes[@]}"
-  else
-    run_exes "$head_target" head "${head_exes[@]}"
-    run_exes "$base_target" base "${base_exes[@]}"
+  local i n m max
+  n=${#base_exes[@]}
+  m=${#head_exes[@]}
+  max=$n
+  if [[ $m -gt $max ]]; then
+    max=$m
   fi
+  local be he id
+  local -a ids
+  for ((i = 0; i < max; i++)); do
+    be=""
+    he=""
+    if [[ $i -lt $n ]]; then
+      be="${base_exes[$i]}"
+    fi
+    if [[ $i -lt $m ]]; then
+      he="${head_exes[$i]}"
+    fi
+    ids=()
+    while IFS= read -r id; do
+      [[ -n "$id" ]] && ids+=("$id")
+    done < <(collect_ids "$be" "$he")
+    if [[ ${#ids[@]} -eq 0 ]]; then
+      run_id "$first" "$be" "$he" ""
+      continue
+    fi
+    for id in "${ids[@]}"; do
+      run_id "$first" "$be" "$he" "$id"
+    done
+  done
   if [[ ! -d "$base_target/criterion" || ! -d "$head_target/criterion" ]]; then
     echo "criterion output missing after the bench run" >&2
     exit 1
