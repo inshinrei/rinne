@@ -81,7 +81,7 @@ cargo bench -p rinne
 scripts/perf.sh <base-ref>   # A/B against a base ref; add --ci for the hosted-runner threshold
 ```
 
-On Linux, opening a window needs a display: `xvfb-run -a cargo test --workspace`. The close test also needs `wmctrl` and a window manager.
+On Linux, opening a window needs a display: `xvfb-run -a cargo test --workspace`.
 
 ## Toolchain
 
