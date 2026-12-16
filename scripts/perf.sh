@@ -215,9 +215,9 @@ for ident in sorted(set(base) | set(head)):
             ratio = "inf" if hpoint > 0 else "1"
         else:
             ratio = fmt(hpoint / bpoint)
-        message = f"warning: {ident} ratio {ratio} exceeds warn at +{warn_pct} %"
-        print(message)
-        print(f"::warning::{message}")
+        detail = f"{ident} ratio {ratio} exceeds warn at +{warn_pct} %"
+        print(f"warning: {detail}")
+        print(f"::warning::{detail}")
     verdict = "fail" if bad else "ok"
     print(
         f"{ident} median {fmt(hpoint)} ns, 95% CI {fmt(hlow)} ns to {fmt(hhigh)} ns ({verdict}), base median {fmt(bpoint)} ns"
