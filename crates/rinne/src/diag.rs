@@ -757,7 +757,7 @@ fn close_scope() {
 
 #[inline]
 fn now_ns() -> u64 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
     {
         use std::sync::atomic::AtomicU64;
         static CNTFRQ: AtomicU64 = AtomicU64::new(0);
@@ -790,7 +790,7 @@ fn now_ns() -> u64 {
         let frac = (ticks % freq) * 1_000_000_000 / freq;
         whole * 1_000_000_000 + frac
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(any(not(target_arch = "aarch64"), miri))]
     {
         use std::sync::OnceLock;
         use std::time::Instant;

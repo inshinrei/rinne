@@ -39,6 +39,24 @@ unsafe_op_in_unsafe_fn = "warn"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
+strip = "none"
+
 [profile.bench]
 inherits = "release"
 debug = 1
+
+[profile.profiling]
+inherits = "release"
+debug = true

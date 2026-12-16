@@ -183,6 +183,10 @@ mod run_mode {
     }
 
     fn sandbox_with(name: &str, extra_exe: bool) -> Sandbox {
+        sandbox_host(name, extra_exe, "aarch64-apple-darwin")
+    }
+
+    fn sandbox_host(name: &str, extra_exe: bool, host: &str) -> Sandbox {
         let _guard = lock();
         let dir = std::env::temp_dir().join(format!("rinne-perf-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -237,6 +241,18 @@ echo '{"median":{"point_estimate":'"$ns"',"confidence_interval":{"lower_bound":'
             ));
         }
         write_exe(&bin.join("cargo"), &cargo);
+        write_exe(
+            &bin.join("rustc"),
+            &format!(
+                r#"if [[ "${{1:-}}" == "--print" && "${{2:-}}" == "host-tuple" ]]; then
+  printf '%s\n' {host}
+  exit 0
+fi
+printf 'unexpected rustc args: %s\n' "$*" >&2
+exit 1
+"#
+            ),
+        );
         // The arena symbol is repeated. A large filler follows, like nm on a real bench binary.
         write_exe(
             &bin.join("nm"),
@@ -249,7 +265,13 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
         Sandbox { dir }
     }
 
-    fn run(sb: &Sandbox, head_ns: &str, args: &[&str], slow_first_only: bool) -> (Output, String) {
+    fn run(
+        sb: &Sandbox,
+        head_ns: &str,
+        args: &[&str],
+        slow_first_only: bool,
+        apple: bool,
+    ) -> (Output, String) {
         let _guard = lock();
         let log = sb.dir.join("exe.log");
         let flags = sb.dir.join("rustflags.log");
@@ -262,7 +284,7 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
         cmd.args(args)
             .current_dir(sb.dir.join("repo"))
             .env("PATH", path)
-            .env("RUSTFLAGS", "-C target-cpu=native")
+            .env_remove("RUSTFLAGS")
             .env("HEAD_NS", head_ns)
             .env("FAKE_LOG", &log)
             .env("FAKE_RUSTFLAGS", &flags);
@@ -274,17 +296,33 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
             .unwrap_or_default()
             .replace('\n', " ");
         let flags = fs::read_to_string(&flags).unwrap_or_default();
-        assert!(
-            flags.contains("-align-all-functions=6") && flags.contains("target-cpu=native"),
-            "RUSTFLAGS lost a flag: {flags:?}"
-        );
+        assert_invocation_flags(&flags, apple);
         (output, order.trim().to_string())
+    }
+
+    fn assert_invocation_flags(flags: &str, apple: bool) {
+        let lines: Vec<&str> = flags.lines().filter(|line| !line.is_empty()).collect();
+        assert!(
+            lines.len() >= 2,
+            "expected a RUSTFLAGS line for base and head: {flags:?}"
+        );
+        for line in lines {
+            assert!(
+                line.contains("align-all-functions=6"),
+                "align flag missing: {line:?}"
+            );
+            assert_eq!(
+                line.contains("target-cpu=apple-m1"),
+                apple,
+                "target-cpu flag: {line:?}"
+            );
+        }
     }
 
     #[test]
     fn run_mode_survives_large_nm_output_and_prints_alignment() {
         let sb = sandbox_with("nm", true);
-        let (out, order) = run(&sb, "1000", &["HEAD"], false);
+        let (out, order) = run(&sb, "1000", &["HEAD"], false, true);
         assert!(out.status.success(), "{}", dump(&out));
         let stdout = String::from_utf8_lossy(&out.stdout);
         for line in [
@@ -302,10 +340,10 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
     #[test]
     fn run_mode_fails_a_doubled_bench_locally_and_in_ci() {
         let sb = sandbox("double");
-        let (out, order) = run(&sb, "2000", &["HEAD"], false);
+        let (out, order) = run(&sb, "2000", &["HEAD"], false, true);
         assert!(!out.status.success(), "{}", dump(&out));
         assert_eq!(order, "base head base head");
-        let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], false);
+        let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], false, true);
         assert!(!out.status.success(), "{}", dump(&out));
         assert!(
             String::from_utf8_lossy(&out.stdout).contains("rerunning with head before base"),
@@ -319,9 +357,16 @@ yes "0000000000000040 t _Rfiller" | head -n 60000
     }
 
     #[test]
+    fn run_mode_omits_target_cpu_off_apple_silicon() {
+        let sb = sandbox_host("linux", false, "x86_64-unknown-linux-gnu");
+        let (out, _) = run(&sb, "1000", &["HEAD"], false, false);
+        assert!(out.status.success(), "{}", dump(&out));
+    }
+
+    #[test]
     fn ci_reverse_order_rerun_can_clear_a_first_round_failure() {
         let sb = sandbox("rerun");
-        let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], true);
+        let (out, order) = run(&sb, "2000", &["HEAD", "--ci"], true, true);
         assert!(out.status.success(), "{}", dump(&out));
         assert_eq!(order, "base head base head head base head base");
     }

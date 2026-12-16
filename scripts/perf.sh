@@ -232,12 +232,16 @@ PY
 list_bench_exes() {
   local manifest="$1"
   local target="$2"
-  # RUSTFLAGS replaces every rustflags entry in .cargo/config.toml (cargo does not merge them).
-  # R-009 adds target-cpu there for macOS; when it lands, pass the same flags here or the
-  # benches stop measuring the shipped code generation.
-  local rustflags="-C llvm-args=-align-all-functions=6"
-  if [[ -n "${RUSTFLAGS:-}" ]]; then
-    rustflags="${RUSTFLAGS} ${rustflags}"
+  # RUSTFLAGS replaces .cargo/config.toml rustflags, so repeat target-cpu on Apple Silicon.
+  local host
+  local rustflags
+  host=$(rustc --print host-tuple)
+  rustflags="${RUSTFLAGS:-}"
+  if [[ "$host" == "aarch64-apple-darwin" && "$rustflags" != *target-cpu=* ]]; then
+    rustflags="${rustflags:+$rustflags }-C target-cpu=apple-m1"
+  fi
+  if [[ "$rustflags" != *align-all-functions=6* ]]; then
+    rustflags="${rustflags:+$rustflags }-C llvm-args=-align-all-functions=6"
   fi
   CARGO_TARGET_DIR="$target" RUSTFLAGS="$rustflags" cargo bench -p rinne --locked --no-run --message-format=json --manifest-path "$manifest" \
     | python3 -c "$(cat <<'PY'

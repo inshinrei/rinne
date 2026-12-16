@@ -53,6 +53,46 @@ jobs:
       - name: Run the test game
         run: cargo run -p test-a16277
 
+  perf-tier1:
+    name: perf tier 1 (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+          - name: Linux
+            os: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Version must match rust-toolchain.toml.
+      - name: Install Rust 1.100.1
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+      - name: Tier 1 tests
+        run: cargo test -p rinne --test alloc_count --test sizes --test profiles
+      - name: Resolved release profile
+        run: |
+          set -o pipefail
+          RINNE_RESOLVE_PROFILE=1 cargo test -p rinne --test profiles resolved_release_profile -- --exact --nocapture | tee "$RUNNER_TEMP/profile-resolve.txt"
+          grep -qx "rinne: resolved release profile checked" "$RUNNER_TEMP/profile-resolve.txt"
+
+  miri:
+    name: miri
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install nightly with miri
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          toolchain: nightly
+          components: miri
+      - name: Miri scopes
+        run: cargo +nightly miri test -p rinne --test scopes
+
   perf-tier2:
     name: perf tier 2
     if: github.event_name == 'pull_request'
