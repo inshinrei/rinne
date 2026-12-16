@@ -1,6 +1,8 @@
 # module: app (core loop)
 
-Layer L4. Depends on: everything below; winit via platform. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
+Layer L4. Depends on: everything below; winit via platform. Status: APPROVED 2026-12-14 (see decisions.md). Signatures below the shipped note are still sketches.
+
+R-010 ships `RinneError::Config` and `RinneError::Window`, `Game` (`init`, `fixed_update`, `update`, `shutdown`), `Ctx` (`config`, `window`, `mem`, `diag`, and `request_close`), and `run`. `run` calls `MemBudgets::check` before `Arenas::from_budgets`. The loop uses `ControlFlow::Wait` and does not poll. `shutdown` runs once on close. `fixed_update` is not called. There is no `ui` method, no asset, level, render, or bank error, and no phase loop.
 
 
 ## Types

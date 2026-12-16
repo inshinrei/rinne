@@ -11,6 +11,7 @@ fn run(rust_log: Option<&str>) -> Output {
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_test-a16277"));
     cmd.env_remove("RUST_LOG");
+    cmd.env("RINNE_SMOKE", "1");
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
     if let Some(value) = rust_log {
         cmd.env("RUST_LOG", value);

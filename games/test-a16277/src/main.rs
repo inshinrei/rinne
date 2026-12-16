@@ -21,6 +21,65 @@ fn main() {
     init_logging(&loaded.config.log_filter);
     tracing::info!("test-a16277 running on {}", rinne::name());
     tracing::debug!("package version {}", env!("CARGO_PKG_VERSION"));
+    let game = TestGame {
+        mode: smoke_mode(),
+        frames: 0,
+        asked: false,
+    };
+    if let Err(err) = rinne::run(loaded.config, game) {
+        fail(err);
+    }
+}
+
+struct TestGame {
+    mode: Smoke,
+    frames: u32,
+    asked: bool,
+}
+
+enum Smoke {
+    Stay,
+    Close,
+    Resize,
+}
+
+fn smoke_mode() -> Smoke {
+    match std::env::var("RINNE_SMOKE") {
+        Ok(value) if value == "1" => Smoke::Close,
+        Ok(value) if value == "resize" => Smoke::Resize,
+        _ => Smoke::Stay,
+    }
+}
+
+impl rinne::Game for TestGame {
+    fn init(&mut self, ctx: &mut rinne::Ctx) -> Result<(), rinne::RinneError> {
+        let scale = ctx.window.scale_factor();
+        tracing::info!("scale_factor {scale}");
+        let (w, h) = ctx.window.physical_size();
+        tracing::info!("physical_size {w}x{h}");
+        Ok(())
+    }
+
+    fn update(&mut self, ctx: &mut rinne::Ctx) {
+        match self.mode {
+            Smoke::Stay => {}
+            Smoke::Close => ctx.request_close(),
+            Smoke::Resize => {
+                if !self.asked {
+                    ctx.window.request_physical_size((800, 600));
+                    self.asked = true;
+                }
+                let (w, h) = ctx.window.physical_size();
+                self.frames = self.frames.saturating_add(1);
+                if (w, h) == (800, 600) || self.frames >= 180 {
+                    tracing::info!("resized {w}x{h}");
+                    ctx.request_close();
+                } else {
+                    ctx.window.raw().request_redraw();
+                }
+            }
+        }
+    }
 }
 
 /// `rinne.ron` beside the executable, so `cargo run` and a double-click read the same file.
