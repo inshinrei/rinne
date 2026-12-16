@@ -1,6 +1,6 @@
 # Character model handoff — player model and clips
 
-Status: 0.10, 2026-12-15 (D33: triangle cap suspended for authoring; D34: spring-bone hair, joint cap 128). 0.6, 2026-12-15 (D28: hero budget raised to 40k triangles, normal map and alpha-cutout hair cards added). 0.5 2026-12-14. Answers Ivan's question: **on what task do I need to give the character model?** Owner of the model: Ivan (needs.md N-E16). Conventions: meters, Y-up, right-handed, **-Z forward** ([engine.md §0](engine.md#0-conventions-d0)).
+Status: 0.21, 2026-12-16 (D38: no hero LOD0 triangle cap; this file describes char-heroine, which is a separate model from char-tsubame). 0.10, 2026-12-15 (D33: triangle cap suspended for authoring; D34: spring-bone hair, joint cap 128). 0.6, 2026-12-15 (D28: hero budget raised to 40k triangles, normal map and alpha-cutout hair cards added). 0.5 2026-12-14. Answers Ivan's question: **on what task do I need to give the character model?** Owner of the model: Ivan (needs.md N-E16). Conventions: meters, Y-up, right-handed, **-Z forward** ([engine.md §0](engine.md#0-conventions-d0)).
 
 ## 1. When it is needed
 
@@ -38,7 +38,7 @@ The visual child entity (animation.md "Swap-in rule") is respawned on hot reload
 | Bind pose | T-pose or A-pose | N-E02 |
 | Joints | **≤ 128 (D34)** (hard limit: `MAX_JOINTS = 128`, GPU joint index stays u8, palette 64 B × 128 joints = 8 KiB; was 64). The heroine uses 58 body joints plus about 40 hair bones | animation.md Part 2, performance.md §2.5 |
 | Weights | **≤ 4 influences per vertex**, normalized; unweighted vertices rejected | animation.md, skinned vertex format |
-| Triangles | **Cap suspended for authoring (D33):** up to ≈ 80–120k at LOD0, ≈ 25–35k of it hair; the validator warns above 40k. The runtime budget gets set again in the optimisation pass. Was ≤ 40,000 (D28); target 30–40k (one hero, close camera). 40k tris / ≈ 25k verts ≈ 1.15 MiB vertex (48 B) + 0.23 MiB index (u16) | performance.md §3.3 |
+| Triangles | **No LOD0 triangle cap (D38, 2026-12-16).** The current char-heroine model is 88k tris. The validator reports the triangle count and does not fail or warn on it. Was ≤ 40,000 (D28), then suspended for authoring (D33). GPU cost of the hero is measured by R-176 (proposed). 40k tris / ≈ 25k verts ≈ 1.15 MiB vertex (48 B) + 0.23 MiB index (u16) | performance.md §3.3 |
 | Materials | **≤ 2**. **Material 1: body, opaque** (`alphaMode` OPAQUE). **Material 2: hair cards, alpha-cutout and two-sided** (`alphaMode` MASK, one `alphaCutoff`, default 0.5; `doubleSided` true), rendered with alpha-to-coverage under MSAA 4× and an alpha-tested shadow caster. No blended transparency (`alphaMode` BLEND is rejected). baseColor factor or texture; metallic/roughness stored but ignored (D6 option A, extended by D28, not overturned) | render.md §Hero character |
 | Textures | **base colour + tangent-space normal map**, each **≤ 2048²**, power of two, **PNG** inside the GLB for milestone 2. The normal map is baked from the high-poly sculpt in **MikkTSpace** tangent space (glTF convention: +Y up in tangent space, OpenGL style); it is uploaded as linear RGBA8, not sRGB. ORM not used | performance.md §3.3 (single texture ≤ 2048²) |
 | Tangents | **`TANGENT` (vec4, xyz + handedness w = ±1) exported in the GLB** on every primitive whose material has a normal map. The engine does **not** generate tangents at runtime; missing tangents with a normal map are a validator error. Tangents must come from the same MikkTSpace basis as the bake (e.g. bake and export from the same tool) | render.md skinned vertex 48 B |
@@ -125,7 +125,7 @@ Automatic validator, offline, report to stdout and a text file. Errors block the
 | Facing | error / info | head/toe direction: -Z expected; +Z reported with the `yaw_offset_deg = 180` fix |
 | Bone names and hierarchy | error | every required bone and socket from §2 present (after the `bones` map), spine chain intact, IK chains intact |
 | Bind pose | warning | arms roughly horizontal (T) or lowered (A) |
-| Triangles | error / info | **> 40,000 = error**; 30,000–40,000 = target range (pass); < 30,000 = info note "below the 30k target", not a failure |
+| Triangles | info | reported only; no limit (D38; was > 40,000 = error under D28, a warning under D33) |
 | Materials | error | **≤ 2**; a third material fails |
 | Textures | error | each ≤ 2048², power of two; only baseColor and normalTexture used; PNG expected for milestone 2 (other image types: warning) |
 | Tangents | error | a primitive whose material has a normal map must have `TANGENT`; the engine never generates tangents. `TANGENT` must be vec4 float with w = ±1 |
@@ -152,7 +152,7 @@ Stand-ins are for development only and never ship as Ivan's character. They go t
 |---|---|---|
 | `KHR_mesh_quantization` | The importer converts every mesh to the engine GPU vertex format (skinned 48 B), so quantized source data only shrinks the file on disk, not GPU or CPU memory | If load time or package size matters |
 | `EXT_meshopt_compression` | Same reason: decoded to the engine format at load; adds a decoder dependency for disk size only | If load time or package size matters |
-| Skinned LOD1/LOD2 | No skinned LOD system; one hero at close camera does not need it, and 40k tris fits the budget (performance.md §2.3) | When more skinned characters or distant views appear |
+| Skinned LOD1/LOD2 | No skinned LOD system; one hero at close camera does not need it; the hero has no LOD0 triangle cap (D38), and its GPU cost is measured by R-176 (proposed) | When more skinned characters or distant views appear |
 | Dropping fingers / hair cards at distance | Same: needs LOD switching per skinned mesh | With skinned LODs |
 | GPU strand hair | Separate asset type (guide curves) and renderer; estimated 1–3 ms GPU on M1 vs about 0.4 ms headroom (D34) | R-161 prototype, post-milestone, on its own test asset; perf gate before any shipped character |
 | Compressed textures (KTX2/BC7/ASTC) | A8: first memory lever after the milestone; two 2048² textures fit the 48 MiB cap with mips | After the milestone, or if more textured characters appear |
@@ -160,5 +160,5 @@ Stand-ins are for development only and never ship as Ivan's character. They go t
 Models keeps the high-poly sculpt and the decimation sources so LODs and rebakes can be made later. GPU skinning is already R-094 and in milestone 2.
 
 ## 7. Needs
-- **N-E16** (owner: Ivan): character model + clips per this file, with the D28 budget as changed by D33 (triangles) and D34 (≤ 128 joints, hair chains and colliders). Draft, not sent.
+- **N-E16** (owner: Ivan): character model + clips per this file, with the D28 budget as changed by D38 (no LOD0 triangle cap) and D34 (≤ 128 joints, hair chains and colliders). Draft, not sent.
 - **N-E02, N-E03, N-E08** (owner: Models): reference character, rig, clips; updated to D28 and D34 (joint cap 128, hair chains). Draft, not sent. Current heroine work: see needs.md.

@@ -128,6 +128,16 @@ pub struct Profile<T> { pub version: u32, pub name: ArrayString<24>, pub tun: T,
 - The motor knows nothing about parkour; parkour knows nothing about rapier.
 - The runtime knows no concrete move: nothing in `rinne::character` mentions wall, dash, ladder or ledge (a test greps for it).
 
+## Hitstop and NPC controllers (0.20, D37)
+~~~rust
+#[derive(Copy, Clone, Debug, Default)] pub struct Hitstop { pub ticks: u16 }            // ECS component
+impl Hitstop { pub fn freeze(&mut self, frames: u8, k: u8); pub fn frozen(&self) -> bool; }   // ticks = max(ticks, frames·k): no stacking
+// character::tick<M>: if hitstop.frozen() { hitstop.ticks -= 1; return; }   // velocity kept, gravity paused, input buffers keep counting
+~~~
+- Frozen: the entity's controller, action frame, AI and Flow timers don't advance. Camera, UI, audio and input keep running. `Time.scale` stays debug-only.
+- `MoveIntent` gains `action: ActionView` (Copy, 6 B) so a game-crate `Act` move can follow `Combatant.action`. `Mode` stays ≤ 112 B.
+- NPCs: enemies use `Controller<M>` with an enemy moveset (Ground, Airborne, Act, Perch, PerchJump, Stagger), `max_slides = 2`, stepped once per frame with dt = 1/60 and spread over the frame's ticks by slot parity (proposals/combat.md §6.6).
+
 ## Left out
 Trait-object moves (`Box<dyn Move>`; D22 option B), a data-only move graph, pushing dynamic bodies, moving platforms, rotation of the capsule (always upright), non-capsule bodies.
 

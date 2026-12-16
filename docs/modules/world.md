@@ -39,6 +39,9 @@ pub fn interpolated(prev: &Transform, cur: &Transform, alpha: f32) -> Transform;
 - Hierarchy: `Parent` is the source of truth; `Children` maintained by `set_parent` only.
 - Sim entities with `PrevTransform` are interpolated at extract; others render at `GlobalTransform`.
 
+## Combat components (0.20, D37)
+`TargetLock { target, point, los_lost_frames }` and `Targetable { chest, priority }` live here so camera (L2) and combat (L3) both see them. `Combatant`, `Hitstop`, `Brain` are components owned by `combat`, `character` and `ai`.
+
 ## Left out
 Change detection, events in ECS (events are typed Vecs in owners), parallel queries, reflection, serialization of arbitrary components (only level entries are serialized).
 

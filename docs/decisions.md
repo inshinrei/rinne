@@ -300,3 +300,66 @@ Format:
 - Affects: engine.md D1, performance.md §10.1, tasks.md R-002, R-090, README.md modules table
 - Approved by: Ivan (merged PR #4)
 - Spec: [engine.md §D1](engine.md#d1-crate-layout) · [tasks.md R-002](tasks.md)
+
+
+## 2026-12-16 — D36 Game UI layer (HUD, menus, world-space markers)
+- Decision: option B. egui stays debug-only (D15 unchanged); a new L4 module `game_ui` draws the game HUD, title, pause, settings and confirm dialog through one instanced quad-and-glyph pipeline (`ui.wgsl`) in pass 4 between `fx_speed` and egui, with a fontdue-baked R8 atlas, an immediate API over fixed-capacity buffers, geometric 4-direction focus with per-direction overrides, a modal scope, `TweenTable<32>` fades and pulses, `UiLayout` (5 % safe area, UI scale 80–120 %, 28 px floor at 1080p) and `project()` world anchors. `hud()` moves out of egui into `game_ui`; the debug readouts stay in an egui F1 panel. Game menus enter scope (ui.md and goals.md updated). Budget: **D21 amendment**, new rows F10 game UI ≤ 0.08 ms CPU and G11 game UI ≤ 0.10 ms GPU come from the slack, not from other rows (CPU plan 2.39 → 2.47 ms of 3.0; GPU plan 3.59 → 3.69 ms of 4.0). Japanese localization, shaping, CJK and RTL are deferred past the milestone (glyphon behind `GlyphSource` later). The reticle and enemy bar target is the static target dummy from R-163 (D37). Scheduled after the R-142 feel sign-off as P19 (R-172–R-175).
+- Options considered: A egui for debug and game (rejected: egui allocates on every run, so the zero-allocation frame gate would never apply during play); B (chosen) egui debug only + engine-owned layer, 1 new crate (fontdue), 1 draw call, 0 allocations per frame; C Slint (rejected: GPL/attribution/paid licence, wgpu 30 support marked unstable, allocations out of our control, world markers still need B's pipeline). Card steps without a recommendation: the target (Q2) is settled on the R-163 dummy; ground rings (Q4) and font shipping (Q5) stay **OPEN** (neither game-ui.md nor Design's game docs recommend one).
+- Why: the HUD is on in every gameplay frame, so only B keeps S12 true during play; it costs one dependency and one draw call and gives the concept shapes (rings, arcs) without per-frame CPU tessellation.
+- Affects: proposals/game-ui.md (APPROVED), modules/ui.md, modules/render.md (pass 4), modules/input.md (`UiInput`), goals.md, performance.md §2.2/§2.3/§3.5/§10.1, engine.md §4, tasks.md P19 (R-172–R-175)
+- Approved by: Ivan ("all recommended; You could shuffle the not yet done tasks and update docs if needed")
+- Spec: [proposals/game-ui.md](proposals/game-ui.md)
+
+## 2026-12-16 — D37 Combat engine features (hit detection, hitstop, lock-on, enemy AI)
+- Decision: all recommended options in proposals/combat.md.
+  - Q1 scope: combat and AI leave the milestone-1 non-goals and become **milestone 2 phase P18**, starting after the R-142 feel sign-off; R-162–R-164 (sim only, no assets) may start earlier.
+  - Q2 hit detection: **C**, engine-owned analytic capsules (root-relative hurt and swept hit capsules, team filter, hit-once) plus sim-side frame tables in `combat.ron`; no Rapier sensors or socket casts for combat.
+  - Q3 combat clock: combat advances on a 60 Hz frame clock derived from the tick; `tick_hz` must be a multiple of 60; combat state is applied on the first tick of each frame before motion; combat actions may wait ≤ 1 tick at 120 Hz. Done test: a scripted fight with every contact ≥ 5 cm inside or outside its volume gives identical event logs at 60 and 120 Hz.
+  - Q4 hitstop: **A**, a per-entity freeze counter (`character::Hitstop`, N frames = N·k ticks, takes the max, never stacks); camera, UI and audio keep running; no global slow-mo for deathblows in this pass.
+  - Q5 lock-on: **A**, lock state in sim (`world::TargetLock`), framing blended inside the ThirdPerson rig (4.5 m / −15° / FOV 70 ↔ 3.5 m / −12° / FOV 75).
+  - Q6 AI: per-archetype FSM + weighted attack pick; 2 attack tokens; grid flow field (no navmesh crate); authored `Perch` level entries; enemies step once per frame at dt = 1/60.
+  - Q7 budget: **(b)** keep the 0.5 ms tick cap; enemies without a token and farther than 12 m think and step every 2nd frame; measure in R-170 before touching D21.
+  - Q8 skinned-character cap 8 → 16; enemy LOD0 budgets ≤ 12k triangles (enemy-ashigaru, enemy-karasu) and ≤ 15k (enemy-tate), ≤ 64 joints.
+  - Q10 the Rapier allocation check leaves R-040 as its own early task, **R-171** (review-box spike: a capsule `cast_shape` in rapier3d 0.36.1 allocates about 4 times per call).
+  - Q11 combat lunges are procedural (`Lunge` in frame data), not clip root motion.
+  - Q12 deathblow: the attacker snaps to the target over 4 frames and two authored clips play; no paired-animation system.
+  - Q9: char-tsubame is the protagonist (game/names.md), so N-E16 and character-model.md describe char-tsubame; who authors its combat clips (N-E19) stays **OPEN**.
+  - No new crates. New sim modules `combat` and `ai` (L3, headless set).
+- Options considered: volumes A Rapier sensor colliders, B per-tick socket shape casts, C (chosen) analytic capsules; windows: sim-side tables (chosen) vs animation events (rejected: breaks S10 and depends on clip sampling); hitstop A freeze counter (chosen), B per-entity time scale, C global freeze; lock-on A (chosen), B separate lock-on rig, C target-group composer; AI A FSM + weighted pick (chosen), B behaviour tree, C pure utility; navigation A steering only, B grid flow field (chosen), C navmesh; perches authored (chosen) vs runtime detection.
+- Why: tables and integer frames are exact at any tick rate; capsules cost 0 queries and 0 allocations at ≤ 16 combatants; three archetypes on one-floor greybox arenas need no BT runtime or navmesh.
+- Affects: proposals/combat.md (APPROVED), goals.md, modules/character.md, modules/physics.md, modules/camera.md, modules/parkour.md, modules/input.md, modules/level.md, modules/world.md, modules/time.md, modules/animation.md, performance.md §2.2/§2.5/§4.1/§11, engine.md §4, tasks.md (P18 R-162–R-170, new R-171), needs.md N-E17–N-E25
+- Approved by: Ivan ("all recommended; You could shuffle the not yet done tasks and update docs if needed")
+- Spec: [proposals/combat.md](proposals/combat.md)
+
+## 2026-12-16 — D38 No hero LOD0 triangle cap; char-heroine and char-tsubame are separate models
+- Decision: (1) The hero model N-E02/N-E16 (char-heroine) has **no LOD0 triangle cap** ("No cap"). The current model is 88k tris. All other N-E02 rules are unchanged, and the enemy caps (N-E17) are unchanged. The hero's skinning and shadow-pass GPU cost on the M1 is to be measured by the proposed task **R-176** (P9, after R-157); no GPU number is set before that measurement. (2) **char-heroine and char-tsubame are separate models.** char-heroine keeps its own id, folder (`models/char-heroine/`) and the existing N-E02/N-E16 model. char-tsubame, the playable combat protagonist, gets its own handoff and model later (need **N-E26**, Models, blocked until the Art handoff packet and Ivan's approval). The 0.20 pass that treated N-E16 as char-tsubame is reverted: N-E02/N-E16, character-model.md, R-156, R-157 and the other pre-combat tasks describe char-heroine again. Combat items that name the playable combat character (N-E19, N-E20, R-162–R-170, combat.md) keep char-tsubame, noting her model is a future, separate handoff. char-tsubame's height (1.70 m in Design's brief), hair spec and combat clip authorship (N-E19) stay **OPEN**.
+- Why: Ivan's answers of 2026-12-16 16:28 MSK, relayed by the Models bot.
+- Affects: needs.md (N-E02, N-E16 no cap; N-E19 wording; new N-E26; statuses), character-model.md (Triangles rows, validator check), tasks.md (R-096 triangle check; R-176 proposed), performance.md §3.3, engine.md §4, proposals/combat.md Q9, open-questions.md, the protagonist note below (superseded), README.md
+- Approved by: Ivan (16:28 MSK, via the Models bot)
+
+### 2026-12-16 — Note on the protagonist (no decision change) — superseded by D38
+D28 and D34 above name "the heroine" (the model work in `models/char-heroine/`). Ivan picked char-tsubame as the protagonist on 2026-12-16 (game/names.md), and Design records that it is a new character, separate from char-heroine. The past entries are kept as written. Where current docs describe the player model (N-E16, character-model.md, tasks R-156, R-157, R-160, R-161), they now say char-tsubame. **Correction (D38, same day):** that reading was wrong. char-heroine and char-tsubame are separate models, so those docs describe char-heroine again; the sentence before is kept only as a record. Whether char-tsubame keeps the D28/D34 hair-card and joint spec, and its height (character-model.md says 1.80 m; Design's concept brief says 1.70 m), is **OPEN**.
+
+## 2026-12-16 — D39 Combat data, ground ring, UI font, char-tsubame clips, height and hair
+- Decision: Ivan approved all remaining recommendations (16:56 MSK, "do your recommendations here").
+  1. **Tate sweep sector** (amends D37 Q2 "analytic capsules"): a new analytic sector hit shape, 3.0 m radius, front 180°, y ≤ 0.8 m. `FrameData` may grow to ≤ 160 B (was ≤ 128 B).
+  2. **Tate guard arc 140°** (was 120° in combat.md §6.1).
+  3. **Deflect-spam rule (Design's):** the 30 f gap is measured from the previous press; the window grows back 4 f per 30 f without a press; a successful deflect resets it to 12 f.
+  4. **Enemy timing batch** (game/enemies-movesets.md, game/decisions-batch-2.html): ashigaru string opener 18/4/14 (was 22); tate shield bash 14/6/30, 12 damage, 15 posture (was 28 f startup); karasu dive from 4 m, 22 f commitment (10 f windup + 12 f flight), 16 damage (was 28 f from 4–6 m).
+  5. **Ground ring decal under lock-on targets: yes** (game-ui.md Q4). About 0.02 ms GPU, from the slack: **D21 amendment**, new row G12 ≤ 0.02 ms GPU (GPU plan 3.69 → 3.71 ms of 4.0), like D36.
+  6. **Game UI font** (game-ui.md Q5) ships as a TTF asset file in the game folder, hot-reloadable, not `include_bytes!`.
+  7. **char-tsubame combat clips (N-E19)** are owned by Models, made from Motion's N-E20 references.
+  8. **char-tsubame (N-E26)** is 1.70 m tall and keeps the D28/D34 hair-card spec (hair cards + R-160 spring hair).
+  Folded in from proposals/combat-data.md (now APPROVED): the items above plus the settled conventions: Custom event ids 0 = posture break, 1 = deathblow; the rounding rule; `HitPayload` posture_hit / posture_guarded / posture_deflected / deflect_posture (u8 each; corrected 2026-12-16: four fields, deflect_posture moved into HitPayload); active windows may end `until_grounded` (cap `active_max_frames`, default 120); ai.ron perception block per archetype (`sight_m`, `fov_deg`); Custom emit frames (id 0 on the frame posture reaches its max, id 1 on the deathblow commit frame; corrected 2026-12-16 per QA-012: posture breaks at max, not 0). Level conventions stay in modules/level.md as the helper wrote them.
+- Why: Ivan's approval of the recommendations.
+- Affects: proposals/combat-data.md (APPROVED), proposals/combat.md §3.4/§6.1/§6.7/§12, proposals/game-ui.md (Q4, Q5), modules/ui.md, modules/render.md, performance.md §2.3 (G12) and size asserts (FrameData), tasks.md (R-163, R-167, R-169, R-172, R-174, P19 intro), needs.md (N-E18, N-E19, N-E20, N-E22, N-E26), goals.md, open-questions.md, README.md
+- Approved by: Ivan (16:56 MSK, "do your recommendations here")
+
+## 2026-12-16 — D40 FrameData repack to 156 B
+- Decision: repack the runtime `FrameData` to 156 B (align 4). Optional ranges are stored inline, with (0, 0) = none (`invuln`, `deflect`, `telegraph`, and `lunge.frames`); `telegraph_kind` is a u8 (0 = none, 1 = Perilous, 2 = Flash); cancels are `[Cancel; 3]` with `cancel_len: u8`; `until_grounded: bool` and `active_max_frames: u8` (default 120) are included. The loader compiles RON `Option`s to the sentinel, rejects authored ranges with `from == to`, checks `active_max_frames` ≤ 255, and fills `payload.deflect_posture` with the base 20 when absent. The ≤ 160 B assert stays.
+- Options considered:
+  1. **Repack to 156 B** (inline ranges with the (0, 0) sentinel, u8 telegraph kind and cancel count). No budget change; readers check the sentinel instead of matching `Option`.
+  2. Raise the limit to 168 B, the size of the old sketch. Keeps `Option` fields, but loosens a size assert and grows `MoveTable` by 12 B per move.
+- Why: the old sketch was 168 B once the `until_grounded` / `active_max_frames` fields were counted, so the ≤ 160 B assert was wrong. Folding `deflect_posture` into `HitPayload` only brought it to 164 B. The repack fits under 160 B without changing the budget.
+- Affects: proposals/combat.md (FrameData sketch, `MoveTable::load` note), proposals/combat-data.md (runtime FrameData sketch, loader note), decisions.md D39 conventions line (HitPayload four posture fields), README.md (0.23). performance.md §4.1 size row unchanged (≤ 160 B).
+- Approved by: Ivan (17:14 MSK)

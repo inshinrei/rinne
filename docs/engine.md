@@ -47,8 +47,8 @@ Each: options → recommendation → why. All **APPROVED 2026-12-14** (see `deci
 
 Layers (a module may only `use` the same or lower layer; enforced with the headless rule above, D35):
 ~~~
-L4  app · level · ui · tooling
-L3  character · parkour · animation
+L4  app · level · ui · game_ui · tooling   (game_ui: D36, after R-142)
+L3  character · parkour · animation · combat · ai   (combat, ai: D37, milestone 2; headless set)
 L2  physics · render · audio · camera
 L1  world · assets · input
 L0  time · platform · config · diag · mem · math (glam re-export)
@@ -284,7 +284,7 @@ Question: how much detail does the one hero character get, and which material fe
 | B. Raise to 30k triangles, baseColor only | More silhouette detail, but surface detail still costs triangles; no renderer change. **Lost** |
 | C. **40k triangles + tangent-space normal map + alpha-cutout hair cards** | Sculpt detail comes from one 2048² normal map; hair gets a real silhouette with cards. Cost: tangent attribute (+8 B per skinned vertex), a `lit_skinned_normal` variant, a cutout pipeline with alpha-to-coverage and an alpha-tested shadow caster. GPU ≈ +0.16 ms, hero textures ≈ 42.7 MiB with mips |
 
-**Chosen: C.** Limits: LOD0 ≤ 40,000 triangles (target 30–40k); joint cap 64 at D28 (now 128, D34); ≤ 4 weights per vertex; ≤ 2 materials (1 opaque body, 2 cutout two-sided hair with one alpha threshold); base colour + MikkTSpace normal map, each ≤ 2048², PNG. Tangents are exported in the GLB; the engine does not generate them at runtime, and the validator errors when a normal map is present without TANGENT.
+**Chosen: C.** Limits: LOD0 ≤ 40,000 triangles at D28 (no LOD0 triangle cap since D38, 2026-12-16); joint cap 64 at D28 (now 128, D34); ≤ 4 weights per vertex; ≤ 2 materials (1 opaque body, 2 cutout two-sided hair with one alpha threshold); base colour + MikkTSpace normal map, each ≤ 2048², PNG. Tangents are exported in the GLB; the engine does not generate them at runtime, and the validator errors when a normal map is present without TANGENT.
 
 **Extends D6, does not overturn it.** D6 option A stays: fixed forward passes, Lambert + hemisphere + world grid, one 2048² shadow map, MSAA 4×. D28 adds, inside the same passes and only for skinned meshes: a tangent attribute and a normal-map sample in a `lit_skinned` variant, and a cutout variant for hair (alpha test, two-sided, alpha-to-coverage; the shadow pass discards below the same threshold). No PBR, no specular model change, no new pass, no blended transparency. The level stays grey-box and untextured (game.md).
 
@@ -306,4 +306,4 @@ InputFrame ─► character::tick::<M>(controller, set, profile, intent, &mut Qu
 ~~~
 
 ## 4. What's deliberately out
-Editor, networking, web/mobile/console, async assets, render graph, IBL/GI, general post-FX (only the speed-lines draw), a general particle system (fixed dust and trail pools only), dynamic rigid bodies for the player, moving platforms (interface reserved), swimming, a general IK solver (only lean and 4 two-bone chains), scripting VM, multiplayer abilities, localization, save games. STRETCH: swing bar and zipline approved after R-142 (D24); vertical pole and pipe slide deferred. Sliding edge grab skipped (D26).
+Editor, networking, web/mobile/console, async assets, render graph, IBL/GI, general post-FX (only the speed-lines draw), a general particle system (fixed dust and trail pools only), dynamic rigid bodies for the player, moving platforms (interface reserved), swimming, a general IK solver (only lean and 4 two-bone chains), scripting VM, multiplayer abilities, localization, save games. Moved out of this list on 2026-12-16: game menus and game UI (D36, P19 after R-142); combat and AI (D37, milestone 2 phase P18 after R-142). STRETCH: swing bar and zipline approved after R-142 (D24); vertical pole and pipe slide deferred. Sliding edge grab skipped (D26).

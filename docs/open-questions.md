@@ -66,3 +66,8 @@ Each blocks the tasks listed. Recommendation first.
 
 ### Q15. Air dash vertical behaviour — **RESOLVED (D27)**
 - **Approved: flat horizontal dash by default** (predictable for gaps, safest for walls) with a `CameraPitch` variant behind the tunable `dash.vertical` (`Flat` | `CameraPitch { max_deg }`). Alternative not taken: always follow the camera pitch (more freedom, harder to chain with wall runs).
+
+## 2026-12-16 questions — **RESOLVED 2026-12-16**: Ivan approved the recommendations ("all recommended; You could shuffle the not yet done tasks and update docs if needed")
+
+- Game UI ([proposals/game-ui.md](proposals/game-ui.md)): **D36**, option B. Q1 budget from the slack (D21 amendment); Q6 Japanese localization deferred past the milestone. Settled from the docs: Q2 target = R-163 static target dummy; Q3 menus in scope with B. **D39:** Q4 ground ring decal under lock-on targets approved; Q5 font ships as a TTF asset file in the game folder, hot-reloadable.
+- Combat ([proposals/combat.md](proposals/combat.md)): **D37**, all 12 recommendations. **D38:** char-heroine and char-tsubame are separate models; char-tsubame gets its own model later (N-E26). No hero LOD0 triangle cap. **D39:** N-E19 clips owned by Models (from N-E20); char-tsubame is 1.70 m and keeps the D28/D34 hair-card spec. Combat data (proposals/combat-data.md): sector sweep, guard 140°, deflect rule and enemy timings approved. Still open elsewhere, not part of D39: Art's N-E22 look details (telegraph diamond, lock-on dot size and colour, ordinary-attack telegraph), if Ivan has not reviewed them.

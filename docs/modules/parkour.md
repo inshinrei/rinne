@@ -105,7 +105,7 @@ Example in `games/test-a16277/src/moves.rs`: `moveset! { pub struct TestSet { tu
 - No `Box<dyn>`, `String`, `Vec` in any move state or event.
 
 ## Left out
-AI/NPC use (works, untested), networking/prediction, swimming, combat, corner wrap on ledges, moving platforms, rails (STRETCH, sketched in movement.md §5.17).
+AI/NPC use of the parkour moveset (enemies get their own moveset on `Controller<M>`, D37, R-166). Networking/prediction, swimming, corner wrap on ledges, moving platforms, rails (STRETCH, sketched in movement.md §5.17).
 
 ## Performance & memory
 - **Hot path:** `tick` (once per tick): ORDER walk, the active move's `step`, Detect queries. Detection runs only when its entry conditions pass, so a plain run costs about 5-8 queries; a curved wall run ≤ 8 (≤ 4 for the re-probe); a dash ≤ 6.

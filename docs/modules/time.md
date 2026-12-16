@@ -34,6 +34,9 @@ impl Timer { pub fn start(&mut self, s: f32); pub fn tick(&mut self, dt: f32); p
 - Pause + single step (key `F6`/`F7`) are first-class: the main movement debugging tool.
 - Dropped time when `max_ticks_per_frame` is hit is logged at `warn`.
 
+## Combat clock (0.20, D37)
+`time` is unchanged. Combat derives a 60 Hz frame clock from the tick (`combat::CombatClock`, `k = tick_hz / 60`); `tick_hz` must be a multiple of 60 (config load rejects others). Per-entity hitstop is `character::Hitstop`, not a time scale; `scale` stays debug-only.
+
 ## Left out
 Wall-clock timers, async timers, per-system rates.
 
