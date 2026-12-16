@@ -248,10 +248,82 @@ fn close_logs_scale_and_size() {
 
 #[test]
 fn resize_reaches_800_by_600() {
-    let out = run("resize", None);
+    let out = run(
+        "resize",
+        Some("(version: 1, window: (size: (1280, 720), vsync: true,))"),
+    );
     let err = stderr(&out);
     assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
     assert!(err.contains("resized 800x600"), "{err}");
+    assert!(
+        err.lines().any(|line| line.ends_with("present_mode Fifo")),
+        "{err}"
+    );
+    assert!(
+        err.lines().any(|line| line.ends_with("gpu_creations 0")),
+        "{err}"
+    );
+}
+
+#[test]
+fn resize_without_vsync_reports_auto_no_vsync() {
+    let out = run(
+        "resize",
+        Some("(version: 1, window: (size: (1280, 720), vsync: false,))"),
+    );
+    let err = stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
+    assert!(err.contains("resized 800x600"), "{err}");
+    assert!(
+        err.lines()
+            .any(|line| line.ends_with("present_mode AutoNoVsync")),
+        "{err}"
+    );
+    assert!(
+        err.lines().any(|line| line.ends_with("gpu_creations 0")),
+        "{err}"
+    );
+}
+
+#[test]
+fn surface_second_draw_creates_nothing_and_zero_size_keeps_config() {
+    let out = run("surface", None);
+    let err = stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout: {err}");
+    assert!(
+        err.lines().any(|line| line.ends_with("frame_creations 0")),
+        "{err}"
+    );
+    assert!(
+        err.lines()
+            .any(|line| line.ends_with("same_size_creations 0")),
+        "{err}"
+    );
+    let before = size_after(&err, "configured_before");
+    let after = size_after(&err, "configured_after");
+    assert_eq!(before, after, "{err}");
+    assert!(before.0 > 0 && before.1 > 0, "{err}");
+}
+
+fn size_after(err: &str, marker: &str) -> (u32, u32) {
+    let line = err
+        .lines()
+        .find(|line| line.contains(marker))
+        .unwrap_or_else(|| panic!("{marker} missing in {err}"));
+    let token = line
+        .split_whitespace()
+        .next_back()
+        .unwrap_or_else(|| panic!("{line}"));
+    let (w, h) = token
+        .split_once('x')
+        .unwrap_or_else(|| panic!("{token} in {err}"));
+    (
+        w.parse().unwrap_or_else(|_| panic!("{token} in {err}")),
+        h.parse().unwrap_or_else(|_| panic!("{token} in {err}")),
+    )
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]

@@ -17,7 +17,6 @@ use crate::mem::MemBudgets;
 pub const VERSION: u32 = 1;
 
 /// Startup window. `size` is physical pixels. Each side must be in `1..=16_384`.
-/// `vsync` defaults on. `fullscreen` defaults off.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct WindowConfig {

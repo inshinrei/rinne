@@ -12,6 +12,13 @@ repository = "https://github.com/inshinrei/rinne"
 [workspace.dependencies]
 rinne = { path = "crates/rinne" }
 tracy-client = "=0.19.1"
+wgpu = { version = "=30.0.1", default-features = false, features = [
+    "std",
+    "metal",
+    "dx12",
+    "vulkan",
+    "wgsl",
+] }
 winit = "=0.30.13"
 arrayvec = "=0.7.8"
 bumpalo = { version = "=3.20.4", default-features = false, features = [

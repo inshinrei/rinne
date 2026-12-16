@@ -41,13 +41,37 @@ enum Smoke {
     Stay,
     Close,
     Resize,
+    Surface,
 }
 
 fn smoke_mode() -> Smoke {
     match std::env::var("RINNE_SMOKE") {
         Ok(value) if value == "1" => Smoke::Close,
         Ok(value) if value == "resize" => Smoke::Resize,
+        Ok(value) if value == "surface" => Smoke::Surface,
         _ => Smoke::Stay,
+    }
+}
+
+impl TestGame {
+    fn surface_probe(&self, ctx: &mut rinne::Ctx) -> Result<(), rinne::RinneError> {
+        ctx.renderer.draw()?;
+        ctx.renderer.draw()?;
+        let creations = ctx.renderer.frame_creations();
+        tracing::info!("frame_creations {creations}");
+        let (w, h) = ctx.renderer.configured_size();
+        tracing::info!("configured_before {w}x{h}");
+        ctx.renderer.resize((w, h));
+        let same = ctx.renderer.frame_creations();
+        tracing::info!("same_size_creations {same}");
+        ctx.renderer.resize((0, h));
+        ctx.renderer.resize((w, 0));
+        ctx.renderer.resize((0, 0));
+        let (after_w, after_h) = ctx.renderer.configured_size();
+        tracing::info!("configured_after {after_w}x{after_h}");
+        ctx.renderer.draw()?;
+        ctx.request_close();
+        Ok(())
     }
 }
 
@@ -57,12 +81,15 @@ impl rinne::Game for TestGame {
         tracing::info!("scale_factor {scale}");
         let (w, h) = ctx.window.physical_size();
         tracing::info!("physical_size {w}x{h}");
+        if matches!(self.mode, Smoke::Surface) {
+            self.surface_probe(ctx)?;
+        }
         Ok(())
     }
 
     fn update(&mut self, ctx: &mut rinne::Ctx) {
         match self.mode {
-            Smoke::Stay => {}
+            Smoke::Stay | Smoke::Surface => {}
             Smoke::Close => ctx.request_close(),
             Smoke::Resize => {
                 if !self.asked {
@@ -73,6 +100,13 @@ impl rinne::Game for TestGame {
                 self.frames = self.frames.saturating_add(1);
                 if (w, h) == (800, 600) || self.frames >= 180 {
                     tracing::info!("resized {w}x{h}");
+                    if (w, h) == (800, 600) {
+                        let present_mode = ctx.renderer.present_mode_name();
+                        tracing::info!("present_mode {present_mode}");
+                        let gpu_creations =
+                            ctx.diag.counters[rinne::diag::Counter::GpuCreations as usize] as u32;
+                        tracing::info!("gpu_creations {gpu_creations}");
+                    }
                     ctx.request_close();
                 } else {
                     ctx.window.request_redraw();

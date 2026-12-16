@@ -8,14 +8,16 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
 use crate::config::{ConfigError, EngineConfig};
-use crate::diag::Diagnostics;
+use crate::diag::{Counter, Diagnostics};
 use crate::mem::Arenas;
 use crate::platform::{self, PlatformEvent, Window};
+use crate::render::{RenderError, Renderer};
 
 #[derive(Debug)]
 pub enum RinneError {
     Config(ConfigError),
     Window(String),
+    Render(RenderError),
 }
 
 impl fmt::Display for RinneError {
@@ -23,6 +25,7 @@ impl fmt::Display for RinneError {
         match self {
             Self::Config(err) => write!(f, "{err}"),
             Self::Window(msg) => write!(f, "{msg}"),
+            Self::Render(err) => write!(f, "{err}"),
         }
     }
 }
@@ -32,7 +35,14 @@ impl std::error::Error for RinneError {
         match self {
             Self::Config(err) => Some(err),
             Self::Window(_) => None,
+            Self::Render(err) => Some(err),
         }
+    }
+}
+
+impl From<RenderError> for RinneError {
+    fn from(err: RenderError) -> Self {
+        Self::Render(err)
     }
 }
 
@@ -64,6 +74,7 @@ pub trait Game: 'static {
 pub struct Ctx {
     pub config: EngineConfig,
     pub window: Window,
+    pub renderer: Renderer,
     pub mem: Arenas,
     pub diag: Diagnostics,
     close: bool,
@@ -143,11 +154,21 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                 return;
             }
         };
+        let renderer = match Renderer::new(&window, &config) {
+            Ok(renderer) => renderer,
+            Err(err) => {
+                self.error = Some(RinneError::Render(err));
+                event_loop.exit();
+                return;
+            }
+        };
+        window.request_redraw();
         let mem = Arenas::from_budgets(&config.budgets);
         let diag = Diagnostics::new();
         let mut ctx = Ctx {
             config,
             window,
+            renderer,
             mem,
             diag,
             close: false,
@@ -167,6 +188,31 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         event: WindowEvent,
     ) {
         if requests_close(self.ctx.is_some(), &event) {
+            self.shutdown_once(event_loop);
+            return;
+        }
+        let redraw_error = {
+            let Some(ctx) = self.ctx.as_mut() else {
+                return;
+            };
+            if let Some(PlatformEvent::Resized(size)) = platform::translate(&event) {
+                ctx.renderer.resize(size);
+                ctx.window.request_redraw();
+            }
+            if !matches!(event, WindowEvent::RedrawRequested) {
+                return;
+            }
+            match ctx.renderer.draw() {
+                Ok(()) => {
+                    let creations = ctx.renderer.frame_creations();
+                    ctx.diag.set(Counter::GpuCreations, creations as f64);
+                    None
+                }
+                Err(err) => Some(err),
+            }
+        };
+        if let Some(err) = redraw_error {
+            self.error = Some(RinneError::Render(err));
             self.shutdown_once(event_loop);
         }
     }

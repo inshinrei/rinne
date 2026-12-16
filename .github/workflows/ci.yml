@@ -38,9 +38,10 @@ jobs:
       - name: Build
         run: cargo build --workspace --all-targets
       # xvfb provides the display and libX11. winit dlopens libxkbcommon-x11.so.0 and panics when it is missing.
+      # mesa-vulkan-drivers provides lavapipe, so Vulkan can present on a runner with no GPU.
       - name: Install xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 mesa-vulkan-drivers
       - name: Test
         run: |
           if [ "$(uname -s)" = "Linux" ]; then
