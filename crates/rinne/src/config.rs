@@ -17,11 +17,21 @@ use crate::mem::MemBudgets;
 pub const VERSION: u32 = 1;
 
 /// Startup window. `size` is physical pixels. Each side must be in `1..=16_384`.
+/// `vsync` defaults on. `fullscreen` defaults off.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct WindowConfig {
     pub title: String,
     pub size: (u32, u32),
+    #[serde(default = "default_vsync")]
+    pub vsync: bool,
+    #[serde(default)]
+    pub fullscreen: bool,
+}
+
+// `bool`'s serde default is false. Vsync stays on when an old file omits the field.
+fn default_vsync() -> bool {
+    true
 }
 
 const MAX_WINDOW_SIDE: u32 = 16_384;
@@ -42,6 +52,8 @@ impl Default for WindowConfig {
         Self {
             title: "rinne".to_string(),
             size: (1280, 720),
+            vsync: default_vsync(),
+            fullscreen: false,
         }
     }
 }

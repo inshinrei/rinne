@@ -17,7 +17,8 @@ impl Window {
     ) -> Result<Self, winit::error::OsError> {
         let attributes = winit::window::Window::default_attributes()
             .with_title(config.title.clone())
-            .with_inner_size(PhysicalSize::new(config.size.0, config.size.1));
+            .with_inner_size(PhysicalSize::new(config.size.0, config.size.1))
+            .with_fullscreen(fullscreen_mode(config.fullscreen));
         let inner = event_loop.create_window(attributes)?;
         Ok(Self {
             inner: Arc::new(inner),
@@ -58,6 +59,14 @@ pub enum PlatformEvent {
 
 const _: () = assert!(std::mem::size_of::<PlatformEvent>() <= 24);
 
+fn fullscreen_mode(fullscreen: bool) -> Option<winit::window::Fullscreen> {
+    if fullscreen {
+        Some(winit::window::Fullscreen::Borderless(None))
+    } else {
+        None
+    }
+}
+
 pub(crate) fn translate(event: &WindowEvent) -> Option<PlatformEvent> {
     match event {
         WindowEvent::Resized(size) => Some(PlatformEvent::Resized((size.width, size.height))),
@@ -72,7 +81,7 @@ pub(crate) fn translate(event: &WindowEvent) -> Option<PlatformEvent> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlatformEvent, translate};
+    use super::{PlatformEvent, fullscreen_mode, translate};
     use crate::diag::{AllocTag, NoAllocGuard, thread_stats};
     use winit::dpi::PhysicalSize;
     use winit::event::WindowEvent;
@@ -97,5 +106,14 @@ mod tests {
         );
         assert_eq!(translate(&focused), Some(PlatformEvent::Focus(false)));
         assert_eq!(translate(&close), Some(PlatformEvent::CloseRequested));
+    }
+
+    #[test]
+    fn fullscreen_mode_is_borderless_or_windowed() {
+        assert_eq!(
+            fullscreen_mode(true),
+            Some(winit::window::Fullscreen::Borderless(None))
+        );
+        assert_eq!(fullscreen_mode(false), None);
     }
 }

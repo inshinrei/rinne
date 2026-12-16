@@ -182,6 +182,38 @@ fn missing_parent_directory_is_an_error() {
 }
 
 #[test]
+fn missing_vsync_and_fullscreen_keep_their_defaults() {
+    let path = scratch("window-defaults").join("engine.ron");
+    std::fs::write(&path, "(version: 1, window: (size: (1280, 720),))").unwrap();
+    let loaded = expect_config(&path);
+    assert!(loaded.window.vsync);
+    assert!(!loaded.window.fullscreen);
+}
+
+#[test]
+fn vsync_and_fullscreen_round_trip() {
+    let path = scratch("window-flags").join("engine.ron");
+    let mut config = EngineConfig::default();
+    config.window.vsync = true;
+    config.window.fullscreen = true;
+    save(&path, &config).unwrap();
+    let loaded = expect_config(&path);
+    assert!(loaded.window.vsync);
+    assert!(loaded.window.fullscreen);
+
+    let path = scratch("window-vsync-off").join("engine.ron");
+    std::fs::write(
+        &path,
+        "(version: 1, window: (size: (800, 600), vsync: false, fullscreen: true,))",
+    )
+    .unwrap();
+    let loaded = expect_config(&path);
+    assert!(!loaded.window.vsync);
+    assert!(loaded.window.fullscreen);
+    assert_eq!(loaded.window.size, (800, 600));
+}
+
+#[test]
 fn old_file_with_version_and_log_filter_uses_the_default_window() {
     let path = scratch("old-window").join("engine.ron");
     std::fs::write(&path, "(version: 1, log_filter: \"info\")").unwrap();
