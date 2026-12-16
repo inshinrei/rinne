@@ -1,6 +1,6 @@
 # module: ui (debug overlay, tuning; HUD until game_ui lands)
 
-**0.20 (D36, approved 2026-12-16):** egui is debug-only. Game HUD and menus (title, pause, settings, confirm) belong to the new L4 module `game_ui` ([../proposals/game-ui.md](../proposals/game-ui.md) §8 has its types), drawn in pass 4 between `fx_speed` and egui. `hud()` moves to `game_ui`; the debug readouts (speed, mode) stay in an egui F1 panel. Game UI runs after the R-142 feel sign-off (P19). **0.22 (D39):** the game UI font ships as a TTF asset file in the game folder, loaded through the asset system and hot-reloadable (not `include_bytes!`); the ground ring decal under the lock-on target is render's, in pass 2 (render.md).
+**0.20 (D36, approved 2026-12-16):** egui is debug-only. Game HUD and menus (title, pause, settings, confirm) belong to the new L4 module `game_ui` (proposals/game-ui.md (kept outside the repo) §8 has its types), drawn in pass 4 between `fx_speed` and egui. `hud()` moves to `game_ui`; the debug readouts (speed, mode) stay in an egui F1 panel. Game UI runs after the R-142 feel sign-off (P19). **0.22 (D39):** the game UI font ships as a TTF asset file in the game folder, loaded through the asset system and hot-reloadable (not `include_bytes!`); the ground ring decal under the lock-on target is render's, in pass 2 (render.md).
 
 Layer L4. Depends on: egui, egui-wgpu, everything it inspects. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
 

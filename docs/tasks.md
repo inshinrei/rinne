@@ -764,7 +764,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 
 ## P18 — Combat sim core (D37; may start before the R-142 sign-off)
 
-Approved 2026-12-16 (D37). Sim only, no assets, so these may run before R-142 once their deps are done; milestone 1 scope is unchanged. Numbers follow game/research/movement-combat.md §4 (60 fps frames; 2 ticks per frame at 120 Hz). Ids: char-tsubame, enemy-ashigaru, enemy-tate, enemy-karasu (game/names.md). char-tsubame is a separate model from char-heroine; her model is a future, separate handoff (N-E26, D38). Spec: [proposals/combat.md](proposals/combat.md).
+Approved 2026-12-16 (D37). Sim only, no assets, so these may run before R-142 once their deps are done; milestone 1 scope is unchanged. Numbers follow game/research/movement-combat.md §4 (60 fps frames; 2 ticks per frame at 120 Hz). Ids: char-tsubame, enemy-ashigaru, enemy-tate, enemy-karasu (game/names.md). char-tsubame is a separate model from char-heroine; her model is a future, separate handoff (N-E26, D38). Spec: proposals/combat.md (kept outside the repo).
 
 ### R-162 Combat clock, frame tables, combat input · M
 - Status: approved 2026-12-16 (D37); milestone 2 phase P18, after the R-142 feel sign-off; may start earlier (sim only, no assets)
@@ -870,7 +870,7 @@ Approved 2026-12-16 (D37). Sim only, no assets, so these may run before R-142 on
 
 ## P19 — Game UI layer (D36; after R-142)
 
-Approved 2026-12-16 (D36): option B, egui debug-only + engine-owned `game_ui` layer. Runs after the R-142 feel sign-off. Spec: [proposals/game-ui.md](proposals/game-ui.md) §8. D39 (2026-12-16): the ground ring decal under lock-on targets is approved (R-174); the font ships as a TTF asset file in the game folder, hot-reloadable (R-172).
+Approved 2026-12-16 (D36): option B, egui debug-only + engine-owned `game_ui` layer. Runs after the R-142 feel sign-off. Spec: proposals/game-ui.md (kept outside the repo) §8. D39 (2026-12-16): the ground ring decal under lock-on targets is approved (R-174); the font ships as a TTF asset file in the game folder, hot-reloadable (R-172).
 
 ### R-172 Game UI core: pipeline, atlas, layout · M
 - Status: approved 2026-12-16 (D36); after R-142

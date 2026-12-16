@@ -308,7 +308,7 @@ Format:
 - Why: the HUD is on in every gameplay frame, so only B keeps S12 true during play; it costs one dependency and one draw call and gives the concept shapes (rings, arcs) without per-frame CPU tessellation.
 - Affects: proposals/game-ui.md (APPROVED), modules/ui.md, modules/render.md (pass 4), modules/input.md (`UiInput`), goals.md, performance.md §2.2/§2.3/§3.5/§10.1, engine.md §4, tasks.md P19 (R-172–R-175)
 - Approved by: Ivan ("all recommended; You could shuffle the not yet done tasks and update docs if needed")
-- Spec: [proposals/game-ui.md](proposals/game-ui.md)
+- Spec: proposals/game-ui.md (kept outside the repo)
 
 ## 2026-12-16 — D37 Combat engine features (hit detection, hitstop, lock-on, enemy AI)
 - Decision: all recommended options in proposals/combat.md.
@@ -329,7 +329,7 @@ Format:
 - Why: tables and integer frames are exact at any tick rate; capsules cost 0 queries and 0 allocations at ≤ 16 combatants; three archetypes on one-floor greybox arenas need no BT runtime or navmesh.
 - Affects: proposals/combat.md (APPROVED), goals.md, modules/character.md, modules/physics.md, modules/camera.md, modules/parkour.md, modules/input.md, modules/level.md, modules/world.md, modules/time.md, modules/animation.md, performance.md §2.2/§2.5/§4.1/§11, engine.md §4, tasks.md (P18 R-162–R-170, new R-171), needs.md N-E17–N-E25
 - Approved by: Ivan ("all recommended; You could shuffle the not yet done tasks and update docs if needed")
-- Spec: [proposals/combat.md](proposals/combat.md)
+- Spec: proposals/combat.md (kept outside the repo)
 
 ## 2026-12-16 — D38 No hero LOD0 triangle cap; char-heroine and char-tsubame are separate models
 - Decision: (1) The hero model N-E02/N-E16 (char-heroine) has **no LOD0 triangle cap** ("No cap"). The current model is 88k tris. All other N-E02 rules are unchanged, and the enemy caps (N-E17) are unchanged. The hero's skinning and shadow-pass GPU cost on the M1 is to be measured by the proposed task **R-176** (P9, after R-157); no GPU number is set before that measurement. (2) **char-heroine and char-tsubame are separate models.** char-heroine keeps its own id, folder (`models/char-heroine/`) and the existing N-E02/N-E16 model. char-tsubame, the playable combat protagonist, gets its own handoff and model later (need **N-E26**, Models, blocked until the Art handoff packet and Ivan's approval). The 0.20 pass that treated N-E16 as char-tsubame is reverted: N-E02/N-E16, character-model.md, R-156, R-157 and the other pre-combat tasks describe char-heroine again. Combat items that name the playable combat character (N-E19, N-E20, R-162–R-170, combat.md) keep char-tsubame, noting her model is a future, separate handoff. char-tsubame's height (1.70 m in Design's brief), hair spec and combat clip authorship (N-E19) stay **OPEN**.

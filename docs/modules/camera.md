@@ -55,7 +55,7 @@ Cinematic cameras, per-zone camera volumes, camera look-ahead on aiming. (Lock-o
 - Reads `world::TargetLock` (written by `combat::update_lock` in sim, replay-exact); never writes it. Only yaw/pitch flow back through `Input::latch`, as before.
 - Framing blends inside the ThirdPerson rig: exploring 3.5 m / −12° / FOV 75 ↔ locked 4.5 m / −15° / FOV 70, with three springs at `lock_omega` (≈ 6/s). Yaw target = direction to a point 40 % of the way from player to target chest height. FOV kicks, roll, shake and elastic lag stay on top; spring-arm pull-in is unchanged (1 sphere cast per frame).
 - `LockFraming { explore, locked, lock_omega, aim_bias }` lives in `CameraFeel`. The HUD dot uses `game_ui::project()` on the target chest point.
-- Cost: F2 +0.005 ms; no extra camera query. Spec: [../proposals/combat.md](../proposals/combat.md) §5.
+- Cost: F2 +0.005 ms; no extra camera query. Spec: proposals/combat.md (kept outside the repo) §5.
 
 ## Performance & memory
 - **Hot path:** update_camera once per frame: one sphere cast (spring arm) plus ~5 scalar springs, one noise lookup and a quaternion compose.
