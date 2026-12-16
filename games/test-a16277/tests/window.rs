@@ -199,8 +199,8 @@ end run"#;
 
 #[cfg(target_os = "linux")]
 fn platform_close(_pid: u32, title: &str) -> Result<(), String> {
-    let out = Command::new("xdotool")
-        .args(["search", "--name", title, "windowclose"])
+    let out = Command::new("wmctrl")
+        .args(["-c", title])
         .output()
         .map_err(|err| err.to_string())?;
     if out.status.success() {

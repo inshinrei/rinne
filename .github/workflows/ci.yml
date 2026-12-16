@@ -38,14 +38,14 @@ jobs:
       - name: Build
         run: cargo build --workspace --all-targets
       # xvfb provides the display. winit dlopens libxkbcommon-x11.so.0 and panics when it is missing.
-      # xdotool sends the window-manager close the stay-open test waits for.
+      # openbox turns wmctrl's close into WM_DELETE_WINDOW. xvfb has no window manager of its own.
       - name: Install xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 xdotool
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 wmctrl openbox
       - name: Test
         run: |
           if [ "$(uname -s)" = "Linux" ]; then
-            xvfb-run -a cargo test --workspace
+            xvfb-run -a bash -c 'openbox --sm-disable >/tmp/openbox.log 2>&1 & for _ in $(seq 1 50); do wmctrl -m >/dev/null 2>&1 && break; sleep 0.1; done; wmctrl -m || { cat /tmp/openbox.log; exit 1; }; cargo test --workspace'
           else
             cargo test --workspace
           fi
