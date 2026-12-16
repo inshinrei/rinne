@@ -1,36 +1,45 @@
 # module: diag (logging, profiling, diagnostics)
 
-Layer L0. Depends on: tracing, rust_tracy_client (feature tracy), mem. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies). Allocation accounting implemented by R-006 (main `6102588`, PR #8) and profiling scopes by R-008 (PR #10); those parts of the sketch are the shipped API. The game binary, not this crate, depends on tracing-subscriber and installs it before `rinne::run`.
+Layer L0. Depends on: tracing, rust_tracy_client (feature tracy), mem. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies). Allocation accounting implemented by R-006 (main `6102588`, PR #8) and profiling scopes by R-008 (main `c6b7dd2`, PR #10); those parts of the sketch are the shipped API. The game binary, not this crate, depends on tracing-subscriber and installs it before `rinne::run`.
 
 
 ## Types
 ~~~rust
-#[derive(Copy, Clone)] #[repr(u8)]
+#[derive(Copy, Clone, Debug)] #[repr(u8)]
 pub enum Counter { CpuFrameMs, CpuTickMs, GpuFrameMs, TickAllocs, FrameAllocsOurs, FrameAllocsWgpu, FrameAllocsUi, AudioAllocs,
                    QueriesPerTick, WallFollowRays, FxDust, FxTrailSegs, FxOverflow, DrawCalls, Instances, DebugLines, GpuCreations, ArenaTickHigh, ArenaFrameHigh, RingUsedPct,
-                   CpuAssetBytes, GpuAssetBytes, Rss, OverflowDrops /* ... */ }
-impl Counter { pub const COUNT: usize; }
+                   CpuAssetBytes, GpuAssetBytes, Rss, OverflowDrops /* = 23, last */ }
+impl Counter { pub const COUNT: usize; /* = 24, asserted */ }
 
 pub struct Diagnostics { pub frame_times: Ring<f32, 8192>, pub tick_times: Ring<f32, 8192>,      // 8192 frames = 68 s at 120 Hz (S4 needs 60 s p99)
-                         pub counters: [f64; Counter::COUNT], pub gpu: GpuTimings }   // spans and sort_scratch are private. !Send
+                         pub counters: [f64; Counter::COUNT], pub gpu: GpuTimings }   // spans: UnsafeCell<SpanRing>, and sort_scratch: Box<[f32; 8192]>, are private. !Send
 impl Diagnostics {
+    pub fn new() -> Self;                              // installs this Diagnostics' span ring for scope! on this thread; Default = new
     pub fn record_frame(&mut self, dt: f32);
     pub fn set(&mut self, c: Counter, v: f64);        // enum index, no strings
-    pub fn percentile(&mut self, p: f32) -> f32;       // index round((n - 1) * p) via select_nth on sort_scratch: no allocation. Empty ring returns 0
+    pub fn percentile(&mut self, p: f32) -> f32;       // index round((n - 1) * p) via select_nth on sort_scratch: no allocation; not nearest rank. p clamped to 0..=1. Over frame_times only. Empty ring returns 0
     pub fn span_len(&self) -> usize;
     pub fn span(&self, oldest_index: usize) -> Option<SpanRec>;
 }
-// scope! writes into the Diagnostics most recently created on this thread. A 33rd open scope panics.
+// scope! writes into the Diagnostics most recently created on this thread. Drop disconnects that pointer only if it still points at this Diagnostics.
+// A scope closed while no Diagnostics is installed is dropped. Opening a 33rd scope panics "scope nested deeper than 32" (depth limit 32).
 
 /// Fixed overwrite ring. Index 0 is the oldest sample. Generic over T and N.
-pub struct Ring<T, const N: usize>;
+pub struct Ring<T, const N: usize> { body: NonNull<RingBody<T, N>>, _owns: PhantomData<RingBody<T, N>> }   // body = { head, len, buf: Box<[T; N]> } on the heap, allocated once and never moved (scope! holds a raw pointer to the span ring body; a moved Box would invalidate it). Drop frees it with Box::from_raw
+impl<T: Copy, const N: usize> Ring<T, N> { pub fn len(&self) -> usize; pub fn is_empty(&self) -> bool; pub fn get(&self, oldest_index: usize) -> Option<T>; pub fn push(&mut self, value: T); }   // overwrites the oldest when full
 /// Fixed ring of finished scopes; read through Diagnostics::span. Private. 4,096 SpanRecs.
-pub struct SpanRing;
+pub struct SpanRing { records: Ring<SpanRec, 4096> }
+#[derive(Copy, Clone, Debug)]
 pub struct SpanRec { pub name: &'static str, pub start_ns: u64, pub end_ns: u64, pub depth: u8 }
 pub struct GpuTimings { pub pass_ms: [f32; 8], pub valid: bool }                  // valid is false until a later task writes timestamp queries
 
 /// ≤ 50 ns on aarch64 macOS. Records into the Diagnostics on this thread and, with feature "tracy", opens a Tracy zone. Not a tracing span.
-/// Two scope! in one block nest. Siblings go in separate blocks. ScopeGuard::new(name), or new(name, zone) with tracy. The macro is the supported entry.
+/// Two scope! in one block nest. Siblings go in separate blocks. The name must be in the closed list SCOPE_NAMES (the performance.md §2.2 phases); a const check rejects any other literal (compile_fail doctest). ScopeGuard::new(name), or new(name, zone) with tracy, is #[doc(hidden)] and public only for the macro. The macro is the supported entry.
+/// Ends the scope on drop. Not Send. #[must_use = "the guard ends the scope when dropped"]
+pub struct ScopeGuard { /* tracy: _zone: tracy_client::Span */ _thread: PhantomData<*const ()> }
+impl ScopeGuard { #[doc(hidden)] pub fn new(name: &'static str /* , #[cfg(feature = "tracy")] zone: tracy_client::Span */) -> Self; }
+#[doc(hidden)] pub const fn assert_scope_name(name: &str);   // panics "unknown scope name" at compile time
+// clock: aarch64 reads cntvct_el0 and converts with u64 arithmetic (whole = ticks / freq; frac = (ticks % freq) * 1e9 / freq), two u64 divisions per read, no 128-bit libcall. Other targets use Instant since a process-wide base.
 #[macro_export] macro_rules! scope { ($name:literal) => { let _s = $crate::diag::ScopeGuard::new($name); } }
 
 // --- allocation accounting (R-006, shipped on main 6102588). Always compiled; the `alloc-count` feature gates which binaries install CountingAlloc ---
