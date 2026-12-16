@@ -111,6 +111,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 ## P1 — Window and first pixels
 
 ### R-010 Window + app loop · M
+- Status: completed 2026-12-16 (pull request 13)
 - Goal: winit window, `run(config, game)`, `Game` trait, close/resize
 - API: app.md `Game`, `Ctx`, `run`; platform.md `Window`, `PlatformEvent`
 - Deps: R-003, R-004
