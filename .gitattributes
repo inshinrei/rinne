@@ -1,3 +1,8 @@
 * text=auto eol=lf
+games/test-a16277/assets/**/*.glb filter=lfs diff=lfs merge=lfs -text
+games/test-a16277/assets/**/*.png filter=lfs diff=lfs merge=lfs -text
+games/test-a16277/art/**/*.blend filter=lfs diff=lfs merge=lfs -text
+games/test-a16277/art/**/*.png filter=lfs diff=lfs merge=lfs -text
+games/test-a16277/art/**/*.psd filter=lfs diff=lfs merge=lfs -text
 
 Cargo.lock linguist-generated
