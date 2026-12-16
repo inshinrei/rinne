@@ -18,6 +18,7 @@ fn run(config: Option<&Path>, rust_log: Option<&str>, cwd: Option<&Path>) -> Out
     }
     cmd.env_remove("RUST_LOG");
     cmd.env_remove("RINNE_CONFIG");
+    cmd.env("RINNE_SMOKE", "1");
     if let Some(path) = config {
         cmd.env("RINNE_CONFIG", path);
     }
@@ -62,7 +63,8 @@ fn config_is_beside_the_executable_not_the_working_directory() {
     let mut cmd = Command::new(&exe);
     cmd.current_dir(&cwd)
         .env_remove("RUST_LOG")
-        .env_remove("RINNE_CONFIG");
+        .env_remove("RINNE_CONFIG")
+        .env("RINNE_SMOKE", "1");
     let out = cmd.output().expect("run the copied binary");
     assert_ok(&out);
     assert!(!cwd.join("rinne.ron").exists());
@@ -144,8 +146,12 @@ fn blank_log_filter_uses_info() {
 #[test]
 fn rust_log_warn_overrides_debug_filter() {
     let path = write_config("override-warn", "(version: 1, log_filter: \"debug\")");
+    // winit warns when the X server has no XSETTINGS owner. The game target stays quiet.
     let err = assert_ok(&run(Some(&path), Some("warn"), None));
-    assert!(err.is_empty(), "{err}");
+    assert!(
+        err.lines().all(|line| line.contains("WARN winit::")),
+        "{err}"
+    );
 }
 
 #[test]

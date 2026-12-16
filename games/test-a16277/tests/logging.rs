@@ -11,6 +11,7 @@ fn run(rust_log: Option<&str>) -> Output {
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_test-a16277"));
     cmd.env_remove("RUST_LOG");
+    cmd.env("RINNE_SMOKE", "1");
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
     if let Some(value) = rust_log {
         cmd.env("RUST_LOG", value);
@@ -43,7 +44,12 @@ fn rust_log_debug_adds_the_debug_line() {
 
 #[test]
 fn rust_log_warn_silences_the_info_line() {
-    assert!(stderr(&run(Some("warn"))).is_empty());
+    // winit warns when the X server has no XSETTINGS owner. The game target stays quiet.
+    let err = stderr(&run(Some("warn")));
+    assert!(
+        err.lines().all(|line| line.contains("WARN winit::")),
+        "{err}"
+    );
 }
 
 #[test]

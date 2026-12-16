@@ -81,6 +81,8 @@ cargo bench -p rinne
 scripts/perf.sh <base-ref>   # A/B against a base ref; add --ci for the hosted-runner threshold
 ```
 
+On Linux, opening a window needs a display: `xvfb-run -a cargo test --workspace`.
+
 ## Toolchain
 
 Rust is pinned to 1.100.1 in `rust-toolchain.toml` and in `rust-version` on the workspace package. The pin includes rustfmt and clippy. The edition is 2024, which is the latest stable edition on 1.100.1. The workspace resolver is 3.

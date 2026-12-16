@@ -111,11 +111,13 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 ## P1 — Window and first pixels
 
 ### R-010 Window + app loop · M
+- Status: completed 2026-12-16 (pull request 13)
 - Goal: winit window, `run(config, game)`, `Game` trait, close/resize
 - API: app.md `Game`, `Ctx`, `run`; platform.md `Window`, `PlatformEvent`
 - Deps: R-003, R-004
 - Accept: Empty window opens on macOS; resize/close work; Retina scale logged. Budgets are validated when the config loads: `MemBudgets::check()` runs from `EngineConfig::load_or_create`, and a value out of range (for example `frame_arena_kib` of 0 or `u32::MAX`, which today panics at startup with a bare "out of memory") prints `path: field: value out of range` and exits 1 instead of panicking
 - Perf: the winit callback adds no allocation per event after warm-up (counted, informational)
+- Note: The window is a real winit window. `rinne::run` owns the event loop with `ControlFlow::Wait`. `Ctx` holds `config`, `window`, `mem`, and `diag`. `MemBudgets::check` runs from `load_or_create` and from `run` before `Arenas::from_budgets`. Each window side must be in `1..=16_384`; `load_or_create` and `run` reject any other side before the window opens. `PlatformEvent` has no `Input` variant yet (R-022). There is no cursor grab. `WindowConfig` is `title` and `size`. `vsync` and `fullscreen` arrive in R-011 with the surface. `Game::ui`, the other `Ctx` fields, and the phase loop are later tasks.
 
 ### R-011 wgpu surface + clear · S
 - Goal: Device, surface, present clear colour, resize, vsync. Pin `wgpu` 30, the major `egui-wgpu` 0.38 depends on, so the tree has one `wgpu`. Move to 31 when an `egui-wgpu` release depends on it.

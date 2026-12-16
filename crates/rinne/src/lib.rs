@@ -36,6 +36,12 @@ pub mod level;
 pub mod tooling;
 pub mod ui;
 
+pub use app::{Ctx, Game, RinneError, run};
+
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOC: diag::CountingAlloc = diag::CountingAlloc;
+
 /// Returns the engine name.
 ///
 /// The test game calls this so the workspace dependency is real before any

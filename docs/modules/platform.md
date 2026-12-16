@@ -1,6 +1,8 @@
 # module: platform (windowing)
 
-Layer L0. Depends on: winit, gilrs. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
+Layer L0. Depends on: winit, gilrs. Status: APPROVED 2026-12-14 (see decisions.md). Signatures below the shipped note are still sketches.
+
+R-010 ships `Window` (`physical_size`, `scale_factor`, `request_physical_size`, `request_redraw`, `raw`) and `PlatformEvent` with `Resized`, `ScaleChanged`, `Focus`, and `CloseRequested`. A translator maps those four from `&winit::event::WindowEvent` and ignores the rest. `size_of::<PlatformEvent>() <= 24` is asserted in `platform.rs`. It is not a performance.md §4.1 row. `WindowConfig` is defined in config.md so `config` does not import this module. No `Input` variant (R-022), no cursor grab, and no gilrs in this task. Shipped `WindowConfig` is `title` and `size`. `vsync` and `fullscreen` arrive in R-011.
 
 
 ## Types

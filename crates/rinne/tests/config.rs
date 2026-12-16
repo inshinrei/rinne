@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rinne::config::{ConfigError, ConfigErrorKind, EngineConfig, load, save};
+use rinne::config::{ConfigError, ConfigErrorKind, EngineConfig, WindowConfig, load, save};
 
 fn scratch(name: &str) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -179,6 +179,94 @@ fn missing_parent_directory_is_an_error() {
     assert!(shown.contains("No such file"), "{shown}");
     assert!(!shown.contains("using defaults"), "{shown}");
     assert!(!path.exists());
+}
+
+#[test]
+fn old_file_with_version_and_log_filter_uses_the_default_window() {
+    let path = scratch("old-window").join("engine.ron");
+    std::fs::write(&path, "(version: 1, log_filter: \"info\")").unwrap();
+    let loaded = expect_config(&path);
+    assert_eq!(loaded.window, WindowConfig::default());
+    assert_eq!(loaded.log_filter, "info");
+}
+
+fn assert_out_of_range(body: &str, field: &str, value: u32) {
+    let path = scratch("range").join("engine.ron");
+    std::fs::write(&path, body).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let err = EngineConfig::load_or_create(&path).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::Range);
+    assert_eq!(err.line, None);
+    assert_eq!(err.col, None);
+    let shown = err.to_string();
+    let prefix = format!("{}: {field}: {value} out of range", path.display());
+    assert!(shown.starts_with(&prefix), "{shown}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn zero_frame_arena_is_out_of_range_and_keeps_the_file() {
+    assert_out_of_range(
+        "(version: 1, budgets: (frame_arena_kib: 0,))",
+        "frame_arena_kib",
+        0,
+    );
+}
+
+#[test]
+fn max_frame_arena_is_out_of_range_and_keeps_the_file() {
+    assert_out_of_range(
+        "(version: 1, budgets: (frame_arena_kib: 4294967295,))",
+        "frame_arena_kib",
+        u32::MAX,
+    );
+}
+
+#[test]
+fn zero_window_width_is_out_of_range_and_keeps_the_file() {
+    assert_out_of_range("(version: 1, window: (size: (0, 720),))", "size", 0);
+}
+
+#[test]
+fn tall_window_is_out_of_range_and_keeps_the_file() {
+    assert_out_of_range(
+        "(version: 1, window: (size: (800, 16385),))",
+        "size",
+        16_385,
+    );
+}
+
+#[test]
+fn max_window_side_loads() {
+    let path = scratch("window-max").join("engine.ron");
+    std::fs::write(&path, "(version: 1, window: (size: (1, 16384),))").unwrap();
+    let loaded = expect_config(&path);
+    assert_eq!(loaded.window.size, (1, 16_384));
+}
+
+#[test]
+fn load_parses_a_zero_window_side() {
+    let path = scratch("load-window-zero").join("engine.ron");
+    std::fs::write(&path, "(version: 1, window: (size: (0, 720),))").unwrap();
+    let loaded = load::<EngineConfig>(&path).unwrap();
+    assert_eq!(loaded.window.size, (0, 720));
+}
+
+#[test]
+fn frame_arena_of_128_kib_loads() {
+    let path = scratch("arena-128").join("engine.ron");
+    std::fs::write(&path, "(version: 1, budgets: (frame_arena_kib: 128,))").unwrap();
+    let loaded = expect_config(&path);
+    assert_eq!(loaded.budgets.frame_arena_kib, 128);
+}
+
+#[test]
+fn load_parses_a_zero_frame_arena() {
+    let path = scratch("load-zero").join("engine.ron");
+    let body = "(version: 1, budgets: (frame_arena_kib: 0,))";
+    std::fs::write(&path, body).unwrap();
+    let loaded = load::<EngineConfig>(&path).unwrap();
+    assert_eq!(loaded.budgets.frame_arena_kib, 0);
 }
 
 #[test]

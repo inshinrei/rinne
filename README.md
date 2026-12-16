@@ -39,4 +39,6 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+On Linux, opening a window needs a display: `xvfb-run -a cargo test --workspace`.
+
 CI runs those checks, a workspace build, and `cargo run -p test-a16277` on macOS and Linux.

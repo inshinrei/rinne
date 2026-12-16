@@ -16,6 +16,36 @@ use crate::mem::MemBudgets;
 /// The file version this build reads and writes. A file with another version is rejected.
 pub const VERSION: u32 = 1;
 
+/// Startup window. `size` is physical pixels. Each side must be in `1..=16_384`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct WindowConfig {
+    pub title: String,
+    pub size: (u32, u32),
+}
+
+const MAX_WINDOW_SIDE: u32 = 16_384;
+
+impl WindowConfig {
+    pub(crate) fn check(&self) -> Result<(), (&'static str, u32)> {
+        for value in [self.size.0, self.size.1] {
+            if !(1..=MAX_WINDOW_SIDE).contains(&value) {
+                return Err(("size", value));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Default for WindowConfig {
+    fn default() -> Self {
+        Self {
+            title: "rinne".to_string(),
+            size: (1280, 720),
+        }
+    }
+}
+
 /// The engine's startup settings. Missing fields take their `Default` value; unknown
 /// fields are an error, so a typo never passes silently.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +54,7 @@ pub struct EngineConfig {
     pub version: u32,
     /// A `tracing` filter directive. Checked by the game when it installs the subscriber.
     pub log_filter: String,
+    pub window: WindowConfig,
     pub budgets: MemBudgets,
 }
 
@@ -32,6 +63,7 @@ impl Default for EngineConfig {
         Self {
             version: VERSION,
             log_filter: "info".to_string(),
+            window: WindowConfig::default(),
             budgets: MemBudgets::default(),
         }
     }
@@ -49,8 +81,9 @@ pub struct LoadedConfig {
 impl EngineConfig {
     /// Loads `path`. A missing file is created with the defaults. If the directory
     /// refuses that write, the defaults come back in `LoadedConfig::warning` and the
-    /// file stays missing. A missing directory, a parse error, or another `version`
-    /// is an error and leaves the path untouched.
+    /// file stays missing. A missing directory, a parse error, another `version`,
+    /// a budget outside its range, or a window side outside `1..=16_384` is an
+    /// error and leaves the path untouched.
     pub fn load_or_create(path: &Path) -> Result<LoadedConfig, ConfigError> {
         let text = match read_text(path) {
             Ok(text) => text,
@@ -60,10 +93,12 @@ impl EngineConfig {
             Err(err) => return Err(err),
         };
         match parse::<Self>(path, &text) {
-            Ok(config) if config.version == VERSION => Ok(LoadedConfig {
-                config,
-                warning: None,
-            }),
+            Ok(config) if config.version == VERSION => {
+                checked(path, config).map(|config| LoadedConfig {
+                    config,
+                    warning: None,
+                })
+            }
             Ok(config) => Err(version_error(path, config.version)),
             // A newer file may have fields this build does not know. Report its
             // version, not the first unknown field.
@@ -93,6 +128,7 @@ pub enum ConfigErrorKind {
     Parse,
     Io,
     Version,
+    Range,
 }
 
 impl fmt::Display for ConfigError {
@@ -146,6 +182,27 @@ fn version_error(path: &Path, found: u32) -> ConfigError {
     }
 }
 
+pub(crate) fn range_fault(path: impl Into<PathBuf>, field: &str, value: u32) -> ConfigError {
+    ConfigError {
+        path: path.into(),
+        line: None,
+        col: None,
+        kind: ConfigErrorKind::Range,
+        msg: format!("{field}: {value} out of range"),
+    }
+}
+
+fn checked(path: &Path, config: EngineConfig) -> Result<EngineConfig, ConfigError> {
+    config
+        .budgets
+        .check()
+        .map_err(|fault| range_fault(path, fault.field, fault.value))?;
+    if let Err((field, value)) = config.window.check() {
+        return Err(range_fault(path, field, value));
+    }
+    Ok(config)
+}
+
 /// Writes pretty RON to a unique tmp file beside `path`, then renames it over `path`.
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
     let body = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
@@ -154,7 +211,7 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), ConfigError> {
 }
 
 fn create_default(path: &Path) -> Result<LoadedConfig, ConfigError> {
-    let config = EngineConfig::default();
+    let config = checked(path, EngineConfig::default())?;
     let body = ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default())
         .map_err(|err| from_ron(path, err))?;
     match persist(path, body) {

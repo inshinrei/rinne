@@ -37,8 +37,17 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Build
         run: cargo build --workspace --all-targets
+      # xvfb provides the display and libX11. winit dlopens libxkbcommon-x11.so.0 and panics when it is missing.
+      - name: Install xvfb
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0
       - name: Test
-        run: cargo test --workspace
+        run: |
+          if [ "$(uname -s)" = "Linux" ]; then
+            xvfb-run -a cargo test --workspace
+          else
+            cargo test --workspace
+          fi
       - name: Allocation counter overhead
         run: cargo test -p rinne --release --test alloc_count -- --nocapture
       - name: Game with alloc-count
@@ -51,7 +60,14 @@ jobs:
       - name: Test with all features
         run: cargo test -p rinne --all-features
       - name: Run the test game
-        run: cargo run -p test-a16277
+        run: |
+          if [ "$(uname -s)" = "Linux" ]; then
+            xvfb-run -a cargo run -p test-a16277
+          else
+            cargo run -p test-a16277
+          fi
+        env:
+          RINNE_SMOKE: "1"
 
   perf-tier1:
     name: perf tier 1 (${{ matrix.name }})
