@@ -312,7 +312,7 @@ fn surface_second_draw_creates_nothing_and_zero_size_keeps_config() {
     );
     assert!(
         err.lines()
-            .any(|line| line.ends_with("new_size_creations 1")),
+            .any(|line| line.ends_with("new_size_creations 2")),
         "{err}"
     );
     let before = size_after(&err, "configured_before");

@@ -270,6 +270,7 @@ impl LitGpu {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
         frame: &RenderFrame,
         aspect: f32,
     ) -> Result<(), RenderError> {
@@ -291,7 +292,14 @@ impl LitGpu {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: None,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
@@ -575,7 +583,13 @@ fn create_pipeline(
                 polygon_mode: wgpu::PolygonMode::Fill,
                 conservative: false,
             },
-            depth_stencil: None,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: shader,
@@ -725,6 +739,15 @@ mod tests {
         (encoded * 255.0).round().clamp(0.0, 255.0) as u8
     }
 
+    fn depth_of(
+        factory: &mut GpuFactory,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        super::super::create_depth(factory, device, width, height)
+    }
+
     #[test]
     fn frame_ring_overflow_does_not_spill() {
         let (device, queue, mut factory) = headless();
@@ -789,8 +812,9 @@ mod tests {
             },
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (_depth, depth) = depth_of(&mut factory, &device, 1, 1);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.encode(&queue, &mut encoder, &view, &frame, 1.0)
+        gpu.encode(&queue, &mut encoder, &view, &depth, &frame, 1.0)
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(gpu.take_overflow_drops(), 1);
         assert_eq!(gpu.slot, 0);
@@ -830,8 +854,9 @@ mod tests {
             },
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (_depth, depth) = depth_of(&mut factory, &device, 1, 1);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.encode(&queue, &mut encoder, &view, &frame, 1.0)
+        gpu.encode(&queue, &mut encoder, &view, &depth, &frame, 1.0)
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(gpu.take_overflow_drops(), 1);
         assert_eq!(gpu.slot, 1);
@@ -892,11 +917,173 @@ mod tests {
             },
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (_depth, depth) = depth_of(&mut factory, &device, 1, 1);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let err = gpu
-            .encode(&queue, &mut encoder, &view, &frame, 1.0)
+            .encode(&queue, &mut encoder, &view, &depth, &frame, 1.0)
             .expect_err("stale");
         assert_eq!(err.to_string(), "mesh handle is stale");
+    }
+
+    fn mapped_pixels(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        factory: &mut GpuFactory,
+        texture: &wgpu::Texture,
+        mut encoder: wgpu::CommandEncoder,
+        width: u32,
+        height: u32,
+    ) -> (Vec<u8>, u32) {
+        let stride = width
+            .saturating_mul(4)
+            .div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = factory.create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: None,
+                size: u64::from(stride) * u64::from(height),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            },
+        );
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let _ = queue.submit([encoder.finish()]);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let (send, recv) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = send.send(result);
+            });
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("map poll");
+        recv.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("map timed out")
+            .expect("map");
+        let bytes = buffer.get_mapped_range(..).expect("mapped range").to_vec();
+        buffer.unmap();
+        (bytes, stride)
+    }
+
+    #[test]
+    fn nearer_quad_occludes_the_farther_quad() {
+        let (device, queue, mut factory) = headless();
+        let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let mesh = gpu
+            .upload_mesh(
+                &mut factory,
+                &device,
+                &queue,
+                super::super::primitives::plane(glam::Vec2::ONE),
+            )
+            .unwrap_or_else(|err| panic!("{err}"));
+        let near_mat = gpu.add_material(
+            &mut factory,
+            &device,
+            &queue,
+            super::super::Material {
+                base_color: glam::Vec4::new(1.0, 0.0, 0.0, 1.0),
+                unlit: true,
+            },
+        );
+        let far = gpu.add_material(
+            &mut factory,
+            &device,
+            &queue,
+            super::super::Material {
+                base_color: glam::Vec4::new(0.0, 0.0, 1.0, 1.0),
+                unlit: true,
+            },
+        );
+        let mut frame = RenderFrame::with_capacity(2);
+        let eye = Vec3::new(0.0, 0.0, 4.0);
+        frame.view = super::super::CameraView {
+            eye,
+            rot: super::super::camera_rotation(eye, Vec3::ZERO),
+            fov_y: 50.0_f32.to_radians(),
+            near: 0.1,
+            far: 100.0,
+        };
+        let facing = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        let cover = Vec3::splat(8.0);
+        frame.draws.push(DrawItem {
+            model: model_rows(facing, cover, Vec3::ZERO),
+            mesh,
+            material: near_mat,
+            flags: 0,
+            palette_base: NO_SKIN,
+        });
+        frame.draws.push(DrawItem {
+            model: model_rows(facing, cover, Vec3::new(0.0, 0.0, -2.0)),
+            mesh,
+            material: far,
+            flags: 0,
+            palette_base: NO_SKIN,
+        });
+        let size = 8u32;
+        let texture = factory.create_texture(
+            &device,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: size,
+                    height: size,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            },
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (_depth, depth) = depth_of(&mut factory, &device, size, size);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        gpu.encode(&queue, &mut encoder, &view, &depth, &frame, 1.0)
+            .unwrap_or_else(|err| panic!("{err}"));
+        drop(view);
+        let (bytes, stride) =
+            mapped_pixels(&device, &queue, &mut factory, &texture, encoder, size, size);
+        if let Some(err) = block_on(scope.pop()) {
+            panic!("validation {err}");
+        }
+        let x = size / 2;
+        let y = size / 2;
+        let i = y as usize * stride as usize + x as usize * 4;
+        let pixel = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
+        eprintln!("occlusion center {pixel:?}");
+        assert!(
+            near(pixel, [255, 0, 0]),
+            "center {pixel:?} is not the nearer quad"
+        );
     }
 
     #[test]
@@ -923,9 +1110,10 @@ mod tests {
             },
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (_depth, depth) = depth_of(&mut factory, &device, 64, 64);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        gpu.encode(&queue, &mut encoder, &view, &frame, 1.0)
+        gpu.encode(&queue, &mut encoder, &view, &depth, &frame, 1.0)
             .unwrap_or_else(|err| panic!("{err}"));
         drop(view);
         let bytes_per_row = 256u32;

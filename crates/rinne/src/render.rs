@@ -174,6 +174,8 @@ pub struct Renderer {
     drawn: (u32, u32),
     factory: GpuFactory,
     lit: lit::LitGpu,
+    depth: Option<wgpu::Texture>,
+    depth_view: Option<wgpu::TextureView>,
 }
 
 impl Renderer {
@@ -185,8 +187,13 @@ impl Renderer {
         let (device, queue) = factory.request_device(&adapter)?;
         let size = window.physical_size();
         let config = surface_config(&surface, &adapter, size, cfg.window.vsync)?;
+        let mut depth = None;
+        let mut depth_view = None;
         if size.0 != 0 && size.1 != 0 {
             factory.configure(&surface, &device, &config);
+            let (texture, view) = create_depth(&mut factory, &device, size.0, size.1);
+            depth = Some(texture);
+            depth_view = Some(view);
         }
         let lit = lit::LitGpu::new(&mut factory, &device, config.format)?;
         factory.creations = 0;
@@ -200,6 +207,8 @@ impl Renderer {
             drawn: (0, 0),
             factory,
             lit,
+            depth,
+            depth_view,
         })
     }
 
@@ -207,27 +216,50 @@ impl Renderer {
         // A zero side is a minimized window. `Surface::configure` panics on it.
         self.size = physical;
         if physical.0 == 0 || physical.1 == 0 {
+            self.depth_view = None;
+            self.depth = None;
             return;
         }
-        if self.config.width == physical.0 && self.config.height == physical.1 {
+        let same = self.config.width == physical.0 && self.config.height == physical.1;
+        if same && self.depth.is_some() {
             return;
         }
-        self.config.width = physical.0;
-        self.config.height = physical.1;
-        self.factory
-            .configure(&self.surface, &self.device, &self.config);
+        if !same {
+            self.config.width = physical.0;
+            self.config.height = physical.1;
+            self.factory
+                .configure(&self.surface, &self.device, &self.config);
+        }
+        self.store_depth();
     }
 
     // `resize` skips a repeated size. An outdated surface still has to be configured.
     pub(crate) fn reconfigure(&mut self, physical: (u32, u32)) {
         self.size = physical;
         if physical.0 == 0 || physical.1 == 0 {
+            self.depth_view = None;
+            self.depth = None;
             return;
         }
+        let changed = self.config.width != physical.0 || self.config.height != physical.1;
         self.config.width = physical.0;
         self.config.height = physical.1;
         self.factory
             .configure(&self.surface, &self.device, &self.config);
+        if changed {
+            self.store_depth();
+        }
+    }
+
+    fn store_depth(&mut self) {
+        let (texture, view) = create_depth(
+            &mut self.factory,
+            &self.device,
+            self.config.width,
+            self.config.height,
+        );
+        self.depth = Some(texture);
+        self.depth_view = Some(view);
     }
 
     pub fn draw(&mut self, frame: &RenderFrame) -> Result<Present, RenderError> {
@@ -350,9 +382,17 @@ impl Renderer {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
         });
         let aspect = self.config.width as f32 / self.config.height as f32;
-        let encoded = self
-            .lit
-            .encode(&self.queue, &mut encoder, &view, scene, aspect);
+        let encoded = lit::LitGpu::encode(
+            &mut self.lit,
+            &self.queue,
+            &mut encoder,
+            &view,
+            self.depth_view
+                .as_ref()
+                .ok_or(RenderError::Scene("depth target is missing"))?,
+            scene,
+            aspect,
+        );
         alloc_scope(AllocTag::Wgpu, || drop(view));
         encoded?;
         let command = alloc_scope(AllocTag::Wgpu, || encoder.finish());
@@ -526,10 +566,7 @@ impl GpuFactory {
         self.bump();
         device.create_render_pipeline(desc)
     }
-}
 
-#[cfg(test)]
-impl GpuFactory {
     fn create_texture(
         &mut self,
         device: &wgpu::Device,
@@ -538,6 +575,33 @@ impl GpuFactory {
         self.bump();
         device.create_texture(desc)
     }
+}
+
+fn create_depth(
+    factory: &mut GpuFactory,
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = factory.create_texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
 }
 
 fn surface_config(
