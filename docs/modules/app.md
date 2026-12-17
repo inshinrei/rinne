@@ -4,6 +4,10 @@ Layer L4. Depends on: everything below; winit via platform. Status: APPROVED 202
 
 R-010 ships `RinneError::Config` and `RinneError::Window`, `Game` (`init`, `fixed_update`, `update`, `shutdown`), `Ctx` (`config`, `window`, `mem`, `diag`, and `request_close`), and `run`. `run` calls `MemBudgets::check` before `Arenas::from_budgets`. The loop uses `ControlFlow::Wait` and does not poll. `shutdown` runs once on close. `fixed_update` is not called. There is no `ui` method, no asset, level, render, or bank error, and no phase loop.
 
+R-011 (main `64824d1`, PR #15) adds `RinneError::Render(RenderError)` with `From<RenderError>`, and `Ctx` gains `renderer: Renderer`. `run` creates the `Renderer` after the window and requests the first redraw; a renderer error exits. On `Resized`, the app calls `renderer.resize` and requests a redraw. On `RedrawRequested`, it records `take_creations()` in `Counter::GpuCreations` and `take_overflow_drops()` in `Counter::OverflowDrops`, reconfigures from the window's current size after `Outdated`, and requests a redraw after `Timeout` or `Outdated`. A draw error becomes `RinneError::Render` and shuts down once. `Occluded` does not request a redraw. There is still no phase loop.
+
+R-013 adds `frame: RenderFrame` on `Ctx`. `run` sizes that frame from `MemBudgets.max_draw_items` and freezes the draw scratch before `Game::init`. The redraw calls `renderer.draw(&ctx.frame)`.
+
 
 ## Types
 ```rust
