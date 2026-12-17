@@ -148,6 +148,8 @@ impl rinne::Game for TestGame {
         tracing::info!("scale_factor {scale}");
         let (w, h) = ctx.window.physical_size();
         tracing::info!("physical_size {w}x{h}");
+        ctx.renderer.show_cube_on_plane()?;
+        ctx.renderer.take_creations();
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;
         }

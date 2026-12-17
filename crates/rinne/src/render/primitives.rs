@@ -130,6 +130,7 @@ pub fn wedge(size: Vec3) -> MeshData {
     mesh
 }
 
+/// Each side quad has one normal, so the wall shades faceted.
 pub fn cylinder(radius: f32, height: f32, segments: u32) -> MeshData {
     let segments = segments.max(3);
     let mut mesh = MeshData::empty();
@@ -139,6 +140,8 @@ pub fn cylinder(radius: f32, height: f32, segments: u32) -> MeshData {
     mesh
 }
 
+/// `height` is the cylinder between the hemispheres, so the mesh is `height + 2 * radius` tall.
+/// Each quad has one normal, so the mesh shades faceted.
 pub fn capsule(radius: f32, height: f32, segments: u32) -> MeshData {
     let segments = segments.max(3);
     let half = height.max(0.0) * 0.5;
@@ -158,10 +161,11 @@ pub fn stairs(steps: u32, size: Vec3) -> MeshData {
     let mut mesh = MeshData::empty();
     let half = size * 0.5;
     for step in 0..steps {
-        let mut box_mesh = cuboid(Vec3::new(size.x, rise, run));
+        let height = (step + 1) as f32 * rise;
+        let mut box_mesh = cuboid(Vec3::new(size.x, height, run));
         let shift = Vec3::new(
             0.0,
-            -half.y + rise * 0.5 + step as f32 * rise,
+            -half.y + height * 0.5,
             -half.z + run * 0.5 + step as f32 * run,
         );
         let base = mesh.positions.len() as u32;
@@ -387,7 +391,15 @@ mod tests {
         let stair_one = stairs(1, stair_size);
         assert_eq!(stair_mesh.indices.len(), stair_one.indices.len());
         assert_inside(&stair_mesh, stair_size);
-        assert_inside(&stairs(4, stair_size), stair_size);
+        let solid = stairs(4, stair_size);
+        assert_inside(&solid, stair_size);
+        let half = stair_size * 0.5;
+        assert!(
+            solid.positions.iter().any(|position| {
+                (position.y + half.y).abs() <= EPS && (position.z - half.z).abs() <= EPS
+            }),
+            "top step does not reach the base"
+        );
     }
 
     fn assert_inside(mesh: &crate::assets::MeshData, size: Vec3) {

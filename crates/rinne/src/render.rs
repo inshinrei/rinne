@@ -19,12 +19,16 @@ const _: () = assert!(size_of::<DrawItem>() == 72);
 const _: () = assert!(size_of::<MeshRenderer>() == 20);
 const _: () = assert!(size_of::<glam::Affine3A>() == 64);
 
+// SAFETY: repr(C), f32 only, no padding.
 unsafe impl bytemuck::Zeroable for ModelRows {}
+// SAFETY: repr(C), f32 only, no padding.
 unsafe impl bytemuck::Pod for ModelRows {}
 
 mod unlit;
 
 pub const NO_SKIN: u32 = u32::MAX;
+
+pub(crate) const DRAW_CAP: usize = 8;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -115,8 +119,7 @@ impl Renderer {
         if size.0 != 0 && size.1 != 0 {
             factory.configure(&surface, &device, &config);
         }
-        let mut unlit = unlit::UnlitGpu::new(&mut factory, &device, config.format)?;
-        unlit.show_cube_on_plane(&mut factory, &device, &queue)?;
+        let unlit = unlit::UnlitGpu::new(&mut factory, &device, config.format)?;
         factory.creations = 0;
         Ok(Self {
             device,
@@ -205,24 +208,12 @@ impl Renderer {
         self.drawn
     }
 
-    pub fn upload_mesh(&mut self, mesh: MeshData) -> Result<Handle<MeshData>, RenderError> {
-        self.unlit
-            .upload_mesh(&mut self.factory, &self.device, &self.queue, mesh)
+    pub(crate) fn take_overflow_drops(&mut self) -> u32 {
+        self.unlit.take_overflow_drops()
     }
 
-    pub fn add_material(&mut self, material: Material) -> Handle<Material> {
-        self.unlit
-            .add_material(&mut self.factory, &self.device, &self.queue, material)
-    }
-
-    pub fn set_camera(&mut self, camera: CameraView) {
-        self.unlit.set_camera(camera);
-    }
-
-    pub fn set_draws(&mut self, draws: &[DrawItem]) -> Result<(), RenderError> {
-        self.unlit.set_draws(draws)
-    }
-
+    /// The test game installs the R-012 scene. `sync_assets` and `extract` replace it.
+    #[doc(hidden)]
     pub fn show_cube_on_plane(&mut self) -> Result<(), RenderError> {
         self.unlit
             .show_cube_on_plane(&mut self.factory, &self.device, &self.queue)
@@ -284,9 +275,7 @@ impl Renderer {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
         });
         let aspect = self.config.width as f32 / self.config.height as f32;
-        let encoded = alloc_scope(AllocTag::Wgpu, || {
-            self.unlit.encode(&self.queue, &mut encoder, &view, aspect)
-        });
+        let encoded = self.unlit.encode(&self.queue, &mut encoder, &view, aspect);
         alloc_scope(AllocTag::Wgpu, || drop(view));
         encoded?;
         let command = alloc_scope(AllocTag::Wgpu, || encoder.finish());
@@ -592,6 +581,9 @@ pub(crate) fn mesh_fault(mesh: &MeshData) -> Option<&'static str> {
     if mesh.normals.len() != mesh.positions.len() || mesh.uvs.len() != mesh.positions.len() {
         return Some("mesh attribute lengths differ");
     }
+    if !mesh.indices.len().is_multiple_of(3) {
+        return Some("mesh indices are not a triangle list");
+    }
     let count = u32::try_from(mesh.positions.len()).unwrap_or(u32::MAX);
     if mesh.indices.iter().any(|index| *index >= count) {
         return Some("mesh index is out of range");
@@ -599,8 +591,8 @@ pub(crate) fn mesh_fault(mesh: &MeshData) -> Option<&'static str> {
     None
 }
 
-pub(crate) fn copy_draws(draws: &[DrawItem]) -> Result<ArrayVec<DrawItem, 8>, RenderError> {
-    if draws.len() > 8 {
+pub(crate) fn copy_draws(draws: &[DrawItem]) -> Result<ArrayVec<DrawItem, DRAW_CAP>, RenderError> {
+    if draws.len() > DRAW_CAP {
         return Err(RenderError::Scene("draw list holds at most 8 items"));
     }
     let mut copied = ArrayVec::new();
@@ -735,12 +727,22 @@ mod tests {
             positions: vec![Vec3::ZERO],
             normals: vec![Vec3::Y],
             uvs: vec![glam::Vec2::ZERO],
-            indices: vec![1],
+            indices: vec![1, 0, 0],
         };
         assert_eq!(mesh_fault(&out), Some("mesh index is out of range"));
+        let partial = MeshData {
+            positions: vec![Vec3::ZERO],
+            normals: vec![Vec3::Y],
+            uvs: vec![glam::Vec2::ZERO],
+            indices: vec![0, 0],
+        };
+        assert_eq!(
+            mesh_fault(&partial),
+            Some("mesh indices are not a triangle list")
+        );
         let ok = MeshData {
-            indices: vec![0],
-            ..out
+            indices: vec![0, 0, 0],
+            ..partial
         };
         assert_eq!(mesh_fault(&ok), None);
     }
