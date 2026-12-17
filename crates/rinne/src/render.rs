@@ -3,6 +3,7 @@ use std::future::Future;
 use std::mem::size_of;
 use std::task::{Context, Poll, Wake, Waker};
 
+use arrayvec::ArrayVec;
 use glam::{Quat, Vec3, Vec4};
 
 use crate::assets::MeshData;
@@ -18,13 +19,19 @@ const _: () = assert!(size_of::<DrawItem>() == 72);
 const _: () = assert!(size_of::<MeshRenderer>() == 20);
 const _: () = assert!(size_of::<glam::Affine3A>() == 64);
 
+unsafe impl bytemuck::Zeroable for ModelRows {}
+unsafe impl bytemuck::Pod for ModelRows {}
+
+mod unlit;
+
+pub const NO_SKIN: u32 = u32::MAX;
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct ModelRows {
     pub rows: [[f32; 4]; 3],
 }
 
-// Exactly 72 bytes. Affine3A is 64, so the model is three rows. A stored sort key would make this 80.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct DrawItem {
@@ -93,6 +100,7 @@ pub struct Renderer {
     draws: u32,
     drawn: (u32, u32),
     factory: GpuFactory,
+    unlit: unlit::UnlitGpu,
 }
 
 impl Renderer {
@@ -107,6 +115,8 @@ impl Renderer {
         if size.0 != 0 && size.1 != 0 {
             factory.configure(&surface, &device, &config);
         }
+        let mut unlit = unlit::UnlitGpu::new(&mut factory, &device, config.format)?;
+        unlit.show_cube_on_plane(&mut factory, &device, &queue)?;
         factory.creations = 0;
         Ok(Self {
             device,
@@ -117,6 +127,7 @@ impl Renderer {
             draws: 0,
             drawn: (0, 0),
             factory,
+            unlit,
         })
     }
 
@@ -194,6 +205,29 @@ impl Renderer {
         self.drawn
     }
 
+    pub fn upload_mesh(&mut self, mesh: MeshData) -> Result<Handle<MeshData>, RenderError> {
+        self.unlit
+            .upload_mesh(&mut self.factory, &self.device, &self.queue, mesh)
+    }
+
+    pub fn add_material(&mut self, material: Material) -> Handle<Material> {
+        self.unlit
+            .add_material(&mut self.factory, &self.device, &self.queue, material)
+    }
+
+    pub fn set_camera(&mut self, camera: CameraView) {
+        self.unlit.set_camera(camera);
+    }
+
+    pub fn set_draws(&mut self, draws: &[DrawItem]) -> Result<(), RenderError> {
+        self.unlit.set_draws(draws)
+    }
+
+    pub fn show_cube_on_plane(&mut self) -> Result<(), RenderError> {
+        self.unlit
+            .show_cube_on_plane(&mut self.factory, &self.device, &self.queue)
+    }
+
     pub fn present_mode_name(&self) -> &'static str {
         match self.config.present_mode {
             wgpu::PresentMode::AutoVsync => "AutoVsync",
@@ -212,10 +246,10 @@ impl Renderer {
         let step = match alloc_scope(AllocTag::Wgpu, || self.surface.get_current_texture()) {
             // Suboptimal still owns a texture. Configuring while it is alive panics.
             wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
-                self.clear_frame(&frame);
-                Held::Frame(frame)
-            }
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => match self.clear_frame(&frame) {
+                Ok(()) => Held::Frame(frame),
+                Err(err) => Held::Failed(err),
+            },
             wgpu::CurrentSurfaceTexture::Timeout => Held::Timeout,
             wgpu::CurrentSurfaceTexture::Occluded => Held::Occluded,
             wgpu::CurrentSurfaceTexture::Outdated => Held::Outdated,
@@ -230,6 +264,7 @@ impl Renderer {
                 alloc_scope(AllocTag::Wgpu, || self.queue.present(frame));
                 Ok(FrameStep::Presented)
             }
+            Held::Failed(err) => Err(err),
             Held::Timeout => Ok(FrameStep::Timeout),
             Held::Occluded => Ok(FrameStep::Occluded),
             Held::Outdated => Ok(FrameStep::Outdated),
@@ -238,7 +273,7 @@ impl Renderer {
         }
     }
 
-    fn clear_frame(&self, frame: &wgpu::SurfaceTexture) {
+    fn clear_frame(&mut self, frame: &wgpu::SurfaceTexture) -> Result<(), RenderError> {
         let view = alloc_scope(AllocTag::Wgpu, || {
             frame
                 .texture
@@ -248,15 +283,21 @@ impl Renderer {
             self.device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
         });
-        alloc_scope(AllocTag::Wgpu, || encode_clear(&mut encoder, &view));
+        let aspect = self.config.width as f32 / self.config.height as f32;
+        let encoded = alloc_scope(AllocTag::Wgpu, || {
+            self.unlit.encode(&self.queue, &mut encoder, &view, aspect)
+        });
         alloc_scope(AllocTag::Wgpu, || drop(view));
+        encoded?;
         let command = alloc_scope(AllocTag::Wgpu, || encoder.finish());
         let _ = alloc_scope(AllocTag::Wgpu, || self.queue.submit([command]));
+        Ok(())
     }
 }
 
 enum Held {
     Frame(wgpu::SurfaceTexture),
+    Failed(RenderError),
     Timeout,
     Occluded,
     Outdated,
@@ -280,6 +321,7 @@ pub enum RenderError {
     Capabilities,
     Status(wgpu::SurfaceStatus),
     Validation(wgpu::Error),
+    Scene(&'static str),
 }
 
 impl fmt::Display for RenderError {
@@ -291,6 +333,7 @@ impl fmt::Display for RenderError {
             Self::Capabilities => write!(f, "surface capabilities list no sRGB format"),
             Self::Status(status) => write!(f, "{status:?}"),
             Self::Validation(err) => write!(f, "{err}"),
+            Self::Scene(fault) => write!(f, "{fault}"),
         }
     }
 }
@@ -302,7 +345,7 @@ impl std::error::Error for RenderError {
             Self::Adapter(err) => Some(err),
             Self::Device(err) => Some(err),
             Self::Validation(err) => Some(err),
-            Self::Capabilities | Self::Status(_) => None,
+            Self::Capabilities | Self::Status(_) | Self::Scene(_) => None,
         }
     }
 }
@@ -360,6 +403,63 @@ impl GpuFactory {
         self.bump();
         alloc_scope(AllocTag::Wgpu, || surface.configure(device, config));
     }
+
+    fn create_buffer(
+        &mut self,
+        device: &wgpu::Device,
+        desc: &wgpu::BufferDescriptor<'_>,
+    ) -> wgpu::Buffer {
+        self.bump();
+        device.create_buffer(desc)
+    }
+
+    fn create_shader(
+        &mut self,
+        device: &wgpu::Device,
+        source: wgpu::ShaderSource<'_>,
+    ) -> wgpu::ShaderModule {
+        self.bump();
+        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source,
+        })
+    }
+
+    fn create_bind_group_layout(
+        &mut self,
+        device: &wgpu::Device,
+        desc: &wgpu::BindGroupLayoutDescriptor<'_>,
+    ) -> wgpu::BindGroupLayout {
+        self.bump();
+        device.create_bind_group_layout(desc)
+    }
+
+    fn create_pipeline_layout(
+        &mut self,
+        device: &wgpu::Device,
+        desc: &wgpu::PipelineLayoutDescriptor<'_>,
+    ) -> wgpu::PipelineLayout {
+        self.bump();
+        device.create_pipeline_layout(desc)
+    }
+
+    fn create_bind_group(
+        &mut self,
+        device: &wgpu::Device,
+        desc: &wgpu::BindGroupDescriptor<'_>,
+    ) -> wgpu::BindGroup {
+        self.bump();
+        device.create_bind_group(desc)
+    }
+
+    fn create_render_pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        desc: &wgpu::RenderPipelineDescriptor<'_>,
+    ) -> wgpu::RenderPipeline {
+        self.bump();
+        device.create_render_pipeline(desc)
+    }
 }
 
 #[cfg(test)]
@@ -371,15 +471,6 @@ impl GpuFactory {
     ) -> wgpu::Texture {
         self.bump();
         device.create_texture(desc)
-    }
-
-    fn create_buffer(
-        &mut self,
-        device: &wgpu::Device,
-        desc: &wgpu::BufferDescriptor<'_>,
-    ) -> wgpu::Buffer {
-        self.bump();
-        device.create_buffer(desc)
     }
 }
 
@@ -422,6 +513,7 @@ fn present_mode(vsync: bool) -> wgpu::PresentMode {
     }
 }
 
+#[cfg(test)]
 fn encode_clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
     let attachment = wgpu::RenderPassColorAttachment {
         view,
@@ -441,6 +533,79 @@ fn encode_clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         occlusion_query_set: None,
         multiview_mask: None,
     });
+}
+
+pub(crate) fn camera_rotation(eye: Vec3, target: Vec3) -> Quat {
+    glam::camera::rh::view::look_at_quat(eye, target, Vec3::Y).inverse()
+}
+
+pub(crate) fn cube_scene(
+    mesh: Handle<MeshData>,
+    plane: Handle<Material>,
+    cube: Handle<Material>,
+) -> (CameraView, [DrawItem; 2]) {
+    let eye = Vec3::new(4.0, 3.0, 4.0);
+    let target = Vec3::new(0.0, 0.4, 0.0);
+    let camera = CameraView {
+        eye,
+        rot: camera_rotation(eye, target),
+        fov_y: 50.0_f32.to_radians(),
+        near: 0.1,
+        far: 100.0,
+    };
+    let floor = scene_draw(
+        mesh,
+        plane,
+        model_rows(
+            Quat::IDENTITY,
+            Vec3::new(8.0, 0.05, 8.0),
+            Vec3::new(0.0, -0.025, 0.0),
+        ),
+    );
+    let box_draw = scene_draw(
+        mesh,
+        cube,
+        model_rows(Quat::IDENTITY, Vec3::ONE, Vec3::new(0.0, 0.5, 0.0)),
+    );
+    (camera, [floor, box_draw])
+}
+
+fn scene_draw(mesh: Handle<MeshData>, material: Handle<Material>, model: ModelRows) -> DrawItem {
+    let renderer = MeshRenderer {
+        mesh,
+        material,
+        cast_shadow: false,
+    };
+    DrawItem {
+        model,
+        mesh: renderer.mesh,
+        material: renderer.material,
+        flags: u32::from(renderer.cast_shadow),
+        palette_base: NO_SKIN,
+    }
+}
+
+pub(crate) fn mesh_fault(mesh: &MeshData) -> Option<&'static str> {
+    if mesh.positions.is_empty() || mesh.indices.is_empty() {
+        return Some("mesh is empty");
+    }
+    if mesh.normals.len() != mesh.positions.len() || mesh.uvs.len() != mesh.positions.len() {
+        return Some("mesh attribute lengths differ");
+    }
+    let count = u32::try_from(mesh.positions.len()).unwrap_or(u32::MAX);
+    if mesh.indices.iter().any(|index| *index >= count) {
+        return Some("mesh index is out of range");
+    }
+    None
+}
+
+pub(crate) fn copy_draws(draws: &[DrawItem]) -> Result<ArrayVec<DrawItem, 8>, RenderError> {
+    if draws.len() > 8 {
+        return Err(RenderError::Scene("draw list holds at most 8 items"));
+    }
+    let mut copied = ArrayVec::new();
+    copied.extend(draws.iter().copied());
+    Ok(copied)
 }
 
 fn block_on<F: Future>(future: F) -> F::Output {
@@ -473,11 +638,14 @@ impl Wake for ThreadPark {
 mod tests {
     use std::mem::size_of;
 
-    use glam::{Quat, Vec3};
+    use glam::{Quat, Vec3, Vec4};
 
     use super::{
-        DrawItem, GpuFactory, MeshRenderer, ModelRows, model_rows, present_mode, srgb_format,
+        DrawItem, GpuFactory, Material, MeshRenderer, ModelRows, NO_SKIN, camera_rotation,
+        copy_draws, cube_scene, mesh_fault, model_rows, present_mode, srgb_format,
     };
+    use crate::assets::MeshData;
+    use crate::mem::{Handle, Pool};
 
     #[test]
     fn hot_types_match_the_layout_table() {
@@ -505,6 +673,92 @@ mod tests {
 
     fn dot4(row: [f32; 4], point: [f32; 4]) -> f32 {
         row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + row[3] * point[3]
+    }
+
+    #[test]
+    fn cube_scene_shares_one_mesh_and_looks_at_the_target() {
+        let mut meshes = Pool::with_capacity(1);
+        let mesh = meshes.insert(MeshData {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+        });
+        let mut materials = Pool::with_capacity(2);
+        let floor = materials.insert(Material {
+            base_color: Vec4::ZERO,
+            unlit: true,
+        });
+        let cube = materials.insert(Material {
+            base_color: Vec4::ONE,
+            unlit: true,
+        });
+        let (camera, draws) = cube_scene(mesh, floor, cube);
+        assert_eq!(draws[0].mesh, draws[1].mesh);
+        assert_ne!(draws[0].material, draws[1].material);
+        assert_eq!(draws[0].flags, 0);
+        assert_eq!(draws[0].palette_base, NO_SKIN);
+        assert_eq!(draws[1].palette_base, NO_SKIN);
+        let forward = camera.rot * Vec3::NEG_Z;
+        let want = (Vec3::new(0.0, 0.4, 0.0) - camera.eye).normalize();
+        assert!((forward - want).length() < 1.0e-4, "{forward:?} {want:?}");
+    }
+
+    #[test]
+    fn camera_rotation_is_the_world_rotation() {
+        let eye = Vec3::new(4.0, 3.0, 4.0);
+        let target = Vec3::new(0.0, 0.4, 0.0);
+        let rot = camera_rotation(eye, target);
+        let view = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
+        let (_, view_rot, _) = view.to_scale_rotation_translation();
+        let composed = rot * view_rot;
+        assert!(composed.abs_diff_eq(Quat::IDENTITY, 1.0e-4), "{composed:?}");
+    }
+
+    #[test]
+    fn mesh_fault_rejects_empty_mismatched_and_out_of_range() {
+        let empty = MeshData {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+        };
+        assert_eq!(mesh_fault(&empty), Some("mesh is empty"));
+        let mismatch = MeshData {
+            positions: vec![Vec3::ZERO],
+            normals: Vec::new(),
+            uvs: vec![glam::Vec2::ZERO],
+            indices: vec![0],
+        };
+        assert_eq!(mesh_fault(&mismatch), Some("mesh attribute lengths differ"));
+        let out = MeshData {
+            positions: vec![Vec3::ZERO],
+            normals: vec![Vec3::Y],
+            uvs: vec![glam::Vec2::ZERO],
+            indices: vec![1],
+        };
+        assert_eq!(mesh_fault(&out), Some("mesh index is out of range"));
+        let ok = MeshData {
+            indices: vec![0],
+            ..out
+        };
+        assert_eq!(mesh_fault(&ok), None);
+    }
+
+    #[test]
+    fn copy_draws_keeps_eight_and_rejects_nine() {
+        let draw = DrawItem {
+            model: model_rows(Quat::IDENTITY, Vec3::ONE, Vec3::ZERO),
+            mesh: Handle::NONE,
+            material: Handle::NONE,
+            flags: 0,
+            palette_base: NO_SKIN,
+        };
+        let eight = [draw; 8];
+        assert_eq!(copy_draws(&eight).expect("eight").len(), 8);
+        let nine = [draw; 9];
+        let err = copy_draws(&nine).expect_err("nine");
+        assert!(matches!(err, super::RenderError::Scene(_)));
     }
 
     #[test]
