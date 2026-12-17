@@ -59,8 +59,8 @@ fn smoke_mode() -> Smoke {
 
 impl TestGame {
     fn surface_probe(&self, ctx: &mut rinne::Ctx) -> Result<(), rinne::RinneError> {
-        ctx.renderer.draw()?;
-        ctx.renderer.draw()?;
+        ctx.renderer.draw(&ctx.frame)?;
+        ctx.renderer.draw(&ctx.frame)?;
         let creations = ctx.renderer.frame_creations();
         tracing::info!("frame_creations {creations}");
         let (w, h) = ctx.renderer.configured_size();
@@ -80,7 +80,7 @@ impl TestGame {
         ctx.renderer.resize((0, 0));
         let (after_w, after_h) = ctx.renderer.configured_size();
         tracing::info!("configured_after {after_w}x{after_h}");
-        ctx.renderer.draw()?;
+        ctx.renderer.draw(&ctx.frame)?;
         ctx.request_close();
         Ok(())
     }
@@ -89,14 +89,14 @@ impl TestGame {
         const WARMUP: u32 = 3;
         const SAMPLES: u32 = 100;
         for _ in 0..WARMUP {
-            ctx.renderer.draw()?;
+            ctx.renderer.draw(&ctx.frame)?;
         }
         let mut ours_allocs = 0u64;
         let mut wgpu_allocs = 0u64;
         for _ in 0..SAMPLES {
             let before_ours = rinne::diag::thread_stats(rinne::diag::AllocTag::Ours);
             let before_wgpu = rinne::diag::thread_stats(rinne::diag::AllocTag::Wgpu);
-            ctx.renderer.draw()?;
+            ctx.renderer.draw(&ctx.frame)?;
             let after_ours = rinne::diag::thread_stats(rinne::diag::AllocTag::Ours);
             let after_wgpu = rinne::diag::thread_stats(rinne::diag::AllocTag::Wgpu);
             ours_allocs =
@@ -148,7 +148,7 @@ impl rinne::Game for TestGame {
         tracing::info!("scale_factor {scale}");
         let (w, h) = ctx.window.physical_size();
         tracing::info!("physical_size {w}x{h}");
-        ctx.renderer.show_cube_on_plane()?;
+        ctx.renderer.show_cube_on_plane(&mut ctx.frame)?;
         ctx.renderer.take_creations();
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;

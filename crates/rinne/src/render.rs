@@ -3,13 +3,12 @@ use std::future::Future;
 use std::mem::size_of;
 use std::task::{Context, Poll, Wake, Waker};
 
-use arrayvec::ArrayVec;
 use glam::{Quat, Vec3, Vec4};
 
 use crate::assets::MeshData;
 use crate::config::EngineConfig;
 use crate::diag::{AllocTag, alloc_scope};
-use crate::mem::Handle;
+use crate::mem::{Handle, Scratch};
 use crate::platform::Window;
 
 pub mod primitives;
@@ -24,11 +23,11 @@ unsafe impl bytemuck::Zeroable for ModelRows {}
 // SAFETY: repr(C), f32 only, no padding.
 unsafe impl bytemuck::Pod for ModelRows {}
 
-mod unlit;
+mod lit;
 
 pub const NO_SKIN: u32 = u32::MAX;
 
-pub(crate) const DRAW_CAP: usize = 8;
+const SKY_FLAT: Vec3 = Vec3::new(0.397, 0.552, 0.730);
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -68,6 +67,74 @@ pub struct CameraView {
     pub far: f32,
 }
 
+impl Default for CameraView {
+    fn default() -> Self {
+        let eye = Vec3::new(4.0, 3.0, 4.0);
+        let target = Vec3::new(0.0, 0.4, 0.0);
+        Self {
+            eye,
+            rot: camera_rotation(eye, target),
+            fov_y: 50.0_f32.to_radians(),
+            near: 0.1,
+            far: 100.0,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Sun {
+    pub dir: Vec3,
+    pub color: Vec3,
+    pub intensity: f32,
+    pub shadows: bool,
+}
+
+impl Default for Sun {
+    fn default() -> Self {
+        Self {
+            dir: Vec3::new(-0.35, -0.80, -0.50).normalize(),
+            color: Vec3::new(0.55, 0.52, 0.47),
+            intensity: 1.0,
+            shadows: false,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Hemisphere {
+    pub sky: Vec3,
+    pub ground: Vec3,
+}
+
+impl Default for Hemisphere {
+    fn default() -> Self {
+        Self {
+            sky: Vec3::new(0.55, 0.60, 0.68),
+            ground: Vec3::new(0.30, 0.30, 0.32),
+        }
+    }
+}
+
+pub struct RenderFrame {
+    pub view: CameraView,
+    pub sun: Sun,
+    pub ambient: Hemisphere,
+    pub clear: Vec3,
+    pub draws: Scratch<DrawItem>,
+}
+
+impl RenderFrame {
+    pub fn with_capacity(draws: usize) -> Self {
+        Self {
+            view: CameraView::default(),
+            sun: Sun::default(),
+            ambient: Hemisphere::default(),
+            clear: SKY_FLAT,
+            draws: Scratch::with_capacity(draws),
+        }
+    }
+}
+
 pub fn model_rows(rotation: Quat, scale: Vec3, translation: Vec3) -> ModelRows {
     let matrix = glam::Mat4::from_scale_rotation_translation(scale, rotation, translation);
     let cols = matrix.to_cols_array_2d();
@@ -80,12 +147,14 @@ pub fn model_rows(rotation: Quat, scale: Vec3, translation: Vec3) -> ModelRows {
     }
 }
 
-const SKY_FLAT: wgpu::Color = wgpu::Color {
-    r: 0.397,
-    g: 0.552,
-    b: 0.730,
-    a: 1.0,
-};
+pub(crate) fn clear_color(linear: Vec3) -> wgpu::Color {
+    wgpu::Color {
+        r: f64::from(linear.x),
+        g: f64::from(linear.y),
+        b: f64::from(linear.z),
+        a: 1.0,
+    }
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Present {
@@ -104,7 +173,7 @@ pub struct Renderer {
     draws: u32,
     drawn: (u32, u32),
     factory: GpuFactory,
-    unlit: unlit::UnlitGpu,
+    lit: lit::LitGpu,
 }
 
 impl Renderer {
@@ -119,7 +188,7 @@ impl Renderer {
         if size.0 != 0 && size.1 != 0 {
             factory.configure(&surface, &device, &config);
         }
-        let unlit = unlit::UnlitGpu::new(&mut factory, &device, config.format)?;
+        let lit = lit::LitGpu::new(&mut factory, &device, config.format)?;
         factory.creations = 0;
         Ok(Self {
             device,
@@ -130,7 +199,7 @@ impl Renderer {
             draws: 0,
             drawn: (0, 0),
             factory,
-            unlit,
+            lit,
         })
     }
 
@@ -161,7 +230,7 @@ impl Renderer {
             .configure(&self.surface, &self.device, &self.config);
     }
 
-    pub fn draw(&mut self) -> Result<Present, RenderError> {
+    pub fn draw(&mut self, frame: &RenderFrame) -> Result<Present, RenderError> {
         if self.size.0 == 0 || self.size.1 == 0 {
             return Ok(Present::Shown);
         }
@@ -169,7 +238,7 @@ impl Renderer {
         self.drawn = (self.config.width, self.config.height);
         let mut lost_retried = false;
         loop {
-            match self.draw_once()? {
+            match self.draw_once(frame)? {
                 FrameStep::Presented => return Ok(Present::Shown),
                 FrameStep::Timeout => return Ok(Present::Timeout),
                 FrameStep::Occluded => return Ok(Present::Occluded),
@@ -209,14 +278,14 @@ impl Renderer {
     }
 
     pub(crate) fn take_overflow_drops(&mut self) -> u32 {
-        self.unlit.take_overflow_drops()
+        self.lit.take_overflow_drops()
     }
 
     /// The test game installs the R-012 scene. `sync_assets` and `extract` replace it.
     #[doc(hidden)]
-    pub fn show_cube_on_plane(&mut self) -> Result<(), RenderError> {
-        self.unlit
-            .show_cube_on_plane(&mut self.factory, &self.device, &self.queue)
+    pub fn show_cube_on_plane(&mut self, frame: &mut RenderFrame) -> Result<(), RenderError> {
+        self.lit
+            .show_cube_on_plane(&mut self.factory, &self.device, &self.queue, frame)
     }
 
     pub fn present_mode_name(&self) -> &'static str {
@@ -230,17 +299,19 @@ impl Renderer {
         }
     }
 
-    fn draw_once(&mut self) -> Result<FrameStep, RenderError> {
+    fn draw_once(&mut self, scene: &RenderFrame) -> Result<FrameStep, RenderError> {
         let scope = alloc_scope(AllocTag::Wgpu, || {
             self.device.push_error_scope(wgpu::ErrorFilter::Validation)
         });
         let step = match alloc_scope(AllocTag::Wgpu, || self.surface.get_current_texture()) {
             // Suboptimal still owns a texture. Configuring while it is alive panics.
             wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => match self.clear_frame(&frame) {
-                Ok(()) => Held::Frame(frame),
-                Err(err) => Held::Failed(err),
-            },
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                match self.clear_frame(&frame, scene) {
+                    Ok(()) => Held::Frame(frame),
+                    Err(err) => Held::Failed(err),
+                }
+            }
             wgpu::CurrentSurfaceTexture::Timeout => Held::Timeout,
             wgpu::CurrentSurfaceTexture::Occluded => Held::Occluded,
             wgpu::CurrentSurfaceTexture::Outdated => Held::Outdated,
@@ -264,7 +335,11 @@ impl Renderer {
         }
     }
 
-    fn clear_frame(&mut self, frame: &wgpu::SurfaceTexture) -> Result<(), RenderError> {
+    fn clear_frame(
+        &mut self,
+        frame: &wgpu::SurfaceTexture,
+        scene: &RenderFrame,
+    ) -> Result<(), RenderError> {
         let view = alloc_scope(AllocTag::Wgpu, || {
             frame
                 .texture
@@ -275,7 +350,9 @@ impl Renderer {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
         });
         let aspect = self.config.width as f32 / self.config.height as f32;
-        let encoded = self.unlit.encode(&self.queue, &mut encoder, &view, aspect);
+        let encoded = self
+            .lit
+            .encode(&self.queue, &mut encoder, &view, scene, aspect);
         alloc_scope(AllocTag::Wgpu, || drop(view));
         encoded?;
         let command = alloc_scope(AllocTag::Wgpu, || encoder.finish());
@@ -509,7 +586,7 @@ fn encode_clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         depth_slice: None,
         resolve_target: None,
         ops: wgpu::Operations {
-            load: wgpu::LoadOp::Clear(SKY_FLAT),
+            load: wgpu::LoadOp::Clear(clear_color(SKY_FLAT)),
             store: wgpu::StoreOp::Store,
         },
     };
@@ -533,15 +610,7 @@ pub(crate) fn cube_scene(
     plane: Handle<Material>,
     cube: Handle<Material>,
 ) -> (CameraView, [DrawItem; 2]) {
-    let eye = Vec3::new(4.0, 3.0, 4.0);
-    let target = Vec3::new(0.0, 0.4, 0.0);
-    let camera = CameraView {
-        eye,
-        rot: camera_rotation(eye, target),
-        fov_y: 50.0_f32.to_radians(),
-        near: 0.1,
-        far: 100.0,
-    };
+    let camera = CameraView::default();
     let floor = scene_draw(
         mesh,
         plane,
@@ -591,15 +660,6 @@ pub(crate) fn mesh_fault(mesh: &MeshData) -> Option<&'static str> {
     None
 }
 
-pub(crate) fn copy_draws(draws: &[DrawItem]) -> Result<ArrayVec<DrawItem, DRAW_CAP>, RenderError> {
-    if draws.len() > DRAW_CAP {
-        return Err(RenderError::Scene("draw list is over the cap"));
-    }
-    let mut copied = ArrayVec::new();
-    copied.extend(draws.iter().copied());
-    Ok(copied)
-}
-
 fn block_on<F: Future>(future: F) -> F::Output {
     let mut future = std::pin::pin!(future);
     if let Poll::Ready(value) = future
@@ -633,11 +693,11 @@ mod tests {
     use glam::{Quat, Vec3, Vec4};
 
     use super::{
-        DRAW_CAP, DrawItem, GpuFactory, Material, MeshRenderer, ModelRows, NO_SKIN,
-        camera_rotation, copy_draws, cube_scene, mesh_fault, model_rows, present_mode, srgb_format,
+        DrawItem, GpuFactory, Material, MeshRenderer, ModelRows, NO_SKIN, camera_rotation,
+        cube_scene, mesh_fault, model_rows, present_mode, srgb_format,
     };
     use crate::assets::MeshData;
-    use crate::mem::{Handle, Pool};
+    use crate::mem::Pool;
 
     #[test]
     fn hot_types_match_the_layout_table() {
@@ -748,22 +808,20 @@ mod tests {
     }
 
     #[test]
-    fn copy_draws_keeps_eight_and_rejects_nine() {
-        let draw = DrawItem {
-            model: model_rows(Quat::IDENTITY, Vec3::ONE, Vec3::ZERO),
-            mesh: Handle::NONE,
-            material: Handle::NONE,
-            flags: 0,
-            palette_base: NO_SKIN,
-        };
-        let kept = [draw; DRAW_CAP];
-        assert_eq!(copy_draws(&kept).expect("cap").len(), DRAW_CAP);
-        let extra = vec![draw; DRAW_CAP + 1];
-        let err = copy_draws(&extra).expect_err("over");
-        assert!(matches!(
-            err,
-            super::RenderError::Scene("draw list is over the cap")
-        ));
+    fn render_frame_uses_the_design_light_and_sky() {
+        let frame = super::RenderFrame::with_capacity(4);
+        let sun = super::Sun::default();
+        let travel = Vec3::new(-0.35, -0.80, -0.50).normalize();
+        assert!(sun.dir.abs_diff_eq(travel, 1.0e-5), "{:?}", sun.dir);
+        assert_eq!(sun.color, Vec3::new(0.55, 0.52, 0.47));
+        assert_eq!(sun.intensity, 1.0);
+        assert!(!sun.shadows);
+        assert_eq!(frame.sun, sun);
+        assert_eq!(frame.ambient.sky, Vec3::new(0.55, 0.60, 0.68));
+        assert_eq!(frame.ambient.ground, Vec3::new(0.30, 0.30, 0.32));
+        assert_eq!(frame.clear, Vec3::new(0.397, 0.552, 0.730));
+        assert!(frame.draws.as_slice().is_empty());
+        assert_eq!(frame.view.eye, Vec3::new(4.0, 3.0, 4.0));
     }
 
     #[test]

@@ -11,7 +11,7 @@ use crate::config::{ConfigError, EngineConfig};
 use crate::diag::{Counter, Diagnostics};
 use crate::mem::Arenas;
 use crate::platform::{self, PlatformEvent, Window};
-use crate::render::{Present, RenderError, Renderer};
+use crate::render::{Present, RenderError, RenderFrame, Renderer};
 
 #[derive(Debug)]
 pub enum RinneError {
@@ -75,6 +75,7 @@ pub struct Ctx {
     pub config: EngineConfig,
     pub window: Window,
     pub renderer: Renderer,
+    pub frame: RenderFrame,
     pub mem: Arenas,
     pub diag: Diagnostics,
     close: bool,
@@ -165,10 +166,13 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         window.request_redraw();
         let mem = Arenas::from_budgets(&config.budgets);
         let diag = Diagnostics::new();
+        let mut frame = RenderFrame::with_capacity(config.budgets.max_draw_items as usize);
+        frame.draws.freeze();
         let mut ctx = Ctx {
             config,
             window,
             renderer,
+            frame,
             mem,
             diag,
             close: false,
@@ -202,7 +206,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             if !matches!(event, WindowEvent::RedrawRequested) {
                 return;
             }
-            match ctx.renderer.draw() {
+            match ctx.renderer.draw(&ctx.frame) {
                 Ok(present) => {
                     if present == Present::Outdated {
                         ctx.renderer.reconfigure(ctx.window.physical_size());

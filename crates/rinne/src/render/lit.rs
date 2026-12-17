@@ -1,12 +1,10 @@
 use std::num::NonZeroU64;
 use std::ops::Range;
 
-use arrayvec::ArrayVec;
-
 use glam::{Vec3, Vec4};
 
 use super::{
-    CameraView, DRAW_CAP, DrawItem, GpuFactory, Material, ModelRows, RenderError, block_on,
+    CameraView, DrawItem, GpuFactory, Material, RenderError, RenderFrame, block_on, clear_color,
     cube_scene, mesh_fault,
 };
 use crate::assets::MeshData;
@@ -150,7 +148,7 @@ struct GpuMaterial {
     bind: wgpu::BindGroup,
 }
 
-pub struct UnlitGpu {
+pub struct LitGpu {
     rings: GpuRings,
     frame_bind: [wgpu::BindGroup; 2],
     transform_bind: [wgpu::BindGroup; 2],
@@ -160,13 +158,11 @@ pub struct UnlitGpu {
     gpu_meshes: HandleMap<MeshData, GpuMesh>,
     materials: Pool<Material>,
     gpu_materials: HandleMap<Material, GpuMaterial>,
-    camera: Option<CameraView>,
-    draws: ArrayVec<DrawItem, DRAW_CAP>,
     slot: u32,
     installed: bool,
 }
 
-impl UnlitGpu {
+impl LitGpu {
     pub fn new(
         factory: &mut GpuFactory,
         device: &wgpu::Device,
@@ -187,6 +183,7 @@ impl UnlitGpu {
         factory: &mut GpuFactory,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        frame: &mut RenderFrame,
     ) -> Result<(), RenderError> {
         if self.installed {
             return Err(RenderError::Scene("cube scene is already installed"));
@@ -215,9 +212,14 @@ impl UnlitGpu {
                 unlit: true,
             },
         );
-        let (camera, draws) = cube_scene(mesh, plane, cube);
-        self.set_camera(camera);
-        self.set_draws(&draws)?;
+        let (view, draws) = cube_scene(mesh, plane, cube);
+        frame.view = view;
+        frame.sun = super::Sun::default();
+        frame.ambient = super::Hemisphere::default();
+        frame.clear = super::SKY_FLAT;
+        frame.draws.clear();
+        frame.draws.push(draws[0]);
+        frame.draws.push(draws[1]);
         self.installed = true;
         Ok(())
     }
@@ -263,28 +265,19 @@ impl UnlitGpu {
         handle
     }
 
-    pub fn set_camera(&mut self, camera: CameraView) {
-        self.camera = Some(camera);
-    }
-
-    pub fn set_draws(&mut self, draws: &[DrawItem]) -> Result<(), RenderError> {
-        let copied = super::copy_draws(draws)?;
-        self.draws = copied;
-        Ok(())
-    }
-
     pub fn encode(
         &mut self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
+        frame: &RenderFrame,
         aspect: f32,
     ) -> Result<(), RenderError> {
         let slot = self.slot;
-        let instances = if self.draws.is_empty() {
+        let instances = if frame.draws.as_slice().is_empty() {
             0
         } else {
-            self.write_frame(queue, slot, aspect)?
+            self.write_frame(queue, slot, aspect, frame)?
         };
         let mut pass = wgpu_call(|| {
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -294,7 +287,7 @@ impl UnlitGpu {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(super::SKY_FLAT),
+                        load: wgpu::LoadOp::Clear(clear_color(frame.clear)),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -305,7 +298,7 @@ impl UnlitGpu {
             })
         });
         if instances > 0 {
-            self.draw_scene(&mut pass, slot, instances)?;
+            self.draw_scene(&mut pass, slot, instances, frame.draws.as_slice())?;
         }
         wgpu_call(|| drop(pass));
         if instances > 0 {
@@ -319,30 +312,21 @@ impl UnlitGpu {
         queue: &wgpu::Queue,
         slot: u32,
         aspect: f32,
+        frame: &RenderFrame,
     ) -> Result<usize, RenderError> {
-        let camera = self.camera.ok_or(RenderError::Scene("camera is missing"))?;
         self.rings.uniforms.begin_frame(slot);
         self.rings.transforms.begin_frame(slot);
-        let uniform = frame_uniform(&camera, aspect);
+        let uniform = frame_uniform(&frame.view, aspect);
         if self.rings.uniforms.push(queue, &[uniform]).is_none() {
             return Ok(0);
         }
-        let mut rows = [ModelRows {
-            rows: [[0.0; 4]; 3],
-        }; DRAW_CAP];
-        for (index, draw) in self.draws.iter().enumerate() {
-            rows[index] = draw.model;
+        let mut written = 0usize;
+        for draw in frame.draws.as_slice() {
+            match self.rings.transforms.push(queue, &[draw.model]) {
+                Some(range) if range.end > range.start => written += 1,
+                _ => {}
+            }
         }
-        let count = self.draws.len();
-        let written = self
-            .rings
-            .transforms
-            .push(queue, &rows[..count])
-            .map(|range| {
-                let bytes = usize::try_from(range.end - range.start).unwrap_or(0);
-                bytes / std::mem::size_of::<ModelRows>()
-            })
-            .unwrap_or(0);
         Ok(written)
     }
 
@@ -351,11 +335,12 @@ impl UnlitGpu {
         pass: &mut wgpu::RenderPass<'_>,
         slot: u32,
         instances: usize,
+        draws: &[DrawItem],
     ) -> Result<(), RenderError> {
         wgpu_call(|| pass.set_pipeline(&self.pipeline));
         wgpu_call(|| pass.set_bind_group(0, &self.frame_bind[slot as usize], &[]));
         wgpu_call(|| pass.set_bind_group(2, &self.transform_bind[slot as usize], &[]));
-        for (index, draw) in self.draws.iter().take(instances).enumerate() {
+        for (index, draw) in draws.iter().take(instances).enumerate() {
             let mesh = self
                 .gpu_meshes
                 .get(draw.mesh)
@@ -379,7 +364,7 @@ fn build(
     factory: &mut GpuFactory,
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
-) -> Result<UnlitGpu, RenderError> {
+) -> Result<LitGpu, RenderError> {
     let transforms = ring(
         factory,
         device,
@@ -409,7 +394,7 @@ fn build(
     );
     let shader = factory.create_shader(
         device,
-        wgpu::ShaderSource::Wgsl(include_str!("unlit.wgsl").into()),
+        wgpu::ShaderSource::Wgsl(include_str!("lit.wgsl").into()),
     );
     let pipeline = create_pipeline(factory, device, &shader, &pipeline_layout, format);
     let frame_bind = [
@@ -434,7 +419,7 @@ fn build(
             TRANSFORM_SLOT,
         ),
     ];
-    Ok(UnlitGpu {
+    Ok(LitGpu {
         rings: GpuRings {
             transforms: FrameRing::new(transforms, TRANSFORM_SLOT, SLOTS),
             uniforms: FrameRing::new(uniforms, UNIFORM_SLOT, SLOTS),
@@ -447,8 +432,6 @@ fn build(
         gpu_meshes: HandleMap::with_capacity(8),
         materials: Pool::with_capacity(8),
         gpu_materials: HandleMap::with_capacity(8),
-        camera: None,
-        draws: ArrayVec::new(),
         slot: 0,
         installed: false,
     })
@@ -702,9 +685,9 @@ fn upload_material(
 #[cfg(test)]
 mod tests {
     use super::super::{
-        DrawItem, GpuFactory, ModelRows, NO_SKIN, block_on, cube_scene, model_rows,
+        DrawItem, GpuFactory, ModelRows, NO_SKIN, RenderFrame, block_on, model_rows,
     };
-    use super::{FrameRing, FrameUniform, UnlitGpu};
+    use super::{FrameRing, FrameUniform, LitGpu};
     use crate::diag::{AllocTag, alloc_scope, thread_stats};
     use crate::mem::Handle;
     use glam::{Quat, Vec3};
@@ -719,6 +702,18 @@ mod tests {
             .request_device(&adapter)
             .unwrap_or_else(|err| panic!("{err}"));
         (device, queue, factory)
+    }
+
+    fn install_cube(
+        gpu: &mut LitGpu,
+        factory: &mut GpuFactory,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> RenderFrame {
+        let mut frame = RenderFrame::with_capacity(2);
+        gpu.show_cube_on_plane(factory, device, queue, &mut frame)
+            .unwrap_or_else(|err| panic!("{err}"));
+        frame
     }
 
     fn srgb_u8(linear: f32) -> u8 {
@@ -763,10 +758,9 @@ mod tests {
     #[test]
     fn uniform_ring_overflow_still_encodes() {
         let (device, queue, mut factory) = headless();
-        let mut gpu = UnlitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
             .unwrap_or_else(|err| panic!("{err}"));
-        gpu.show_cube_on_plane(&mut factory, &device, &queue)
-            .unwrap_or_else(|err| panic!("{err}"));
+        let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
         let buffer = factory.create_buffer(
             &device,
             &wgpu::BufferDescriptor {
@@ -796,7 +790,7 @@ mod tests {
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.encode(&queue, &mut encoder, &view, 1.0)
+        gpu.encode(&queue, &mut encoder, &view, &frame, 1.0)
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(gpu.take_overflow_drops(), 1);
         assert_eq!(gpu.slot, 0);
@@ -805,10 +799,9 @@ mod tests {
     #[test]
     fn transform_overflow_draws_the_prefix() {
         let (device, queue, mut factory) = headless();
-        let mut gpu = UnlitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
             .unwrap_or_else(|err| panic!("{err}"));
-        gpu.show_cube_on_plane(&mut factory, &device, &queue)
-            .unwrap_or_else(|err| panic!("{err}"));
+        let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
         let buffer = factory.create_buffer(
             &device,
             &wgpu::BufferDescriptor {
@@ -838,7 +831,7 @@ mod tests {
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        gpu.encode(&queue, &mut encoder, &view, 1.0)
+        gpu.encode(&queue, &mut encoder, &view, &frame, 1.0)
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(gpu.take_overflow_drops(), 1);
         assert_eq!(gpu.slot, 1);
@@ -847,34 +840,40 @@ mod tests {
     #[test]
     fn cube_on_plane_shares_one_mesh() {
         let (device, queue, mut factory) = headless();
-        let mut gpu = UnlitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
             .unwrap_or_else(|err| panic!("{err}"));
-        gpu.show_cube_on_plane(&mut factory, &device, &queue)
-            .unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(gpu.draws.len(), 2);
-        assert_eq!(gpu.draws[0].mesh, gpu.draws[1].mesh);
-        assert_ne!(gpu.draws[0].material, gpu.draws[1].material);
+        let mut frame = install_cube(&mut gpu, &mut factory, &device, &queue);
+        let draws = frame.draws.as_slice();
+        assert_eq!(draws.len(), 2);
+        assert_eq!(draws[0].mesh, draws[1].mesh);
+        assert_ne!(draws[0].material, draws[1].material);
+        let mesh = draws[0].mesh;
+        let floor = draws[0].material;
+        let cube = draws[1].material;
         let err = gpu
-            .show_cube_on_plane(&mut factory, &device, &queue)
+            .show_cube_on_plane(&mut factory, &device, &queue, &mut frame)
             .expect_err("second install");
         assert_eq!(err.to_string(), "cube scene is already installed");
+        let draws = frame.draws.as_slice();
+        assert_eq!(draws.len(), 2);
+        assert_eq!(draws[0].mesh, mesh);
+        assert_eq!(draws[0].material, floor);
+        assert_eq!(draws[1].material, cube);
     }
 
     #[test]
     fn stale_mesh_is_a_scene_error() {
         let (device, queue, mut factory) = headless();
-        let mut gpu = UnlitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
             .unwrap_or_else(|err| panic!("{err}"));
-        let (camera, _) = cube_scene(Handle::NONE, Handle::NONE, Handle::NONE);
-        gpu.set_camera(camera);
-        let draw = DrawItem {
+        let mut frame = RenderFrame::with_capacity(1);
+        frame.draws.push(DrawItem {
             model: model_rows(Quat::IDENTITY, Vec3::ONE, Vec3::ZERO),
             mesh: Handle::NONE,
             material: Handle::NONE,
             flags: 0,
             palette_base: NO_SKIN,
-        };
-        gpu.set_draws(&[draw]).unwrap_or_else(|err| panic!("{err}"));
+        });
         let texture = factory.create_texture(
             &device,
             &wgpu::TextureDescriptor {
@@ -895,7 +894,7 @@ mod tests {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let err = gpu
-            .encode(&queue, &mut encoder, &view, 1.0)
+            .encode(&queue, &mut encoder, &view, &frame, 1.0)
             .expect_err("stale");
         assert_eq!(err.to_string(), "mesh handle is stale");
     }
@@ -903,10 +902,9 @@ mod tests {
     #[test]
     fn cube_on_plane_readback_shows_sky_floor_and_cube() {
         let (device, queue, mut factory) = headless();
-        let mut gpu = UnlitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
             .unwrap_or_else(|err| panic!("{err}"));
-        gpu.show_cube_on_plane(&mut factory, &device, &queue)
-            .unwrap_or_else(|err| panic!("{err}"));
+        let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
         let texture = factory.create_texture(
             &device,
             &wgpu::TextureDescriptor {
@@ -927,7 +925,7 @@ mod tests {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        gpu.encode(&queue, &mut encoder, &view, 1.0)
+        gpu.encode(&queue, &mut encoder, &view, &frame, 1.0)
             .unwrap_or_else(|err| panic!("{err}"));
         drop(view);
         let bytes_per_row = 256u32;
