@@ -233,7 +233,6 @@ impl Renderer {
         self.store_depth();
     }
 
-    // `resize` skips a repeated size. An outdated surface still has to be configured.
     pub(crate) fn reconfigure(&mut self, physical: (u32, u32)) {
         self.size = physical;
         if physical.0 == 0 || physical.1 == 0 {
@@ -313,7 +312,6 @@ impl Renderer {
         self.lit.take_overflow_drops()
     }
 
-    /// The test game installs the R-012 scene. `sync_assets` and `extract` replace it.
     #[doc(hidden)]
     pub fn show_cube_on_plane(&mut self, frame: &mut RenderFrame) -> Result<(), RenderError> {
         self.lit
