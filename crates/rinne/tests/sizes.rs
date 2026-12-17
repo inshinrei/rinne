@@ -3,6 +3,7 @@ use std::mem::size_of;
 use std::path::{Path, PathBuf};
 
 use rinne::mem::Handle;
+use rinne::render::{DrawItem, MeshRenderer, ModelRows};
 use serde::Deserialize;
 
 const SIZES: &[(&str, u32)] = &[
@@ -70,6 +71,12 @@ fn section_4_1_sizes() {
     assert_eq!(actual, expected);
     assert_eq!(size_of::<Handle<u32>>(), 8);
     assert_eq!(parsed.sizes.get("Handle").copied(), Some(8));
+    assert_eq!(size_of::<MeshRenderer>(), 20);
+    assert_eq!(parsed.sizes.get("MeshRenderer").copied(), Some(20));
+    assert_eq!(size_of::<DrawItem>(), 72);
+    assert_eq!(parsed.sizes.get("DrawItem").copied(), Some(72));
+    assert_eq!(size_of::<ModelRows>(), 48);
+    assert_eq!(parsed.sizes.get("GpuInstanceTransform").copied(), Some(48));
 }
 
 #[test]

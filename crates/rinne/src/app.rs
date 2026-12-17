@@ -209,6 +209,8 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                     }
                     let creations = ctx.renderer.take_creations();
                     ctx.diag.set(Counter::GpuCreations, creations as f64);
+                    let drops = ctx.renderer.take_overflow_drops();
+                    ctx.diag.set(Counter::OverflowDrops, drops as f64);
                     if present == Present::Timeout || present == Present::Outdated {
                         ctx.window.request_redraw();
                     }
