@@ -1,10 +1,73 @@
 use std::fmt;
 use std::future::Future;
+use std::mem::size_of;
 use std::task::{Context, Poll, Wake, Waker};
 
+use glam::{Quat, Vec3, Vec4};
+
+use crate::assets::MeshData;
 use crate::config::EngineConfig;
 use crate::diag::{AllocTag, alloc_scope};
+use crate::mem::Handle;
 use crate::platform::Window;
+
+pub mod primitives;
+
+const _: () = assert!(size_of::<ModelRows>() == 48);
+const _: () = assert!(size_of::<DrawItem>() == 72);
+const _: () = assert!(size_of::<MeshRenderer>() == 20);
+const _: () = assert!(size_of::<glam::Affine3A>() == 64);
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct ModelRows {
+    pub rows: [[f32; 4]; 3],
+}
+
+// Exactly 72 bytes. Affine3A is 64, so the model is three rows. A stored sort key would make this 80.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct DrawItem {
+    pub model: ModelRows,
+    pub mesh: Handle<MeshData>,
+    pub material: Handle<Material>,
+    pub flags: u32,
+    pub palette_base: u32,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct MeshRenderer {
+    pub mesh: Handle<MeshData>,
+    pub material: Handle<Material>,
+    pub cast_shadow: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Material {
+    pub base_color: Vec4,
+    pub unlit: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct CameraView {
+    pub eye: Vec3,
+    pub rot: Quat,
+    pub fov_y: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+pub fn model_rows(rotation: Quat, scale: Vec3, translation: Vec3) -> ModelRows {
+    let matrix = glam::Mat4::from_scale_rotation_translation(scale, rotation, translation);
+    let cols = matrix.to_cols_array_2d();
+    ModelRows {
+        rows: [
+            [cols[0][0], cols[1][0], cols[2][0], cols[3][0]],
+            [cols[0][1], cols[1][1], cols[2][1], cols[3][1]],
+            [cols[0][2], cols[1][2], cols[2][2], cols[3][2]],
+        ],
+    }
+}
 
 const SKY_FLAT: wgpu::Color = wgpu::Color {
     r: 0.397,
@@ -408,7 +471,41 @@ impl Wake for ThreadPark {
 
 #[cfg(test)]
 mod tests {
-    use super::{GpuFactory, present_mode, srgb_format};
+    use std::mem::size_of;
+
+    use glam::{Quat, Vec3};
+
+    use super::{
+        DrawItem, GpuFactory, MeshRenderer, ModelRows, model_rows, present_mode, srgb_format,
+    };
+
+    #[test]
+    fn hot_types_match_the_layout_table() {
+        assert_eq!(size_of::<DrawItem>(), 72);
+        assert_eq!(size_of::<MeshRenderer>(), 20);
+        assert_eq!(size_of::<ModelRows>(), 48);
+        assert_eq!(size_of::<glam::Affine3A>(), 64);
+    }
+
+    #[test]
+    fn translation_row_moves_a_point() {
+        let rows = model_rows(Quat::IDENTITY, Vec3::ONE, Vec3::new(1.0, 2.0, 3.0));
+        let moved = apply_rows(rows, Vec3::new(4.0, 5.0, 6.0));
+        assert_eq!(moved, Vec3::new(5.0, 7.0, 9.0));
+    }
+
+    fn apply_rows(rows: ModelRows, point: Vec3) -> Vec3 {
+        let p = [point.x, point.y, point.z, 1.0];
+        Vec3::new(
+            dot4(rows.rows[0], p),
+            dot4(rows.rows[1], p),
+            dot4(rows.rows[2], p),
+        )
+    }
+
+    fn dot4(row: [f32; 4], point: [f32; 4]) -> f32 {
+        row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + row[3] * point[3]
+    }
 
     #[test]
     fn present_mode_is_fifo_or_auto_no_vsync() {

@@ -21,6 +21,7 @@ wgpu = { version = "=30.0.1", default-features = false, features = [
 ] }
 winit = "=0.30.13"
 arrayvec = "=0.7.8"
+glam = { version = "=0.34.3", default-features = false, features = ["std"] }
 bumpalo = { version = "=3.20.4", default-features = false, features = [
     "collections",
 ] }

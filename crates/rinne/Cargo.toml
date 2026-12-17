@@ -18,6 +18,7 @@ parkour = []
 [dependencies]
 arrayvec = { workspace = true }
 bumpalo = { workspace = true }
+glam = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
 tracy-client = { workspace = true, optional = true }
