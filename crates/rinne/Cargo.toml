@@ -21,6 +21,7 @@ bumpalo = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
 tracy-client = { workspace = true, optional = true }
+wgpu = { workspace = true }
 winit = { workspace = true }
 
 [dev-dependencies]

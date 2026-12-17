@@ -38,9 +38,10 @@ jobs:
       - name: Build
         run: cargo build --workspace --all-targets
       # xvfb provides the display and libX11. winit dlopens libxkbcommon-x11.so.0 and panics when it is missing.
+      # mesa-vulkan-drivers provides lavapipe, so Vulkan can present on a runner with no GPU.
       - name: Install xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 mesa-vulkan-drivers
       - name: Test
         run: |
           if [ "$(uname -s)" = "Linux" ]; then
@@ -52,6 +53,13 @@ jobs:
         run: cargo test -p rinne --release --test alloc_count -- --nocapture
       - name: Game with alloc-count
         run: cargo clippy -p test-a16277 --all-targets --features alloc-count -- -D warnings
+      - name: Wgpu frames are tagged
+        run: |
+          if [ "$(uname -s)" = "Linux" ]; then
+            xvfb-run -a cargo test -p test-a16277 --features alloc-count --test window alloc_frames_charge_wgpu_not_ours -- --exact
+          else
+            cargo test -p test-a16277 --features alloc-count --test window alloc_frames_charge_wgpu_not_ours -- --exact
+          fi
       # Features: default is audio + parkour. Build the engine with none and with all.
       - name: Engine without default features
         run: cargo clippy -p rinne --all-targets --no-default-features -- -D warnings
