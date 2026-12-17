@@ -3,6 +3,7 @@ use std::future::Future;
 use std::task::{Context, Poll, Wake, Waker};
 
 use crate::config::EngineConfig;
+use crate::diag::{AllocTag, alloc_scope};
 use crate::platform::Window;
 
 const SKY_FLAT: wgpu::Color = wgpu::Color {
@@ -11,6 +12,14 @@ const SKY_FLAT: wgpu::Color = wgpu::Color {
     b: 0.730,
     a: 1.0,
 };
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Present {
+    Shown,
+    Timeout,
+    Occluded,
+    Outdated,
+}
 
 pub struct Renderer {
     device: wgpu::Device,
@@ -33,6 +42,7 @@ impl Renderer {
         if size.0 != 0 && size.1 != 0 {
             factory.configure(&surface, &device, &config);
         }
+        factory.creations = 0;
         Ok(Self {
             device,
             queue,
@@ -58,20 +68,34 @@ impl Renderer {
             .configure(&self.surface, &self.device, &self.config);
     }
 
-    pub fn draw(&mut self) -> Result<(), RenderError> {
-        self.factory.begin_frame();
-        if self.size.0 == 0 || self.size.1 == 0 {
-            return Ok(());
+    // `resize` skips a repeated size. An outdated surface still has to be configured.
+    pub(crate) fn reconfigure(&mut self, physical: (u32, u32)) {
+        self.size = physical;
+        if physical.0 == 0 || physical.1 == 0 {
+            return;
         }
-        let mut retried = false;
+        self.config.width = physical.0;
+        self.config.height = physical.1;
+        self.factory
+            .configure(&self.surface, &self.device, &self.config);
+    }
+
+    pub fn draw(&mut self) -> Result<Present, RenderError> {
+        if self.size.0 == 0 || self.size.1 == 0 {
+            return Ok(Present::Shown);
+        }
+        let mut lost_retried = false;
         loop {
             match self.draw_once()? {
-                FrameStep::Presented | FrameStep::Skipped => return Ok(()),
-                FrameStep::Retry(status) => {
-                    if retried {
-                        return Err(RenderError::Status(status));
+                FrameStep::Presented => return Ok(Present::Shown),
+                FrameStep::Timeout => return Ok(Present::Timeout),
+                FrameStep::Occluded => return Ok(Present::Occluded),
+                FrameStep::Outdated => return Ok(Present::Outdated),
+                FrameStep::Lost => {
+                    if lost_retried {
+                        return Err(RenderError::Status(wgpu::SurfaceStatus::Lost));
                     }
-                    retried = true;
+                    lost_retried = true;
                     self.factory
                         .configure(&self.surface, &self.device, &self.config);
                 }
@@ -81,6 +105,12 @@ impl Renderer {
 
     pub fn frame_creations(&self) -> u32 {
         self.factory.creations
+    }
+
+    pub fn take_creations(&mut self) -> u32 {
+        let creations = self.factory.creations;
+        self.factory.creations = 0;
+        creations
     }
 
     pub fn configured_size(&self) -> (u32, u32) {
@@ -99,60 +129,70 @@ impl Renderer {
     }
 
     fn draw_once(&mut self) -> Result<FrameStep, RenderError> {
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let step = match self.surface.get_current_texture() {
+        let scope = alloc_scope(AllocTag::Wgpu, || {
+            self.device.push_error_scope(wgpu::ErrorFilter::Validation)
+        });
+        let step = match alloc_scope(AllocTag::Wgpu, || self.surface.get_current_texture()) {
             // Suboptimal still owns a texture. Configuring while it is alive panics.
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                 self.clear_frame(&frame);
                 Held::Frame(frame)
             }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                Held::Skip
-            }
-            wgpu::CurrentSurfaceTexture::Outdated => Held::Again(wgpu::SurfaceStatus::Outdated),
-            wgpu::CurrentSurfaceTexture::Lost => Held::Again(wgpu::SurfaceStatus::Lost),
-            wgpu::CurrentSurfaceTexture::Validation => Held::Again(wgpu::SurfaceStatus::Validation),
+            wgpu::CurrentSurfaceTexture::Timeout => Held::Timeout,
+            wgpu::CurrentSurfaceTexture::Occluded => Held::Occluded,
+            wgpu::CurrentSurfaceTexture::Outdated => Held::Outdated,
+            wgpu::CurrentSurfaceTexture::Lost => Held::Lost,
+            wgpu::CurrentSurfaceTexture::Validation => Held::Validation,
         };
-        if let Some(err) = block_on(scope.pop()) {
+        if let Some(err) = alloc_scope(AllocTag::Wgpu, || block_on(scope.pop())) {
             return Err(RenderError::Validation(err));
         }
         match step {
             Held::Frame(frame) => {
-                self.queue.present(frame);
+                alloc_scope(AllocTag::Wgpu, || self.queue.present(frame));
                 Ok(FrameStep::Presented)
             }
-            Held::Skip => Ok(FrameStep::Skipped),
-            Held::Again(wgpu::SurfaceStatus::Validation) => {
-                Err(RenderError::Status(wgpu::SurfaceStatus::Validation))
-            }
-            Held::Again(status) => Ok(FrameStep::Retry(status)),
+            Held::Timeout => Ok(FrameStep::Timeout),
+            Held::Occluded => Ok(FrameStep::Occluded),
+            Held::Outdated => Ok(FrameStep::Outdated),
+            Held::Lost => Ok(FrameStep::Lost),
+            Held::Validation => Err(RenderError::Status(wgpu::SurfaceStatus::Validation)),
         }
     }
 
     fn clear_frame(&self, frame: &wgpu::SurfaceTexture) {
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encode_clear(&mut encoder, &view);
-        drop(view);
-        let _ = self.queue.submit([encoder.finish()]);
+        let view = alloc_scope(AllocTag::Wgpu, || {
+            frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        });
+        let mut encoder = alloc_scope(AllocTag::Wgpu, || {
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
+        });
+        alloc_scope(AllocTag::Wgpu, || encode_clear(&mut encoder, &view));
+        alloc_scope(AllocTag::Wgpu, || drop(view));
+        let command = alloc_scope(AllocTag::Wgpu, || encoder.finish());
+        let _ = alloc_scope(AllocTag::Wgpu, || self.queue.submit([command]));
     }
 }
 
 enum Held {
     Frame(wgpu::SurfaceTexture),
-    Skip,
-    Again(wgpu::SurfaceStatus),
+    Timeout,
+    Occluded,
+    Outdated,
+    Lost,
+    Validation,
 }
 
 enum FrameStep {
     Presented,
-    Skipped,
-    Retry(wgpu::SurfaceStatus),
+    Timeout,
+    Occluded,
+    Outdated,
+    Lost,
 }
 
 #[derive(Debug)]
@@ -171,7 +211,7 @@ impl fmt::Display for RenderError {
             Self::Surface(err) => write!(f, "{err}"),
             Self::Adapter(err) => write!(f, "{err}"),
             Self::Device(err) => write!(f, "{err}"),
-            Self::Capabilities => write!(f, "surface capabilities list no format"),
+            Self::Capabilities => write!(f, "surface capabilities list no sRGB format"),
             Self::Status(status) => write!(f, "{status:?}"),
             Self::Validation(err) => write!(f, "{err}"),
         }
@@ -197,10 +237,6 @@ struct GpuFactory {
 impl GpuFactory {
     fn bump(&mut self) {
         self.creations = self.creations.saturating_add(1);
-    }
-
-    fn begin_frame(&mut self) {
-        self.creations = 0;
     }
 
     fn create_surface(
@@ -232,7 +268,7 @@ impl GpuFactory {
     ) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
         self.bump();
         block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits: adapter.limits(),
+            required_limits: wgpu::Limits::default(),
             ..Default::default()
         }))
         .map_err(RenderError::Device)
@@ -245,7 +281,7 @@ impl GpuFactory {
         config: &wgpu::SurfaceConfiguration,
     ) {
         self.bump();
-        surface.configure(device, config);
+        alloc_scope(AllocTag::Wgpu, || surface.configure(device, config));
     }
 }
 
@@ -277,13 +313,7 @@ fn surface_config(
     vsync: bool,
 ) -> Result<wgpu::SurfaceConfiguration, RenderError> {
     let caps = surface.get_capabilities(adapter);
-    let format = caps
-        .formats
-        .iter()
-        .copied()
-        .find(wgpu::TextureFormat::is_srgb)
-        .or_else(|| caps.formats.first().copied())
-        .ok_or(RenderError::Capabilities)?;
+    let format = srgb_format(&caps.formats)?;
     Ok(wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
@@ -296,6 +326,14 @@ fn surface_config(
         alpha_mode: wgpu::CompositeAlphaMode::Auto,
         view_formats: Vec::new(),
     })
+}
+
+fn srgb_format(formats: &[wgpu::TextureFormat]) -> Result<wgpu::TextureFormat, RenderError> {
+    formats
+        .iter()
+        .copied()
+        .find(wgpu::TextureFormat::is_srgb)
+        .ok_or(RenderError::Capabilities)
 }
 
 fn present_mode(vsync: bool) -> wgpu::PresentMode {
@@ -356,12 +394,30 @@ impl Wake for ThreadPark {
 
 #[cfg(test)]
 mod tests {
-    use super::{GpuFactory, present_mode};
+    use super::{GpuFactory, present_mode, srgb_format};
 
     #[test]
     fn present_mode_is_fifo_or_auto_no_vsync() {
         assert_eq!(present_mode(true), wgpu::PresentMode::Fifo);
         assert_eq!(present_mode(false), wgpu::PresentMode::AutoNoVsync);
+    }
+
+    #[test]
+    fn srgb_format_picks_the_srgb_swapchain() {
+        let format = srgb_format(&[
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+        ])
+        .expect("srgb");
+        assert_eq!(format, wgpu::TextureFormat::Bgra8UnormSrgb);
+    }
+
+    #[test]
+    fn srgb_format_rejects_a_linear_list() {
+        let err = srgb_format(&[wgpu::TextureFormat::Rgba8Unorm]).expect_err("linear");
+        assert!(matches!(err, super::RenderError::Capabilities));
+        let err = srgb_format(&[]).expect_err("empty");
+        assert!(matches!(err, super::RenderError::Capabilities));
     }
 
     #[test]

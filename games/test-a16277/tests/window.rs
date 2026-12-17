@@ -302,10 +302,39 @@ fn surface_second_draw_creates_nothing_and_zero_size_keeps_config() {
             .any(|line| line.ends_with("same_size_creations 0")),
         "{err}"
     );
+    assert!(
+        err.lines()
+            .any(|line| line.ends_with("new_size_creations 1")),
+        "{err}"
+    );
     let before = size_after(&err, "configured_before");
     let after = size_after(&err, "configured_after");
     assert_eq!(before, after, "{err}");
     assert!(before.0 > 0 && before.1 > 0, "{err}");
+}
+
+#[cfg(feature = "alloc-count")]
+#[test]
+fn alloc_frames_charge_wgpu_not_ours() {
+    let out = run("alloc", None);
+    let err = stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout: {err}");
+    assert!(
+        err.lines().any(|line| line.ends_with("ours_allocs 0")),
+        "{err}"
+    );
+    let line = err
+        .lines()
+        .find(|line| line.contains("wgpu_allocs "))
+        .unwrap_or_else(|| panic!("wgpu_allocs missing in {err}"));
+    let count: u64 = line
+        .split_whitespace()
+        .next_back()
+        .unwrap_or_else(|| panic!("{line}"))
+        .parse()
+        .unwrap_or_else(|_| panic!("{line}"));
+    assert!(count > 0, "{err}");
 }
 
 fn size_after(err: &str, marker: &str) -> (u32, u32) {

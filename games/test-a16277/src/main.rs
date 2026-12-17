@@ -42,6 +42,7 @@ enum Smoke {
     Close,
     Resize,
     Surface,
+    Alloc,
 }
 
 fn smoke_mode() -> Smoke {
@@ -49,6 +50,7 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "1" => Smoke::Close,
         Ok(value) if value == "resize" => Smoke::Resize,
         Ok(value) if value == "surface" => Smoke::Surface,
+        Ok(value) if value == "alloc" => Smoke::Alloc,
         _ => Smoke::Stay,
     }
 }
@@ -64,12 +66,43 @@ impl TestGame {
         ctx.renderer.resize((w, h));
         let same = ctx.renderer.frame_creations();
         tracing::info!("same_size_creations {same}");
+        let next = if w < u32::MAX { w + 1 } else { w - 1 };
+        ctx.renderer.resize((next, h));
+        let changed = ctx.renderer.frame_creations();
+        tracing::info!("new_size_creations {changed}");
+        ctx.renderer.take_creations();
+        ctx.renderer.resize((w, h));
+        ctx.renderer.take_creations();
         ctx.renderer.resize((0, h));
         ctx.renderer.resize((w, 0));
         ctx.renderer.resize((0, 0));
         let (after_w, after_h) = ctx.renderer.configured_size();
         tracing::info!("configured_after {after_w}x{after_h}");
         ctx.renderer.draw()?;
+        ctx.request_close();
+        Ok(())
+    }
+
+    fn alloc_probe(&self, ctx: &mut rinne::Ctx) -> Result<(), rinne::RinneError> {
+        const WARMUP: u32 = 3;
+        const SAMPLES: u32 = 100;
+        for _ in 0..WARMUP {
+            ctx.renderer.draw()?;
+        }
+        let mut ours_allocs = 0u64;
+        let mut wgpu_allocs = 0u64;
+        for _ in 0..SAMPLES {
+            let before_ours = rinne::diag::thread_stats(rinne::diag::AllocTag::Ours);
+            let before_wgpu = rinne::diag::thread_stats(rinne::diag::AllocTag::Wgpu);
+            ctx.renderer.draw()?;
+            let after_ours = rinne::diag::thread_stats(rinne::diag::AllocTag::Ours);
+            let after_wgpu = rinne::diag::thread_stats(rinne::diag::AllocTag::Wgpu);
+            ours_allocs =
+                ours_allocs.saturating_add(after_ours.allocs.saturating_sub(before_ours.allocs));
+            wgpu_allocs = after_wgpu.allocs.saturating_sub(before_wgpu.allocs);
+        }
+        tracing::info!("ours_allocs {ours_allocs}");
+        tracing::info!("wgpu_allocs {wgpu_allocs}");
         ctx.request_close();
         Ok(())
     }
@@ -84,12 +117,15 @@ impl rinne::Game for TestGame {
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;
         }
+        if matches!(self.mode, Smoke::Alloc) {
+            self.alloc_probe(ctx)?;
+        }
         Ok(())
     }
 
     fn update(&mut self, ctx: &mut rinne::Ctx) {
         match self.mode {
-            Smoke::Stay | Smoke::Surface => {}
+            Smoke::Stay | Smoke::Surface | Smoke::Alloc => {}
             Smoke::Close => ctx.request_close(),
             Smoke::Resize => {
                 if !self.asked {

@@ -11,7 +11,7 @@ use crate::config::{ConfigError, EngineConfig};
 use crate::diag::{Counter, Diagnostics};
 use crate::mem::Arenas;
 use crate::platform::{self, PlatformEvent, Window};
-use crate::render::{RenderError, Renderer};
+use crate::render::{Present, RenderError, Renderer};
 
 #[derive(Debug)]
 pub enum RinneError {
@@ -203,9 +203,15 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                 return;
             }
             match ctx.renderer.draw() {
-                Ok(()) => {
-                    let creations = ctx.renderer.frame_creations();
+                Ok(present) => {
+                    if present == Present::Outdated {
+                        ctx.renderer.reconfigure(ctx.window.physical_size());
+                    }
+                    let creations = ctx.renderer.take_creations();
                     ctx.diag.set(Counter::GpuCreations, creations as f64);
+                    if present == Present::Timeout || present == Present::Outdated {
+                        ctx.window.request_redraw();
+                    }
                     None
                 }
                 Err(err) => Some(err),
