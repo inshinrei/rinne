@@ -29,7 +29,7 @@ Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds P11–P16 (D22/D23). 
 | P19 Game UI layer (D36) | R-172…R-175 (4) | HUD, title, pause, settings, confirm; gamepad focus; world markers on the dummy; after R-142 |
 | P18 Combat and AI (D37) | R-165…R-170 (6) | lock-on, NPC controllers, enemy FSMs + tokens, flow field, perches, projectiles, combat arena budget gate; milestone 2, after R-142 |
 
-**Totals (0.26): 121 tasks = 107 (through 0.19) + 9 combat (P18, R-162–R-170, D37) + 1 Rapier allocation check (R-171, D37) + 4 game UI (P19, R-172–R-175, D36).** Of the 107: 99 core (incl. R-096, R-144, R-156, R-157), 6 STRETCH (P16: 4 approved stretch, 2 deferred), 2 hair (P17: R-160 after R-142, R-161 deferred). Done: 12 (R-001–R-012).
+**Totals (0.26): 121 tasks = 107 (through 0.19) + 9 combat (P18, R-162–R-170, D37) + 1 Rapier allocation check (R-171, D37) + 4 game UI (P19, R-172–R-175, D36).** Of the 107: 99 core (incl. R-096, R-144, R-156, R-157), 6 STRETCH (P16: 4 approved stretch, 2 deferred), 2 hair (P17: R-160 after R-142, R-161 deferred). Done: 13 (R-001–R-013).
 
 R-176 (P9, hero skinning and shadow GPU cost on the M1) is **proposed, awaiting Ivan** and not counted in the 121.
 
@@ -141,6 +141,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Note: `DrawItem` is 72 bytes and `ModelRows` is 48. `Affine3A` is 64, so the model is three rows and there is no stored sort key. `palette_base` `u32::MAX` means no skin. `Renderer::new` builds the unlit pipeline and the two frame rings, then resets the factory count. The test game calls `show_cube_on_plane` in `init`, which uploads one shared unit cuboid and draws a floor slab (scale `8, 0.05, 8`) then a cube at `(0, 0.5, 0)` from eye `(4, 3, 4)`, then `take_creations`. A second call returns `cube scene is already installed`. Rings use `queue.write_buffer`. A full ring writes the items that fit, counts the dropped items in `OverflowDrops`, and the frame draws that prefix. On Metal (Apple M1 Pro), over 100 iterations after 3 warmup writes, `write_buffer` made 1700 wgpu allocs in 24.1 ms and `StagingBelt` made 2603 in 19.2 ms. On lavapipe the same comparison was 2100 allocs in 2.8 to 3.2 ms against 2703 in 3.5 to 4.0 ms. `write_buffer` stays. The comparison test is ignored and prints the backend. A 64×64 `Rgba8UnormSrgb` readback was 1552 sky, 2330 floor, 214 cube, and 0 other pixels, with per-channel tolerance 3. The alloc smoke over 100 frames logged `ours_allocs 0` and `wgpu_allocs 2` on Metal, and `ours_allocs 0` and `wgpu_allocs 101` on lavapipe (81 with 0 draws). Cylinder and capsule quads use one normal per face. `capsule` height is the cylinder length, so the mesh is that plus two radii. `stairs` builds each step from the base. `glam` is `=0.34.3` with `std`. `bytemuck` is `=1.25.2` with defaults. View and projection come from `glam::camera::rh`. The projection is the directx matrix, z from 0 to 1 and y up.
 
 ### R-013 Depth + Lambert + sun + hemisphere · S
+- Status: completed 2026-12-17 (pull request 18)
 - Goal: Depth buffer, lit.wgsl, bind group 0/1/2 layout
 - API: render.md `Sun`, `Hemisphere`, `RenderFrame`
 - Deps: R-012
