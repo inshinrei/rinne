@@ -27,6 +27,8 @@ pub struct Renderer {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     size: (u32, u32),
+    draws: u32,
+    drawn: (u32, u32),
     factory: GpuFactory,
 }
 
@@ -49,6 +51,8 @@ impl Renderer {
             surface,
             config,
             size,
+            draws: 0,
+            drawn: (0, 0),
             factory,
         })
     }
@@ -84,6 +88,8 @@ impl Renderer {
         if self.size.0 == 0 || self.size.1 == 0 {
             return Ok(Present::Shown);
         }
+        self.draws = self.draws.saturating_add(1);
+        self.drawn = (self.config.width, self.config.height);
         let mut lost_retried = false;
         loop {
             match self.draw_once()? {
@@ -115,6 +121,14 @@ impl Renderer {
 
     pub fn configured_size(&self) -> (u32, u32) {
         (self.config.width, self.config.height)
+    }
+
+    pub fn draws(&self) -> u32 {
+        self.draws
+    }
+
+    pub fn drawn_size(&self) -> (u32, u32) {
+        self.drawn
     }
 
     pub fn present_mode_name(&self) -> &'static str {

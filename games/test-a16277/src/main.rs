@@ -25,6 +25,7 @@ fn main() {
         mode: smoke_mode(),
         frames: 0,
         asked: false,
+        resize_draw: None,
     };
     if let Err(err) = rinne::run(loaded.config, game) {
         fail(err);
@@ -35,6 +36,7 @@ struct TestGame {
     mode: Smoke,
     frames: u32,
     asked: bool,
+    resize_draw: Option<u32>,
 }
 
 enum Smoke {
@@ -99,12 +101,44 @@ impl TestGame {
             let after_wgpu = rinne::diag::thread_stats(rinne::diag::AllocTag::Wgpu);
             ours_allocs =
                 ours_allocs.saturating_add(after_ours.allocs.saturating_sub(before_ours.allocs));
-            wgpu_allocs = after_wgpu.allocs.saturating_sub(before_wgpu.allocs);
+            let sample = after_wgpu.allocs.saturating_sub(before_wgpu.allocs);
+            if sample > wgpu_allocs {
+                wgpu_allocs = sample;
+            }
         }
         tracing::info!("ours_allocs {ours_allocs}");
         tracing::info!("wgpu_allocs {wgpu_allocs}");
         ctx.request_close();
         Ok(())
+    }
+
+    fn resize_frame(&mut self, ctx: &mut rinne::Ctx) {
+        if !self.asked {
+            ctx.window.request_physical_size((800, 600));
+            self.asked = true;
+        }
+        self.frames = self.frames.saturating_add(1);
+        let (w, h) = ctx.renderer.drawn_size();
+        let draws = ctx.renderer.draws();
+        let gpu_creations = ctx.diag.counters[rinne::diag::Counter::GpuCreations as usize] as u32;
+        let settled = (w, h) == (800, 600)
+            && matches!(self.resize_draw, Some(seen) if draws > seen)
+            && gpu_creations == 0;
+        if settled || self.frames >= 180 {
+            tracing::info!("resized {w}x{h}");
+            if (w, h) == (800, 600) {
+                tracing::info!("drawn {w}x{h}");
+                let present_mode = ctx.renderer.present_mode_name();
+                tracing::info!("present_mode {present_mode}");
+                tracing::info!("gpu_creations {gpu_creations}");
+            }
+            ctx.request_close();
+            return;
+        }
+        if (w, h) == (800, 600) {
+            self.resize_draw = Some(draws);
+        }
+        ctx.window.request_redraw();
     }
 }
 
@@ -127,27 +161,7 @@ impl rinne::Game for TestGame {
         match self.mode {
             Smoke::Stay | Smoke::Surface | Smoke::Alloc => {}
             Smoke::Close => ctx.request_close(),
-            Smoke::Resize => {
-                if !self.asked {
-                    ctx.window.request_physical_size((800, 600));
-                    self.asked = true;
-                }
-                let (w, h) = ctx.window.physical_size();
-                self.frames = self.frames.saturating_add(1);
-                if (w, h) == (800, 600) || self.frames >= 180 {
-                    tracing::info!("resized {w}x{h}");
-                    if (w, h) == (800, 600) {
-                        let present_mode = ctx.renderer.present_mode_name();
-                        tracing::info!("present_mode {present_mode}");
-                        let gpu_creations =
-                            ctx.diag.counters[rinne::diag::Counter::GpuCreations as usize] as u32;
-                        tracing::info!("gpu_creations {gpu_creations}");
-                    }
-                    ctx.request_close();
-                } else {
-                    ctx.window.request_redraw();
-                }
-            }
+            Smoke::Resize => self.resize_frame(ctx),
         }
     }
 

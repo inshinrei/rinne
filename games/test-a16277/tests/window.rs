@@ -257,6 +257,10 @@ fn resize_reaches_800_by_600() {
     assert!(out.stdout.is_empty(), "logs must not go to stdout");
     assert!(err.contains("resized 800x600"), "{err}");
     assert!(
+        err.lines().any(|line| line.ends_with("drawn 800x600")),
+        "{err}"
+    );
+    assert!(
         err.lines().any(|line| line.ends_with("present_mode Fifo")),
         "{err}"
     );
@@ -276,6 +280,10 @@ fn resize_without_vsync_reports_auto_no_vsync() {
     assert!(out.status.success(), "{err}");
     assert!(out.stdout.is_empty(), "logs must not go to stdout");
     assert!(err.contains("resized 800x600"), "{err}");
+    assert!(
+        err.lines().any(|line| line.ends_with("drawn 800x600")),
+        "{err}"
+    );
     assert!(
         err.lines()
             .any(|line| line.ends_with("present_mode AutoNoVsync")),
@@ -334,7 +342,7 @@ fn alloc_frames_charge_wgpu_not_ours() {
         .unwrap_or_else(|| panic!("{line}"))
         .parse()
         .unwrap_or_else(|_| panic!("{line}"));
-    assert!(count > 0, "{err}");
+    assert!(count > 0 && count <= 150, "{err}");
 }
 
 fn size_after(err: &str, marker: &str) -> (u32, u32) {
