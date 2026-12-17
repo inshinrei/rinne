@@ -80,19 +80,40 @@ impl FrameRing {
         queue: &wgpu::Queue,
         items: &[T],
     ) -> Option<Range<u64>> {
-        let bytes = std::mem::size_of_val(items) as u64;
-        if self.slot >= self.slots || self.cursor + bytes > self.slot_size {
-            self.drops = self.drops.saturating_add(1);
+        if items.is_empty() {
+            if self.slot >= self.slots {
+                return None;
+            }
+            let start = self.slot as u64 * self.slot_size + self.cursor;
+            return Some(start..start);
+        }
+        let item_size = std::mem::size_of::<T>() as u64;
+        if self.slot >= self.slots || item_size == 0 {
+            self.note_drops(items.len());
             return None;
         }
-        let start = self.slot as u64 * self.slot_size + self.cursor;
-        if bytes > 0 {
-            wgpu_call(|| {
-                queue.write_buffer(&self.buffer, start, bytemuck::cast_slice(items));
-            });
+        let room = self.slot_size.saturating_sub(self.cursor);
+        let fit = usize::try_from(room / item_size).unwrap_or(usize::MAX);
+        let take = fit.min(items.len());
+        let skipped = items.len() - take;
+        if skipped > 0 {
+            self.note_drops(skipped);
         }
+        if take == 0 {
+            return None;
+        }
+        let bytes = item_size * u64::try_from(take).unwrap_or(u64::MAX);
+        let start = self.slot as u64 * self.slot_size + self.cursor;
+        wgpu_call(|| {
+            queue.write_buffer(&self.buffer, start, bytemuck::cast_slice(&items[..take]));
+        });
         self.cursor += bytes;
         Some(start..start + bytes)
+    }
+
+    fn note_drops(&mut self, count: usize) {
+        let count = u32::try_from(count).unwrap_or(u32::MAX);
+        self.drops = self.drops.saturating_add(count);
     }
 
     fn take_drops(&mut self) -> u32 {
@@ -260,11 +281,10 @@ impl UnlitGpu {
         aspect: f32,
     ) -> Result<(), RenderError> {
         let slot = self.slot;
-        let drew = !self.draws.is_empty();
-        let ready = if drew {
-            self.write_frame(queue, slot, aspect)?
+        let instances = if self.draws.is_empty() {
+            0
         } else {
-            false
+            self.write_frame(queue, slot, aspect)?
         };
         let mut pass = wgpu_call(|| {
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -284,11 +304,11 @@ impl UnlitGpu {
                 multiview_mask: None,
             })
         });
-        if ready {
-            self.draw_scene(&mut pass, slot)?;
+        if instances > 0 {
+            self.draw_scene(&mut pass, slot, instances)?;
         }
         wgpu_call(|| drop(pass));
-        if ready {
+        if instances > 0 {
             self.slot = (self.slot + 1) % SLOTS;
         }
         Ok(())
@@ -299,12 +319,14 @@ impl UnlitGpu {
         queue: &wgpu::Queue,
         slot: u32,
         aspect: f32,
-    ) -> Result<bool, RenderError> {
+    ) -> Result<usize, RenderError> {
         let camera = self.camera.ok_or(RenderError::Scene("camera is missing"))?;
         self.rings.uniforms.begin_frame(slot);
         self.rings.transforms.begin_frame(slot);
         let uniform = frame_uniform(&camera, aspect);
-        let wrote_uniform = self.rings.uniforms.push(queue, &[uniform]).is_some();
+        if self.rings.uniforms.push(queue, &[uniform]).is_none() {
+            return Ok(0);
+        }
         let mut rows = [ModelRows {
             rows: [[0.0; 4]; 3],
         }; DRAW_CAP];
@@ -312,15 +334,28 @@ impl UnlitGpu {
             rows[index] = draw.model;
         }
         let count = self.draws.len();
-        let wrote_rows = self.rings.transforms.push(queue, &rows[..count]).is_some();
-        Ok(wrote_uniform && wrote_rows)
+        let written = self
+            .rings
+            .transforms
+            .push(queue, &rows[..count])
+            .map(|range| {
+                let bytes = usize::try_from(range.end - range.start).unwrap_or(0);
+                bytes / std::mem::size_of::<ModelRows>()
+            })
+            .unwrap_or(0);
+        Ok(written)
     }
 
-    fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, slot: u32) -> Result<(), RenderError> {
+    fn draw_scene(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        slot: u32,
+        instances: usize,
+    ) -> Result<(), RenderError> {
         wgpu_call(|| pass.set_pipeline(&self.pipeline));
         wgpu_call(|| pass.set_bind_group(0, &self.frame_bind[slot as usize], &[]));
         wgpu_call(|| pass.set_bind_group(2, &self.transform_bind[slot as usize], &[]));
-        for (index, draw) in self.draws.iter().enumerate() {
+        for (index, draw) in self.draws.iter().take(instances).enumerate() {
             let mesh = self
                 .gpu_meshes
                 .get(draw.mesh)
@@ -713,11 +748,13 @@ mod tests {
             rows: [[1.0; 4]; 3],
         };
         ring.begin_frame(0);
-        assert!(ring.push(&queue, &[row]).is_some());
-        assert!(ring.push(&queue, &[row, row]).is_none());
-        assert!(ring.push(&queue, &[row]).is_some());
+        let first = ring.push(&queue, &[row]).expect("one");
+        assert_eq!(first.end - first.start, 48);
+        let partial = ring.push(&queue, &[row, row]).expect("prefix");
+        assert_eq!(partial.end - partial.start, 48);
         assert!(ring.push(&queue, &[row]).is_none());
-        assert_eq!(ring.drops, 2);
+        assert!(ring.push(&queue, &[row]).is_none());
+        assert_eq!(ring.drops, 3);
         ring.begin_frame(1);
         let range = ring.push(&queue, &[row]).expect("second slot");
         assert_eq!(range.start, slot);
@@ -762,6 +799,49 @@ mod tests {
         gpu.encode(&queue, &mut encoder, &view, 1.0)
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(gpu.take_overflow_drops(), 1);
+        assert_eq!(gpu.slot, 0);
+    }
+
+    #[test]
+    fn transform_overflow_draws_the_prefix() {
+        let (device, queue, mut factory) = headless();
+        let mut gpu = UnlitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+            .unwrap_or_else(|err| panic!("{err}"));
+        gpu.show_cube_on_plane(&mut factory, &device, &queue)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let buffer = factory.create_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: None,
+                size: 96,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        gpu.rings.transforms = FrameRing::new(buffer, 48, 2);
+        let texture = factory.create_texture(
+            &device,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            },
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        gpu.encode(&queue, &mut encoder, &view, 1.0)
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(gpu.take_overflow_drops(), 1);
+        assert_eq!(gpu.slot, 1);
     }
 
     #[test]

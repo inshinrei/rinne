@@ -593,7 +593,7 @@ pub(crate) fn mesh_fault(mesh: &MeshData) -> Option<&'static str> {
 
 pub(crate) fn copy_draws(draws: &[DrawItem]) -> Result<ArrayVec<DrawItem, DRAW_CAP>, RenderError> {
     if draws.len() > DRAW_CAP {
-        return Err(RenderError::Scene("draw list holds at most 8 items"));
+        return Err(RenderError::Scene("draw list is over the cap"));
     }
     let mut copied = ArrayVec::new();
     copied.extend(draws.iter().copied());
@@ -633,8 +633,8 @@ mod tests {
     use glam::{Quat, Vec3, Vec4};
 
     use super::{
-        DrawItem, GpuFactory, Material, MeshRenderer, ModelRows, NO_SKIN, camera_rotation,
-        copy_draws, cube_scene, mesh_fault, model_rows, present_mode, srgb_format,
+        DRAW_CAP, DrawItem, GpuFactory, Material, MeshRenderer, ModelRows, NO_SKIN,
+        camera_rotation, copy_draws, cube_scene, mesh_fault, model_rows, present_mode, srgb_format,
     };
     use crate::assets::MeshData;
     use crate::mem::{Handle, Pool};
@@ -756,11 +756,14 @@ mod tests {
             flags: 0,
             palette_base: NO_SKIN,
         };
-        let eight = [draw; 8];
-        assert_eq!(copy_draws(&eight).expect("eight").len(), 8);
-        let nine = [draw; 9];
-        let err = copy_draws(&nine).expect_err("nine");
-        assert!(matches!(err, super::RenderError::Scene(_)));
+        let kept = [draw; DRAW_CAP];
+        assert_eq!(copy_draws(&kept).expect("cap").len(), DRAW_CAP);
+        let extra = vec![draw; DRAW_CAP + 1];
+        let err = copy_draws(&extra).expect_err("over");
+        assert!(matches!(
+            err,
+            super::RenderError::Scene("draw list is over the cap")
+        ));
     }
 
     #[test]
