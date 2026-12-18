@@ -303,7 +303,7 @@ fn cube_on_plane_readback_shows_sky_floor_and_cube() {
     assert!(floor_count >= 32, "floor {floor_count}");
     assert!(cube_count >= 32, "cube {cube_count}");
     assert_eq!(other, 0);
-    assert!(faces >= 2, "cube faces {faces}");
+    assert_eq!(faces, 3);
 }
 
 fn mapped_pixels(
