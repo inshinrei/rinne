@@ -231,12 +231,11 @@ impl Input {
         }
     }
     pub fn handle(&mut self, raw: &RawInput) {
+        if !self.focused {
+            return;
+        }
         match *raw {
-            RawInput::MouseDelta(delta) => {
-                if self.focused {
-                    self.mouse_delta += delta;
-                }
-            }
+            RawInput::MouseDelta(delta) => self.mouse_delta += delta,
             RawInput::Wheel(delta) => self.wheel += delta,
             RawInput::Key { code, pressed } => Self::set_key(&mut self.keys, code, pressed),
             RawInput::MouseButton { button, pressed } => {
@@ -282,7 +281,8 @@ impl Input {
         self.mouse_delta = Vec2::ZERO;
         self.wheel = 0.0;
     }
-    /// `false` releases held actions and clears keys, buttons, and sticks.
+    /// `false` releases held actions and clears keys, buttons, sticks, mouse delta, and wheel.
+    /// Events are ignored until focus returns.
     pub fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         if focused {
@@ -292,6 +292,8 @@ impl Input {
         self.mouse = 0;
         self.pad = 0;
         self.sticks = [Vec2::ZERO; 2];
+        self.mouse_delta = Vec2::ZERO;
+        self.wheel = 0.0;
         self.recompute();
     }
     fn ser_vec2<S: Serializer>(value: &Vec2, serializer: S) -> Result<S::Ok, S::Error> {
@@ -302,6 +304,7 @@ impl Input {
         Ok(Vec2::new(x, y))
     }
     fn from_bindings(path: &Path, bindings: Bindings) -> Result<Self, ConfigError> {
+        Self::check_scalars(path, &bindings)?;
         let table = Self::compile(path, &bindings)?;
         Ok(Self {
             sensitivity: bindings.mouse_sensitivity,
@@ -367,6 +370,35 @@ impl Input {
         }
         let len = sum.length();
         if len > 1.0 { sum / len } else { sum }
+    }
+    fn check_scalars(path: &Path, bindings: &Bindings) -> Result<(), ConfigError> {
+        if !bindings.mouse_sensitivity.is_finite() || bindings.mouse_sensitivity < 0.0 {
+            return Err(Self::scalar_fault(
+                path,
+                "mouse_sensitivity",
+                bindings.mouse_sensitivity,
+            ));
+        }
+        if !bindings.pad_deadzone.is_finite()
+            || bindings.pad_deadzone < 0.0
+            || bindings.pad_deadzone >= 1.0
+        {
+            return Err(Self::scalar_fault(
+                path,
+                "pad_deadzone",
+                bindings.pad_deadzone,
+            ));
+        }
+        Ok(())
+    }
+    fn scalar_fault(path: &Path, field: &str, value: f32) -> ConfigError {
+        ConfigError {
+            path: path.to_path_buf(),
+            line: None,
+            col: None,
+            kind: ConfigErrorKind::Range,
+            msg: format!("{field}: {value} out of range"),
+        }
     }
     fn compile(path: &Path, bindings: &Bindings) -> Result<BindingTable, ConfigError> {
         let buttons = bindings.buttons.values().map(Vec::len).sum::<usize>();

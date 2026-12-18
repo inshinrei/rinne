@@ -1,6 +1,6 @@
 use super::{Action, ActionSet, Bindings, Input};
 use crate::config::{self, ConfigErrorKind};
-use crate::platform::{KeyCode, PadEvent, RawInput, Stick};
+use crate::platform::{KeyCode, MouseButton, PadButton, PadEvent, RawInput, Stick};
 use glam::Vec2;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,6 +84,7 @@ fn the_left_stick_uses_a_radial_deadzone() {
 fn look_delta_scales_mouse_motion_and_finish_frame_clears_it() {
     let mut input = Input::default();
     input.handle(&RawInput::MouseDelta(Vec2::new(1.0, 4.0)));
+    input.latch(0.0, 0.0);
     assert_eq!(input.frame_view().look_delta, Vec2::new(1.0, 4.0));
     assert_eq!(input.frame_view().look_delta, Vec2::new(1.0, 4.0));
     input.finish_frame();
@@ -103,14 +104,72 @@ fn look_delta_scales_mouse_motion_and_finish_frame_clears_it() {
 fn focus_loss_releases_sprint_and_drops_mouse_deltas() {
     let mut input = Input::default();
     input.handle(&key(KeyCode::ShiftLeft, true));
+    input.handle(&RawInput::MouseDelta(Vec2::new(5.0, 0.0)));
+    input.handle(&RawInput::Wheel(2.0));
     input.set_focused(false);
     let got = input.latch(0.0, 0.0);
     assert!(got.released.contains(Action::Sprint) && !got.held.contains(Action::Sprint));
+    assert_eq!(input.frame_view().look_delta, Vec2::ZERO);
+    assert_eq!(input.frame_view().wheel, 0.0);
     input.handle(&RawInput::MouseDelta(Vec2::new(5.0, 6.0)));
     assert_eq!(input.frame_view().look_delta, Vec2::ZERO);
     input.set_focused(true);
     input.handle(&RawInput::MouseDelta(Vec2::new(5.0, 6.0)));
     assert_eq!(input.frame_view().look_delta, Vec2::new(5.0, 6.0));
+}
+#[test]
+fn events_while_unfocused_leave_the_frame_alone() {
+    let mut input = Input::default();
+    input.set_focused(false);
+    input.handle(&key(KeyCode::Space, true));
+    input.handle(&RawInput::Wheel(4.0));
+    input.handle(&RawInput::Pad(PadEvent::Button {
+        button: PadButton::South,
+        pressed: true,
+    }));
+    input.handle(&RawInput::Pad(PadEvent::Stick {
+        stick: Stick::Left,
+        axis: Vec2::X,
+    }));
+    let got = input.latch(0.0, 0.0);
+    assert_eq!(got.pressed, ActionSet::empty());
+    assert_eq!(got.move_axis, Vec2::ZERO);
+    assert_eq!(input.frame_view().wheel, 0.0);
+    let path = write(
+        "unfocused-click",
+        "(version: 1, buttons: { Jump: [Mouse(Left)] })",
+    );
+    let mut input = Input::load(&path).unwrap();
+    input.set_focused(false);
+    input.handle(&RawInput::MouseButton {
+        button: MouseButton::Left,
+        pressed: true,
+    });
+    assert!(!input.latch(0.0, 0.0).pressed.contains(Action::Jump));
+}
+#[test]
+fn a_bad_sensitivity_or_deadzone_is_a_range_error() {
+    for (name, body) in [
+        ("nan-sens", "(version: 1, mouse_sensitivity: NaN)"),
+        ("neg-sens", "(version: 1, mouse_sensitivity: -1.0)"),
+        ("inf-sens", "(version: 1, mouse_sensitivity: inf)"),
+        ("dead", "(version: 1, pad_deadzone: 1.0)"),
+        ("neg-dead", "(version: 1, pad_deadzone: -0.1)"),
+        ("nan-dead", "(version: 1, pad_deadzone: NaN)"),
+    ] {
+        let path = write(name, body);
+        let before = std::fs::read(&path).unwrap();
+        let Err(err) = Input::load(&path) else {
+            panic!("{name} loaded");
+        };
+        assert_eq!(err.kind, ConfigErrorKind::Range, "{name}: {err}");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{name}");
+    }
+    let path = write(
+        "zero-scalars",
+        "(version: 1, mouse_sensitivity: 0.0, pad_deadzone: 0.0)",
+    );
+    assert!(Input::load(&path).is_ok());
 }
 #[test]
 fn binding_edits_apply_on_the_next_load() {
