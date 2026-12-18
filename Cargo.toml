@@ -23,6 +23,7 @@ winit = "=0.30.13"
 arrayvec = "=0.7.8"
 bytemuck = "=1.25.2"
 glam = { version = "=0.34.3", default-features = false, features = ["std"] }
+hecs = "=0.11.2"
 bumpalo = { version = "=3.20.4", default-features = false, features = [
     "collections",
 ] }
@@ -34,6 +35,7 @@ serde = { version = "1.0.230", default-features = false, features = [
     "std",
     "derive",
 ] }
+smallvec = "=1.16.6"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = [
     "ansi",
