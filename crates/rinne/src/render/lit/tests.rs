@@ -5,6 +5,7 @@ use super::super::{DrawItem, GpuFactory, ModelRows, NO_SKIN, RenderFrame, model_
 use super::{FrameRing, LitGpu};
 use crate::mem::Handle;
 use glam::{Quat, Vec3};
+use pixels::{cofactor_times, near, render_pixels, shade_srgb};
 
 fn headless() -> (wgpu::Device, wgpu::Queue, GpuFactory) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -223,6 +224,86 @@ fn stale_mesh_is_a_scene_error() {
         .encode(&queue, &mut encoder, &view, &depth, &frame, 1.0)
         .expect_err("stale");
     assert_eq!(err.to_string(), "mesh handle is stale");
+}
+
+#[test]
+fn cube_on_plane_readback_shows_sky_floor_and_cube() {
+    let (device, queue, mut factory) = headless();
+    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
+    let sun = frame.sun;
+    let ambient = frame.ambient;
+    let sky = [
+        srgb_u8(frame.clear.x),
+        srgb_u8(frame.clear.y),
+        srgb_u8(frame.clear.z),
+    ];
+    let size = 64u32;
+    let (bytes, stride) = render_pixels(&mut gpu, &device, &queue, &mut factory, &frame, size);
+    let draws = frame.draws.as_slice();
+    let axes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
+    let face_colors = |model: &ModelRows, albedo: Vec3| {
+        axes.map(|axis| {
+            shade_srgb(
+                cofactor_times(model, axis).normalize(),
+                albedo,
+                sun,
+                ambient,
+            )
+        })
+    };
+    let floor = face_colors(&draws[0].model, Vec3::new(0.270, 0.283, 0.305));
+    let cube = face_colors(&draws[1].model, Vec3::new(0.791, 0.807, 0.831));
+    let apart =
+        |left: [u8; 3], right: [u8; 3]| left.iter().zip(right).any(|(a, b)| a.abs_diff(b) > 3);
+    for color in floor.iter().chain(cube.iter()) {
+        assert!(apart(*color, sky), "class {color:?} meets sky {sky:?}");
+    }
+    for floor_color in floor {
+        for cube_color in cube {
+            assert!(
+                apart(floor_color, cube_color),
+                "floor {floor_color:?} meets cube {cube_color:?}"
+            );
+        }
+    }
+    assert!(
+        cube.iter()
+            .enumerate()
+            .any(|(index, color)| cube[index + 1..].iter().any(|other| apart(*color, *other))),
+        "cube faces share one shade {cube:?}"
+    );
+    let mut sky_count = 0u32;
+    let mut floor_count = 0u32;
+    let mut cube_count = 0u32;
+    let mut other = 0u32;
+    let mut seen = [false; 6];
+    for y in 0..size {
+        for x in 0..size {
+            let i = y as usize * stride as usize + x as usize * 4;
+            let pixel = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
+            if near(pixel, sky) {
+                sky_count += 1;
+            } else if let Some(slot) = cube.iter().position(|color| near(pixel, *color)) {
+                cube_count += 1;
+                seen[slot] = true;
+            } else if floor.iter().any(|color| near(pixel, *color)) {
+                floor_count += 1;
+            } else {
+                other += 1;
+            }
+        }
+    }
+    let faces = seen.iter().filter(|hit| **hit).count();
+    eprintln!(
+        "cube on plane sky {sky_count} floor {floor_count} cube {cube_count} faces {faces} other {other}"
+    );
+    assert!(sky_count >= 32, "sky {sky_count}");
+    assert!(floor_count >= 32, "floor {floor_count}");
+    assert!(cube_count >= 32, "cube {cube_count}");
+    assert_eq!(other, 0);
+    assert!(faces >= 2, "cube faces {faces}");
 }
 
 fn mapped_pixels(

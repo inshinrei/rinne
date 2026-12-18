@@ -103,7 +103,7 @@ fn nearer_quad_occludes_the_farther_quad() {
     );
 }
 
-fn render_pixels(
+pub(super) fn render_pixels(
     gpu: &mut LitGpu,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -236,7 +236,7 @@ fn lit_cube_faces_differ_and_a_flipped_sun_changes_them() {
     assert!(diff > 1000, "abs {diff}");
 }
 
-fn cofactor_times(rows: &ModelRows, n: Vec3) -> Vec3 {
+pub(super) fn cofactor_times(rows: &ModelRows, n: Vec3) -> Vec3 {
     let a00 = rows.rows[0][0];
     let a01 = rows.rows[0][1];
     let a02 = rows.rows[0][2];
@@ -270,7 +270,7 @@ fn plain_times(rows: &ModelRows, n: Vec3) -> Vec3 {
     )
 }
 
-fn shade_srgb(n: Vec3, albedo: Vec3, sun: Sun, ambient: Hemisphere) -> [u8; 3] {
+pub(super) fn shade_srgb(n: Vec3, albedo: Vec3, sun: Sun, ambient: Hemisphere) -> [u8; 3] {
     let ndotl = if sun.dir.length() == 0.0 {
         0.0
     } else {
