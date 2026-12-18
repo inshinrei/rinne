@@ -167,6 +167,40 @@ pub fn propagate_transforms(world: &mut World) {
         };
         write_global(ecs, entity, affine_of(&transform));
     }
+    for (entity, _, parent) in dynamic.query_mut(ecs) {
+        if parent.is_some() {
+            walk.push(entity);
+        }
+    }
+    let mut keep = roots;
+    let mut index = roots;
+    while index < walk.len() {
+        let entity = walk[index];
+        let under_static = ecs
+            .get::<&Parent>(entity)
+            .ok()
+            .is_some_and(|parent| !ecs.contains(parent.0) || ecs.satisfies::<&Static>(parent.0));
+        if under_static {
+            walk.swap(keep, index);
+            keep += 1;
+        }
+        index += 1;
+    }
+    walk.truncate(keep);
+    for entity in walk.iter().skip(roots).copied() {
+        let Some(transform) = copy_transform(ecs, entity) else {
+            continue;
+        };
+        let local = affine_of(&transform);
+        let global = match ecs.get::<&Parent>(entity).map(|parent| parent.0) {
+            Ok(parent) => match ecs.get::<&GlobalTransform>(parent).map(|value| value.0) {
+                Ok(parent_global) => parent_global * local,
+                Err(_) => local,
+            },
+            Err(_) => local,
+        };
+        write_global(ecs, entity, global);
+    }
     let mut cursor = 0;
     while cursor < walk.len() {
         let entity = walk[cursor];
@@ -180,6 +214,13 @@ pub fn propagate_transforms(world: &mut World) {
         }
         for child in kids {
             if ecs.satisfies::<&Static>(child) {
+                walk.push(child);
+                continue;
+            }
+            if ecs
+                .get::<&Parent>(child)
+                .is_ok_and(|parent| ecs.satisfies::<&Static>(parent.0) || !ecs.contains(parent.0))
+            {
                 continue;
             }
             let Some(transform) = copy_transform(ecs, child) else {
@@ -486,6 +527,32 @@ mod tests {
         assert!(
             !glam::Mat4::from(spawned).abs_diff_eq(glam::Mat4::from(local_only), 1.0e-4),
             "spawn global should include the parent"
+        );
+    }
+
+    #[test]
+    fn propagate_moves_a_dynamic_descendant_of_a_static_parent() {
+        let mut world = world();
+        let fixed = pose(Quat::IDENTITY, Vec3::new(5.0, 0.0, 0.0), Vec3::ONE);
+        let parent = world.spawn((fixed, Static));
+        let child = world.spawn((at(Vec3::new(2.0, 0.0, 0.0)),));
+        let grand = world.spawn((at(Vec3::new(1.0, 0.0, 0.0)),));
+        world.set_parent(child, Some(parent));
+        world.set_parent(grand, Some(child));
+        let static_global = global(&world, parent);
+        {
+            let mut current = world.ecs.get::<&mut Transform>(parent).expect("static");
+            current.pos = Vec3::new(100.0, 0.0, 0.0);
+        }
+        propagate_transforms(&mut world);
+        assert_affine(global(&world, parent), static_global);
+        assert_affine(
+            global(&world, child),
+            Affine3A::from_translation(Vec3::new(7.0, 0.0, 0.0)),
+        );
+        assert_affine(
+            global(&world, grand),
+            Affine3A::from_translation(Vec3::new(8.0, 0.0, 0.0)),
         );
     }
 }
