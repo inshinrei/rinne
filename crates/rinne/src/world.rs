@@ -56,7 +56,6 @@ impl World {
     pub fn with_capacity(budgets: &MemBudgets) -> Self {
         let mut ecs = hecs::World::new();
         let count = budgets.max_entities;
-        // `reserve` pre-sizes entity metadata and archetype columns. `reserve_entities` only hands out ids.
         ecs.reserve::<(Transform, GlobalTransform, Static)>(count);
         ecs.reserve::<(Transform, PrevTransform, GlobalTransform)>(count);
         Self {

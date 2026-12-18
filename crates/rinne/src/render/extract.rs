@@ -45,6 +45,15 @@ impl Default for RenderApi {
     }
 }
 
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct DrawKey(u64);
+
+impl DrawKey {
+    fn material_then_mesh(material: u32, mesh: u32) -> Self {
+        Self((u64::from(material) << 32) | u64::from(mesh))
+    }
+}
+
 #[derive(Copy, Clone)]
 struct Pending {
     index: u32,
@@ -68,7 +77,7 @@ pub fn extract(
         let mut query = cell.borrow_mut();
         let (drawable, deferred) = count(&mut query, &world.ecs);
         let mut items = arena.vec_with_capacity::<DrawItem>(drawable);
-        let mut keys = arena.vec_with_capacity::<(u64, u32)>(drawable);
+        let mut keys = arena.vec_with_capacity::<(DrawKey, u32)>(drawable);
         let mut pending = arena.vec_with_capacity::<Pending>(deferred);
         gather(
             &mut query,
@@ -110,7 +119,7 @@ fn gather(
     ecs: &hecs::World,
     alpha: f32,
     items: &mut bumpalo::collections::Vec<'_, DrawItem>,
-    keys: &mut bumpalo::collections::Vec<'_, (u64, u32)>,
+    keys: &mut bumpalo::collections::Vec<'_, (DrawKey, u32)>,
     pending: &mut bumpalo::collections::Vec<'_, Pending>,
 ) {
     for (_, global, renderer, visible, transform, previous, parent) in query.query(ecs).iter() {
@@ -132,8 +141,7 @@ fn gather(
             }
             _ => rows_of(global.0),
         };
-        // High 32 bits are the material index. Low 32 bits are the mesh index. Pass and pipeline are both 0.
-        let key = (u64::from(renderer.material.index()) << 32) | u64::from(renderer.mesh.index());
+        let key = DrawKey::material_then_mesh(renderer.material.index(), renderer.mesh.index());
         keys.push((key, index));
         items.push(DrawItem {
             model,
