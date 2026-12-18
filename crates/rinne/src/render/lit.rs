@@ -365,21 +365,43 @@ impl LitGpu {
         wgpu_call(|| pass.set_pipeline(&self.pipeline));
         wgpu_call(|| pass.set_bind_group(0, &self.frame_bind[slot as usize], &[]));
         wgpu_call(|| pass.set_bind_group(2, &self.transform_bind[slot as usize], &[]));
-        for (index, draw) in draws.iter().take(instances).enumerate() {
-            let mesh = self
-                .gpu_meshes
-                .get(draw.mesh)
-                .ok_or(RenderError::Scene("mesh handle is stale"))?;
-            let material = self
-                .gpu_materials
-                .get(draw.material)
-                .ok_or(RenderError::Scene("material handle is stale"))?;
-            let instance =
-                u32::try_from(index).map_err(|_| RenderError::Scene("draw index does not fit"))?;
-            wgpu_call(|| pass.set_bind_group(1, &material.bind, &[]));
-            wgpu_call(|| pass.set_vertex_buffer(0, mesh.vertex.slice(..)));
-            wgpu_call(|| pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32));
-            wgpu_call(|| pass.draw_indexed(0..mesh.index_count, 0, instance..instance + 1));
+        let mut cursor = 0;
+        let mut bound_mesh = None;
+        let mut bound_material = None;
+        while cursor < instances {
+            let draw = draws[cursor];
+            let run = super::extract::run_len(draws, cursor, instances);
+            if run == 0 {
+                break;
+            }
+            let index_count = {
+                let mesh = self
+                    .gpu_meshes
+                    .get(draw.mesh)
+                    .ok_or(RenderError::Scene("mesh handle is stale"))?;
+                if bound_mesh != Some(draw.mesh) {
+                    wgpu_call(|| pass.set_vertex_buffer(0, mesh.vertex.slice(..)));
+                    wgpu_call(|| {
+                        pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32)
+                    });
+                    bound_mesh = Some(draw.mesh);
+                }
+                mesh.index_count
+            };
+            if bound_material != Some(draw.material) {
+                let material = self
+                    .gpu_materials
+                    .get(draw.material)
+                    .ok_or(RenderError::Scene("material handle is stale"))?;
+                wgpu_call(|| pass.set_bind_group(1, &material.bind, &[]));
+                bound_material = Some(draw.material);
+            }
+            let start =
+                u32::try_from(cursor).map_err(|_| RenderError::Scene("draw index does not fit"))?;
+            let end = u32::try_from(cursor + run)
+                .map_err(|_| RenderError::Scene("draw index does not fit"))?;
+            wgpu_call(|| pass.draw_indexed(0..index_count, 0, start..end));
+            cursor += run;
         }
         Ok(())
     }

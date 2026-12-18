@@ -1,6 +1,7 @@
 //! Opens one window and calls the game.
 
 use std::fmt;
+use std::time::Instant;
 
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, WindowEvent};
@@ -11,7 +12,9 @@ use crate::config::{ConfigError, EngineConfig};
 use crate::diag::{Counter, Diagnostics};
 use crate::mem::Arenas;
 use crate::platform::{self, PlatformEvent, Window};
-use crate::render::{Present, RenderError, RenderFrame, Renderer};
+use crate::render::{Present, RenderApi, RenderError, RenderFrame, Renderer, extract};
+use crate::time::{FixedStepper, Time};
+use crate::world::{World, propagate_transforms, store_prev};
 
 #[derive(Debug)]
 pub enum RinneError {
@@ -78,6 +81,9 @@ pub struct Ctx {
     pub frame: RenderFrame,
     pub mem: Arenas,
     pub diag: Diagnostics,
+    pub world: World,
+    pub time: Time,
+    pub render_api: RenderApi,
     close: bool,
 }
 
@@ -105,6 +111,8 @@ pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
         error: None,
         shut_down: false,
         opened: false,
+        stepper: FixedStepper::new(8),
+        frame_start: None,
     };
     event_loop.run_app(&mut app).map_err(window_error)?;
     match app.error {
@@ -132,6 +140,8 @@ struct Loop<G: Game> {
     error: Option<RinneError>,
     shut_down: bool,
     opened: bool,
+    stepper: FixedStepper,
+    frame_start: Option<Instant>,
 }
 
 impl<G: Game> ApplicationHandler for Loop<G> {
@@ -164,6 +174,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             }
         };
         window.request_redraw();
+        let world = World::with_capacity(&config.budgets);
         let mem = Arenas::from_budgets(&config.budgets);
         let diag = Diagnostics::new();
         let mut frame = RenderFrame::with_capacity(config.budgets.max_draw_items as usize);
@@ -175,6 +186,9 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             frame,
             mem,
             diag,
+            world,
+            time: Time::new(120),
+            render_api: RenderApi::default(),
             close: false,
         };
         if let Err(err) = self.game.init(&mut ctx) {
@@ -195,7 +209,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             self.shutdown_once(event_loop);
             return;
         }
-        let redraw_error = {
+        let redraw = {
             let Some(ctx) = self.ctx.as_mut() else {
                 return;
             };
@@ -203,9 +217,24 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                 ctx.renderer.resize(size);
                 ctx.window.request_redraw();
             }
-            if !matches!(event, WindowEvent::RedrawRequested) {
+            matches!(event, WindowEvent::RedrawRequested)
+        };
+        if !redraw {
+            return;
+        }
+        if self.ctx.as_ref().is_some_and(|ctx| ctx.close) {
+            self.shutdown_once(event_loop);
+            return;
+        }
+        self.step_frame();
+        if self.ctx.as_ref().is_some_and(|ctx| ctx.close) {
+            self.shutdown_once(event_loop);
+            return;
+        }
+        let redraw_error = {
+            let Some(ctx) = self.ctx.as_mut() else {
                 return;
-            }
+            };
             match ctx.renderer.draw(&ctx.frame) {
                 Ok(present) => {
                     if present == Present::Outdated {
@@ -233,21 +262,49 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         if self.shut_down {
             return;
         }
-        let close = {
-            let Loop { game, ctx, .. } = self;
-            let Some(ctx) = ctx.as_mut() else {
-                return;
-            };
-            game.update(ctx);
-            ctx.close
-        };
-        if close {
+        if self.ctx.as_ref().is_some_and(|ctx| ctx.close) {
             self.shutdown_once(event_loop);
         }
     }
 }
 
 impl<G: Game> Loop<G> {
+    fn step_frame(&mut self) {
+        let now = Instant::now();
+        let Loop {
+            game,
+            ctx,
+            stepper,
+            frame_start,
+            ..
+        } = self;
+        let Some(ctx) = ctx.as_mut() else {
+            return;
+        };
+        let real_dt = match frame_start.replace(now) {
+            Some(start) => now.saturating_duration_since(start).as_secs_f64(),
+            None => 0.0,
+        };
+        let ticks = stepper.advance(&mut ctx.time, real_dt);
+        for _ in 0..ticks {
+            ctx.mem.tick.begin();
+            store_prev(&mut ctx.world);
+            game.fixed_update(ctx);
+            ctx.world.flush();
+        }
+        ctx.mem.frame.begin();
+        game.update(ctx);
+        propagate_transforms(&mut ctx.world);
+        extract(
+            &ctx.world,
+            &ctx.render_api,
+            ctx.time.alpha,
+            &ctx.mem.frame,
+            &mut ctx.frame,
+        );
+        ctx.world.flush();
+    }
+
     fn shutdown_once(&mut self, event_loop: &ActiveEventLoop) {
         if self.shut_down {
             return;
