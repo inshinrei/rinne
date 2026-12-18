@@ -9,6 +9,7 @@ mod scope;
 pub use alloc::{
     AllocStats, AllocTag, CountingAlloc, NoAllocGuard, alloc_scope, testing, thread_stats,
 };
+pub(crate) use scope::scope as latch_scope;
 pub use scope::{Diagnostics, GpuTimings, Ring, ScopeGuard, SpanRec, SpanRing};
 
 #[cfg(feature = "tracy")]

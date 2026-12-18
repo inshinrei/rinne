@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use glam::{Affine3A, Quat, Vec3};
 use rinne::config::EngineConfig;
+use rinne::input::Input;
 use rinne::render::MeshRenderer;
 use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
 
@@ -21,6 +22,13 @@ fn main() {
     if let Some(warning) = &loaded.warning {
         eprintln!("{warning}");
     }
+    let input = match input_path() {
+        Ok(path) => match Input::load_or_create(&path) {
+            Ok(input) => input,
+            Err(err) => fail(err),
+        },
+        Err(err) => fail(err),
+    };
     init_logging(&loaded.config.log_filter);
     tracing::info!("test-a16277 running on {}", rinne::name());
     tracing::debug!("package version {}", env!("CARGO_PKG_VERSION"));
@@ -30,6 +38,7 @@ fn main() {
         asked: false,
         resize_draw: None,
         cube: None,
+        input: Some(input),
     };
     if let Err(err) = rinne::run(loaded.config, game) {
         fail(err);
@@ -42,6 +51,7 @@ struct TestGame {
     asked: bool,
     resize_draw: Option<u32>,
     cube: Option<Entity>,
+    input: Option<Input>,
 }
 
 enum Smoke {
@@ -149,6 +159,9 @@ impl TestGame {
 
 impl rinne::Game for TestGame {
     fn init(&mut self, ctx: &mut rinne::Ctx) -> Result<(), rinne::RinneError> {
+        if let Some(input) = self.input.take() {
+            ctx.input = input;
+        }
         let scale = ctx.window.scale_factor();
         tracing::info!("scale_factor {scale}");
         let (w, h) = ctx.window.physical_size();
@@ -238,9 +251,22 @@ fn config_path() -> Result<PathBuf, String> {
     {
         return Ok(PathBuf::from(path));
     }
+    beside_exe("rinne.ron")
+}
+
+fn input_path() -> Result<PathBuf, String> {
+    if let Ok(path) = std::env::var("RINNE_INPUT")
+        && !path.is_empty()
+    {
+        return Ok(PathBuf::from(path));
+    }
+    beside_exe("input.ron")
+}
+
+fn beside_exe(file: &str) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|err| err.to_string())?;
     match exe.parent() {
-        Some(dir) => Ok(dir.join("rinne.ron")),
+        Some(dir) => Ok(dir.join(file)),
         None => Err(format!("no parent directory for {}", exe.display())),
     }
 }

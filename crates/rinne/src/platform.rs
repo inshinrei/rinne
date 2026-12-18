@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
@@ -55,9 +57,90 @@ pub enum PlatformEvent {
     ScaleChanged(f64),
     Focus(bool),
     CloseRequested,
+    Input(RawInput),
 }
 
 const _: () = assert!(std::mem::size_of::<PlatformEvent>() <= 24);
+const _: () = assert!(std::mem::size_of::<RawInput>() <= 16);
+
+macro_rules! key_codes {
+    ($($name:ident),* $(,)?) => {
+        #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[repr(u8)]
+        pub enum KeyCode {
+            $($name,)*
+        }
+
+        fn key_code(code: winit::keyboard::KeyCode) -> Option<KeyCode> {
+            match code {
+                $(winit::keyboard::KeyCode::$name => Some(KeyCode::$name),)*
+                _ => None,
+            }
+        }
+
+        const _: () = assert!([$(KeyCode::$name),*].len() <= 128);
+    };
+}
+
+key_codes! {
+    KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO,
+    KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ, Digit0, Digit1, Digit2,
+    Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, F1, F2, F3, F4, F5, F6, F7, F8, F9,
+    F10, F11, F12, Space, Escape, Enter, Tab, Backspace, ShiftLeft, ShiftRight, ControlLeft,
+    ControlRight, AltLeft, AltRight, SuperLeft, SuperRight, ArrowUp, ArrowDown, ArrowLeft,
+    ArrowRight, Minus, Equal, Backquote, BracketLeft, BracketRight, Backslash, Semicolon, Quote,
+    Comma, Period, Slash,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+    Back,
+    Forward,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PadButton {
+    South,
+    East,
+    West,
+    North,
+    LeftBumper,
+    RightBumper,
+    LeftTrigger,
+    RightTrigger,
+    LeftThumb,
+    RightThumb,
+    Select,
+    Start,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Stick {
+    Left,
+    Right,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum PadEvent {
+    Button { button: PadButton, pressed: bool },
+    Stick { stick: Stick, axis: Vec2 },
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum RawInput {
+    Key { code: KeyCode, pressed: bool },
+    MouseButton { button: MouseButton, pressed: bool },
+    MouseDelta(Vec2),
+    Wheel(f32),
+    Pad(PadEvent),
+}
 
 fn fullscreen_mode(fullscreen: bool) -> Option<winit::window::Fullscreen> {
     if fullscreen {
@@ -75,16 +158,74 @@ pub(crate) fn translate(event: &WindowEvent) -> Option<PlatformEvent> {
         }
         WindowEvent::Focused(focused) => Some(PlatformEvent::Focus(*focused)),
         WindowEvent::CloseRequested => Some(PlatformEvent::CloseRequested),
+        WindowEvent::KeyboardInput { event, .. } => {
+            translate_key(event.physical_key, event.state, event.repeat)
+        }
+        WindowEvent::MouseInput { state, button, .. } => {
+            let button = match button {
+                winit::event::MouseButton::Left => MouseButton::Left,
+                winit::event::MouseButton::Right => MouseButton::Right,
+                winit::event::MouseButton::Middle => MouseButton::Middle,
+                winit::event::MouseButton::Back => MouseButton::Back,
+                winit::event::MouseButton::Forward => MouseButton::Forward,
+                winit::event::MouseButton::Other(_) => return None,
+            };
+            let pressed = *state == winit::event::ElementState::Pressed;
+            Some(PlatformEvent::Input(RawInput::MouseButton {
+                button,
+                pressed,
+            }))
+        }
+        WindowEvent::MouseWheel { delta, .. } => {
+            let y = match delta {
+                winit::event::MouseScrollDelta::LineDelta(_, y) => *y,
+                winit::event::MouseScrollDelta::PixelDelta(pos) => pos.y as f32,
+            };
+            Some(PlatformEvent::Input(RawInput::Wheel(y)))
+        }
+        _ => None,
+    }
+}
+
+fn translate_key(
+    key: winit::keyboard::PhysicalKey,
+    state: winit::event::ElementState,
+    repeat: bool,
+) -> Option<PlatformEvent> {
+    if repeat {
+        return None;
+    }
+    let winit::keyboard::PhysicalKey::Code(code) = key else {
+        return None;
+    };
+    let pressed = state == winit::event::ElementState::Pressed;
+    Some(PlatformEvent::Input(RawInput::Key {
+        code: key_code(code)?,
+        pressed,
+    }))
+}
+
+pub(crate) fn translate_device(event: &winit::event::DeviceEvent) -> Option<PlatformEvent> {
+    match event {
+        winit::event::DeviceEvent::MouseMotion { delta: (x, y) } => Some(PlatformEvent::Input(
+            RawInput::MouseDelta(Vec2::new(*x as f32, *y as f32)),
+        )),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PlatformEvent, fullscreen_mode, translate};
+    use super::{
+        KeyCode, MouseButton, PlatformEvent, RawInput, fullscreen_mode, translate,
+        translate_device, translate_key,
+    };
     use crate::diag::{AllocTag, NoAllocGuard, thread_stats};
     use winit::dpi::PhysicalSize;
-    use winit::event::WindowEvent;
+    use winit::event::{
+        DeviceEvent, DeviceId, ElementState, MouseScrollDelta, TouchPhase, WindowEvent,
+    };
+    use winit::keyboard::{NativeKeyCode, PhysicalKey};
 
     #[test]
     fn translate_resized_focused_and_close_allocates_nothing() {
@@ -99,6 +240,17 @@ mod tests {
         let resized = WindowEvent::Resized(PhysicalSize::new(800, 600));
         let focused = WindowEvent::Focused(false);
         let close = WindowEvent::CloseRequested;
+        let mouse = WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Pressed,
+            button: winit::event::MouseButton::Left,
+        };
+        let wheel = WindowEvent::MouseWheel {
+            device_id: DeviceId::dummy(),
+            delta: MouseScrollDelta::LineDelta(0.0, 1.0),
+            phase: TouchPhase::Moved,
+        };
+        let motion = DeviceEvent::MouseMotion { delta: (1.0, -2.0) };
         let _guard = NoAllocGuard::new("translate");
         assert_eq!(
             translate(&resized),
@@ -106,6 +258,80 @@ mod tests {
         );
         assert_eq!(translate(&focused), Some(PlatformEvent::Focus(false)));
         assert_eq!(translate(&close), Some(PlatformEvent::CloseRequested));
+        assert_eq!(
+            translate_key(
+                PhysicalKey::Code(winit::keyboard::KeyCode::KeyW),
+                ElementState::Pressed,
+                false,
+            ),
+            Some(PlatformEvent::Input(RawInput::Key {
+                code: KeyCode::KeyW,
+                pressed: true,
+            }))
+        );
+        assert_eq!(
+            translate(&mouse),
+            Some(PlatformEvent::Input(RawInput::MouseButton {
+                button: MouseButton::Left,
+                pressed: true,
+            }))
+        );
+        assert_eq!(
+            translate(&wheel),
+            Some(PlatformEvent::Input(RawInput::Wheel(1.0)))
+        );
+        assert_eq!(
+            translate_device(&motion),
+            Some(PlatformEvent::Input(RawInput::MouseDelta(glam::Vec2::new(
+                1.0, -2.0
+            ))))
+        );
+    }
+
+    #[test]
+    fn key_w_press_is_a_raw_key_and_a_repeat_is_ignored() {
+        let key_w = Some(PlatformEvent::Input(RawInput::Key {
+            code: KeyCode::KeyW,
+            pressed: true,
+        }));
+        assert_eq!(
+            translate_key(
+                PhysicalKey::Code(winit::keyboard::KeyCode::KeyW),
+                ElementState::Pressed,
+                false,
+            ),
+            key_w
+        );
+        assert_eq!(
+            translate_key(
+                PhysicalKey::Code(winit::keyboard::KeyCode::KeyW),
+                ElementState::Pressed,
+                true,
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
+                ElementState::Pressed,
+                false,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn mouse_motion_is_one_mouse_delta() {
+        let motion = DeviceEvent::MouseMotion {
+            delta: (3.5, -4.25),
+        };
+        assert_eq!(
+            translate_device(&motion),
+            Some(PlatformEvent::Input(RawInput::MouseDelta(glam::Vec2::new(
+                3.5, -4.25
+            ))))
+        );
+        assert_eq!(translate_device(&DeviceEvent::Added), None);
     }
 
     #[test]

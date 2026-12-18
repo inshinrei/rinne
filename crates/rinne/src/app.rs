@@ -4,12 +4,13 @@ use std::fmt;
 use std::time::Instant;
 
 use winit::application::ApplicationHandler;
-use winit::event::{StartCause, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
 use crate::config::{ConfigError, EngineConfig};
 use crate::diag::{Counter, Diagnostics};
+use crate::input::{Input, InputFrame};
 use crate::mem::Arenas;
 use crate::platform::{self, PlatformEvent, Window};
 use crate::render::{Present, RenderApi, RenderError, RenderFrame, Renderer, extract};
@@ -84,6 +85,8 @@ pub struct Ctx {
     pub world: World,
     pub time: Time,
     pub render_api: RenderApi,
+    pub input: Input,
+    pub input_frame: InputFrame,
     close: bool,
 }
 
@@ -189,6 +192,8 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             world,
             time: Time::new(120),
             render_api: RenderApi::default(),
+            input: Input::default(),
+            input_frame: InputFrame::default(),
             close: false,
         };
         if let Err(err) = self.game.init(&mut ctx) {
@@ -213,9 +218,14 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             let Some(ctx) = self.ctx.as_mut() else {
                 return;
             };
-            if let Some(PlatformEvent::Resized(size)) = platform::translate(&event) {
-                ctx.renderer.resize(size);
-                ctx.window.request_redraw();
+            match platform::translate(&event) {
+                Some(PlatformEvent::Resized(size)) => {
+                    ctx.renderer.resize(size);
+                    ctx.window.request_redraw();
+                }
+                Some(PlatformEvent::Input(raw)) => ctx.input.handle(&raw),
+                Some(PlatformEvent::Focus(focused)) => ctx.input.set_focused(focused),
+                Some(PlatformEvent::ScaleChanged(_) | PlatformEvent::CloseRequested) | None => {}
             }
             matches!(event, WindowEvent::RedrawRequested)
         };
@@ -258,6 +268,20 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         }
     }
 
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: DeviceId,
+        event: DeviceEvent,
+    ) {
+        let Some(ctx) = self.ctx.as_mut() else {
+            return;
+        };
+        if let Some(PlatformEvent::Input(raw)) = platform::translate_device(&event) {
+            ctx.input.handle(&raw);
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.shut_down {
             return;
@@ -288,12 +312,14 @@ impl<G: Game> Loop<G> {
         let ticks = stepper.advance(&mut ctx.time, real_dt);
         for _ in 0..ticks {
             ctx.mem.tick.begin();
+            ctx.input_frame = ctx.input.latch(0.0, 0.0);
             store_prev(&mut ctx.world);
             game.fixed_update(ctx);
             ctx.world.flush();
         }
         ctx.mem.frame.begin();
         game.update(ctx);
+        ctx.input.finish_frame();
         propagate_transforms(&mut ctx.world);
         extract(
             &ctx.world,

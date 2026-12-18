@@ -4,6 +4,8 @@ Layer L0. Depends on: winit, gilrs. Status: APPROVED 2026-12-14 (see decisions.m
 
 R-010 ships `Window` (`physical_size`, `scale_factor`, `request_physical_size`, `request_redraw`, `raw`) and `PlatformEvent` with `Resized`, `ScaleChanged`, `Focus`, and `CloseRequested`. A translator maps those four from `&winit::event::WindowEvent` and ignores the rest. `size_of::<PlatformEvent>() <= 24` is asserted in `platform.rs`. It is not a performance.md §4.1 row. `WindowConfig` is defined in config.md so `config` does not import this module. No `Input` variant (R-022), no cursor grab, and no gilrs in this task. Shipped `WindowConfig` is `title` and `size`. `vsync` and `fullscreen` arrive in R-011.
 
+R-011 (main `64824d1`, PR #15) opens the window with `Fullscreen::Borderless(None)` when `WindowConfig.fullscreen` is on, and windowed otherwise. `vsync` is read by the renderer, not by platform. `Window` and `PlatformEvent` are unchanged.
+
 
 ## Types
 ```rust

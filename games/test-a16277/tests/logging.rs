@@ -13,6 +13,7 @@ fn run(rust_log: Option<&str>) -> Output {
     cmd.env_remove("RUST_LOG");
     cmd.env("RINNE_SMOKE", "1");
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
+    cmd.env("RINNE_INPUT", dir.join("input.ron"));
     if let Some(value) = rust_log {
         cmd.env("RUST_LOG", value);
     }
