@@ -1824,6 +1824,7 @@ dependencies = [
 name = "test-a16277"
 version = "0.0.0"
 dependencies = [
+ "glam",
  "rinne",
  "tracing",
  "tracing-subscriber",

@@ -147,7 +147,9 @@ fn finite_after(err: &str, marker: &str) -> f64 {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn request_platform_close(pid: u32, title: &str) {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    // The cube requests another frame on every redraw. System Events needs
+    // longer than an idle wait to deliver the close click.
+    let deadline = Instant::now() + Duration::from_secs(8);
     let mut last = String::new();
     while Instant::now() < deadline {
         match platform_close(pid, title, deadline) {

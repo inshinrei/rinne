@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
+use glam::{Affine3A, Quat, Vec3};
 use rinne::config::EngineConfig;
+use rinne::render::MeshRenderer;
+use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
 
 #[cfg(feature = "alloc-count")]
 #[global_allocator]
@@ -26,6 +29,7 @@ fn main() {
         frames: 0,
         asked: false,
         resize_draw: None,
+        cube: None,
     };
     if let Err(err) = rinne::run(loaded.config, game) {
         fail(err);
@@ -37,6 +41,7 @@ struct TestGame {
     frames: u32,
     asked: bool,
     resize_draw: Option<u32>,
+    cube: Option<Entity>,
 }
 
 enum Smoke {
@@ -149,6 +154,7 @@ impl rinne::Game for TestGame {
         let (w, h) = ctx.window.physical_size();
         tracing::info!("physical_size {w}x{h}");
         ctx.renderer.show_cube_on_plane(&mut ctx.frame)?;
+        self.cube = Some(spawn_scene(ctx));
         ctx.renderer.take_creations();
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;
@@ -159,11 +165,23 @@ impl rinne::Game for TestGame {
         Ok(())
     }
 
+    fn fixed_update(&mut self, ctx: &mut rinne::Ctx) {
+        let Some(cube) = self.cube else {
+            return;
+        };
+        let yaw = ctx.time.tick_dt * std::f32::consts::TAU;
+        let Ok(mut transform) = ctx.world.ecs.get::<&mut Transform>(cube) else {
+            return;
+        };
+        transform.rot = Quat::from_rotation_y(yaw) * transform.rot;
+    }
+
     fn update(&mut self, ctx: &mut rinne::Ctx) {
         match self.mode {
-            Smoke::Stay | Smoke::Surface | Smoke::Alloc => {}
+            Smoke::Stay => ctx.window.request_redraw(),
             Smoke::Close => ctx.request_close(),
             Smoke::Resize => self.resize_frame(ctx),
+            Smoke::Surface | Smoke::Alloc => {}
         }
     }
 
@@ -171,6 +189,45 @@ impl rinne::Game for TestGame {
         let _ = ctx;
         tracing::info!("shutdown");
     }
+}
+
+fn spawn_scene(ctx: &mut rinne::Ctx) -> Entity {
+    let floor_draw = ctx.frame.draws.as_slice()[0];
+    let cube_draw = ctx.frame.draws.as_slice()[1];
+    let floor = Transform {
+        rot: Quat::IDENTITY,
+        pos: Vec3::new(0.0, -0.025, 0.0),
+        scale: Vec3::new(8.0, 0.05, 8.0),
+    };
+    let cube = Transform {
+        rot: Quat::IDENTITY,
+        pos: Vec3::new(0.0, 0.5, 0.0),
+        scale: Vec3::ONE,
+    };
+    ctx.world.spawn((
+        floor,
+        GlobalTransform(affine(floor)),
+        MeshRenderer {
+            mesh: floor_draw.mesh,
+            material: floor_draw.material,
+            cast_shadow: false,
+        },
+        Static,
+    ));
+    ctx.world.spawn((
+        cube,
+        PrevTransform(cube),
+        GlobalTransform(affine(cube)),
+        MeshRenderer {
+            mesh: cube_draw.mesh,
+            material: cube_draw.material,
+            cast_shadow: false,
+        },
+    ))
+}
+
+fn affine(transform: Transform) -> Affine3A {
+    Affine3A::from_scale_rotation_translation(transform.scale, transform.rot, transform.pos)
 }
 
 /// `rinne.ron` beside the executable, so `cargo run` and a double-click read the same file.
