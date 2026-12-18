@@ -232,7 +232,7 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 ## 5. Ownership and copies
 
 - **O1. Borrow over clone.** Hot fns take `&T`/`&mut T`. `.clone()` of anything that owns heap data (`Vec`, `String`, `Tunables`, `LevelDesc`, `MeshData`) in a tick or frame is a review blocker. Copy types are fine to pass by value up to 64 B (math types, `InputFrame`, handles, events).
-- **O2. Math types are Copy** (glam `Vec3`/`Quat`/`Affine3A`). Do not pass them by reference "to save a copy": a 12–48 B copy is cheaper than the indirection.
+- **O2. Math types are Copy** (glam `Vec3`/`Quat`/`Affine3A`). Do not pass them by reference "to save a copy": a 12–64 B copy is cheaper than the indirection.
 - **O3. No large data crosses systems by value.** Systems exchange *views* (`&RenderFrame`, `&[MovementEvent]`, `&LocomotionPose`) or handles. Producers own the buffer and reuse it (`extract(.., out: &mut RenderFrame)`).
 - **O4. One owner per piece of state** (already in each module's invariants). Presentation reads sim output; it never writes it.
 - **O5. Narrow borrows.** Hot systems take the fields they use (`&mut Character, &Tunables, &mut Queries`), not `&mut Ctx`. This also keeps the door open for parallel systems (§6). `&mut Ctx` is for glue (`tick_all`).
