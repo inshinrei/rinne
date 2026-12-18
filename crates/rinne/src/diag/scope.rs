@@ -317,6 +317,8 @@ macro_rules! scope {
     };
 }
 
+pub(crate) use scope;
+
 fn boxed_array<T: Copy, const N: usize>(fill: T) -> Box<[T; N]> {
     vec![fill; N]
         .into_boxed_slice()
