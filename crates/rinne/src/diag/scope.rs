@@ -1,7 +1,6 @@
 use std::cell::{Cell, UnsafeCell};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
-use std::sync::atomic::Ordering;
 
 use super::Counter;
 
@@ -384,7 +383,7 @@ fn close_scope() {
 fn now_ns() -> u64 {
     #[cfg(all(target_arch = "aarch64", not(miri)))]
     {
-        use std::sync::atomic::AtomicU64;
+        use std::sync::atomic::{AtomicU64, Ordering};
         static CNTFRQ: AtomicU64 = AtomicU64::new(0);
         let cached = CNTFRQ.load(Ordering::Relaxed);
         let ticks: u64;
