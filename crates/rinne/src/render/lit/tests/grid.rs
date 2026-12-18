@@ -81,10 +81,21 @@ pub(super) fn darkest_within(
     x: f32,
     y: f32,
 ) -> (u32, [u8; 4]) {
+    darkest_where(bytes, stride, size, x, y, |_| true).unwrap_or((u32::MAX, [0; 4]))
+}
+
+pub(super) fn darkest_where(
+    bytes: &[u8],
+    stride: u32,
+    size: u32,
+    x: f32,
+    y: f32,
+    keep: impl Fn([u8; 4]) -> bool,
+) -> Option<(u32, [u8; 4])> {
     let cx = x.round() as i32;
     let cy = y.round() as i32;
     let mut best_sum = u32::MAX;
-    let mut best = [0u8; 4];
+    let mut best = None;
     for dy in -3..=3 {
         for dx in -3..=3 {
             let px = cx + dx;
@@ -93,14 +104,17 @@ pub(super) fn darkest_within(
                 continue;
             }
             let pixel = texel(bytes, stride, px as u32, py as u32);
+            if !keep(pixel) {
+                continue;
+            }
             let sum = channel_sum(pixel);
             if sum < best_sum {
                 best_sum = sum;
-                best = pixel;
+                best = Some(pixel);
             }
         }
     }
-    (best_sum, best)
+    best.map(|pixel| (best_sum, pixel))
 }
 
 type RidgeSample = (u32, u32, f32, f32);
@@ -189,4 +203,68 @@ pub(super) fn push_box(
         flags: 0,
         palette_base: NO_SKIN,
     });
+}
+
+#[test]
+fn default_grid_darkens_minor_and_major_lines() {
+    let (device, queue, mut factory) = super::headless();
+    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mesh = gpu
+        .upload_mesh(
+            &mut factory,
+            &device,
+            &queue,
+            super::super::super::primitives::cuboid(Vec3::ONE),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+    let material = white_material(
+        &mut gpu,
+        &mut factory,
+        &device,
+        &queue,
+        GridParams::default(),
+    );
+    let mut frame = RenderFrame::with_capacity(1);
+    frame.view = look(Vec3::new(0.25, 6.0, 7.0), Vec3::ZERO);
+    push_box(
+        &mut frame,
+        mesh,
+        material,
+        Vec3::new(16.0, 0.02, 16.0),
+        Vec3::new(0.0, -0.01, 0.0),
+    );
+    let size = 256u32;
+    let (bytes, stride) =
+        super::pixels::render_pixels(&mut gpu, &device, &queue, &mut factory, &frame, size);
+    let vp = view_proj(&frame.view);
+    let span = size as f32;
+    let samples = [
+        (0.5, [255, 255, 255], false),
+        (-0.5, [255, 255, 255], false),
+        (-3.0, [248, 248, 248], true),
+        (-2.0, [248, 248, 248], true),
+        (-1.0, [248, 248, 248], true),
+        (1.0, [248, 248, 248], true),
+        (2.0, [248, 248, 248], true),
+        (3.0, [248, 248, 248], true),
+        (-4.0, [231, 231, 231], true),
+        (0.0, [231, 231, 231], true),
+        (4.0, [231, 231, 231], true),
+    ];
+    for (x, expected, line) in samples {
+        let point = Vec3::new(x, 0.0, 0.5);
+        let (px, py) = project(vp, point, span);
+        assert!(contains_pixel(size, px, py), "x {x} at ({px:.1},{py:.1})");
+        let pixel = if line {
+            darkest_within(&bytes, stride, size, px, py).1
+        } else {
+            at_point(&bytes, stride, size, px, py)
+        };
+        eprintln!("default x {x} {pixel:?} expected {expected:?} at ({px:.1},{py:.1})");
+        assert!(
+            super::pixels::near(pixel, expected),
+            "x {x} {pixel:?} expected {expected:?}"
+        );
+    }
 }

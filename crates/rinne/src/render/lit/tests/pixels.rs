@@ -1,8 +1,8 @@
 use super::super::super::{DrawItem, GpuFactory, NO_SKIN, RenderFrame, block_on, model_rows};
 use super::super::LitGpu;
 use super::grid::{
-    at_point, contains_pixel, darkest_within, look, metre_grid, near_white, plane_hit, project,
-    push_box, view_proj, white_material, x_ridges,
+    at_point, contains_pixel, darkest_where, darkest_within, look, metre_grid, near_white,
+    plane_hit, project, push_box, view_proj, white_material, x_ridges,
 };
 use super::{depth_of, headless, mapped_pixels, srgb_u8};
 use glam::{Quat, Vec3, Vec4};
@@ -469,10 +469,16 @@ fn minor_grid_fades_past_twice_fade_start() {
     let far_line = Vec3::new(0.0, 0.0, 20.0);
     let (nx, ny) = project(vp, near_line, size as f32);
     let (fx, fy) = project(vp, far_line, size as f32);
+    let sky = [
+        srgb_u8(frame.clear.x),
+        srgb_u8(frame.clear.y),
+        srgb_u8(frame.clear.z),
+    ];
     let (near_sum, near_px) = darkest_within(&bytes, stride, size, nx, ny);
-    let far_px = at_point(&bytes, stride, size, fx, fy);
+    let (far_sum, far_px) = darkest_where(&bytes, stride, size, fx, fy, |pixel| !near(pixel, sky))
+        .unwrap_or_else(|| panic!("far band at ({fx:.1},{fy:.1})"));
     eprintln!(
-        "fade near {near_px:?} sum {near_sum} at ({nx:.1},{ny:.1}) dist {} far {far_px:?} at ({fx:.1},{fy:.1}) dist {}",
+        "fade near {near_px:?} sum {near_sum} at ({nx:.1},{ny:.1}) dist {} far {far_px:?} sum {far_sum} at ({fx:.1},{fy:.1}) dist {}",
         (near_line - eye).length(),
         (far_line - eye).length()
     );
@@ -482,6 +488,6 @@ fn minor_grid_fades_past_twice_fade_start() {
     );
     assert!(
         contains_pixel(size, fx, fy) && near_white(far_px),
-        "far line {far_px:?}"
+        "far line {far_px:?} sum {far_sum}"
     );
 }

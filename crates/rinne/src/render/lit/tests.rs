@@ -52,27 +52,9 @@ fn linear_u8(byte: u8) -> f32 {
     }
 }
 
-fn closest_near(colors: &[[u8; 3]; 6], pixel: [u8; 4]) -> Option<(usize, u32)> {
-    let mut best = None;
-    for (slot, color) in colors.iter().enumerate() {
-        if !near(pixel, *color) {
-            continue;
-        }
-        let dist = pixel[..3]
-            .iter()
-            .zip(*color)
-            .map(|(got, want)| u32::from(got.abs_diff(want)))
-            .sum();
-        if best.is_none_or(|(_, best_dist)| dist < best_dist) {
-            best = Some((slot, dist));
-        }
-    }
-    best
-}
-
-fn grid_shaded(pixel: [u8; 4], face: [u8; 3]) -> bool {
+fn shade_residual(pixel: [u8; 4], face: [u8; 3]) -> Option<f32> {
     if pixel[3] != 255 {
-        return false;
+        return None;
     }
     let mut num = 0.0;
     let mut den = 0.0;
@@ -85,17 +67,30 @@ fn grid_shaded(pixel: [u8; 4], face: [u8; 3]) -> bool {
         den += want[channel] * want[channel];
     }
     if den <= 1.0e-6 {
-        return false;
+        return None;
     }
     let factor = num / den;
     if !(0.78..=1.02).contains(&factor) {
-        return false;
+        return None;
     }
     let mut err = 0.0;
     for channel in 0..3 {
         err += (got[channel] - want[channel] * factor).abs();
     }
-    err <= 0.04
+    (err <= 0.04).then_some(err)
+}
+
+fn best_shade(colors: &[[u8; 3]; 6], pixel: [u8; 4]) -> Option<(usize, f32)> {
+    let mut best = None;
+    for (slot, color) in colors.iter().enumerate() {
+        let Some(err) = shade_residual(pixel, *color) else {
+            continue;
+        };
+        if best.is_none_or(|(_, best_err)| err < best_err) {
+            best = Some((slot, err));
+        }
+    }
+    best
 }
 
 fn depth_of(
@@ -343,18 +338,18 @@ fn cube_on_plane_readback_shows_sky_floor_and_cube() {
             let pixel = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
             if near(pixel, sky) {
                 sky_count += 1;
-            } else if let Some((slot, _)) = closest_near(&cube, pixel) {
-                if floor.iter().any(|color| grid_shaded(pixel, *color)) {
-                    floor_count += 1;
-                } else {
-                    cube_count += 1;
-                    seen[slot] = true;
-                }
-            } else if closest_near(&floor, pixel).is_some() {
-                floor_count += 1;
-            } else if cube.iter().any(|color| grid_shaded(pixel, *color)) {
+                continue;
+            }
+            let floor_fit = best_shade(&floor, pixel);
+            let cube_fit = best_shade(&cube, pixel);
+            if let Some((slot, cube_err)) = cube_fit
+                && floor_fit.is_none_or(|(_, floor_err)| cube_err < floor_err)
+            {
                 cube_count += 1;
-            } else if floor.iter().any(|color| grid_shaded(pixel, *color)) {
+                seen[slot] = true;
+                continue;
+            }
+            if floor_fit.is_some() {
                 floor_count += 1;
             } else {
                 other += 1;
@@ -363,13 +358,13 @@ fn cube_on_plane_readback_shows_sky_floor_and_cube() {
     }
     let faces = seen.iter().filter(|hit| **hit).count();
     eprintln!(
-        "cube on plane sky {sky_count} floor {floor_count} cube {cube_count} faces {faces} other {other}"
+        "cube on plane sky {sky_count} floor {floor_count} cube {cube_count} faces {faces} other {other} seen {seen:?}"
     );
     assert!(sky_count >= 32, "sky {sky_count}");
     assert!(floor_count >= 32, "floor {floor_count}");
     assert!(cube_count >= 32, "cube {cube_count}");
     assert_eq!(other, 0);
-    assert_eq!(faces, 3);
+    assert_eq!(seen, [true, false, true, false, true, false], "+X +Y +Z");
 }
 
 fn mapped_pixels(
