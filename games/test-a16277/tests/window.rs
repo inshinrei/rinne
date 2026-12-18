@@ -391,4 +391,5 @@ fn zero_frame_arena_exits_instead_of_panicking() {
 /// `xdotool windowclose` destroys the window, and `wmctrl -c` needs a window
 /// manager. winit turns this client message into `CloseRequested`.
 #[cfg(target_os = "linux")]
+#[path = "window/wm_delete.rs"]
 mod wm_delete;

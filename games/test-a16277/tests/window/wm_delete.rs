@@ -1,3 +1,4 @@
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::mem::{align_of, size_of};
 
 #[link(name = "dl")]
