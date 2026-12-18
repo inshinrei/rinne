@@ -159,17 +159,7 @@ pub(crate) fn translate(event: &WindowEvent) -> Option<PlatformEvent> {
         WindowEvent::Focused(focused) => Some(PlatformEvent::Focus(*focused)),
         WindowEvent::CloseRequested => Some(PlatformEvent::CloseRequested),
         WindowEvent::KeyboardInput { event, .. } => {
-            if event.repeat {
-                return None;
-            }
-            let winit::keyboard::PhysicalKey::Code(code) = event.physical_key else {
-                return None;
-            };
-            let pressed = event.state == winit::event::ElementState::Pressed;
-            Some(PlatformEvent::Input(RawInput::Key {
-                code: key_code(code)?,
-                pressed,
-            }))
+            translate_key(event.physical_key, event.state, event.repeat)
         }
         WindowEvent::MouseInput { state, button, .. } => {
             let button = match button {
@@ -197,6 +187,24 @@ pub(crate) fn translate(event: &WindowEvent) -> Option<PlatformEvent> {
     }
 }
 
+fn translate_key(
+    key: winit::keyboard::PhysicalKey,
+    state: winit::event::ElementState,
+    repeat: bool,
+) -> Option<PlatformEvent> {
+    if repeat {
+        return None;
+    }
+    let winit::keyboard::PhysicalKey::Code(code) = key else {
+        return None;
+    };
+    let pressed = state == winit::event::ElementState::Pressed;
+    Some(PlatformEvent::Input(RawInput::Key {
+        code: key_code(code)?,
+        pressed,
+    }))
+}
+
 pub(crate) fn translate_device(event: &winit::event::DeviceEvent) -> Option<PlatformEvent> {
     match event {
         winit::event::DeviceEvent::MouseMotion { delta: (x, y) } => Some(PlatformEvent::Input(
@@ -209,15 +217,15 @@ pub(crate) fn translate_device(event: &winit::event::DeviceEvent) -> Option<Plat
 #[cfg(test)]
 mod tests {
     use super::{
-        KeyCode, MouseButton, PlatformEvent, RawInput, fullscreen_mode, translate, translate_device,
+        KeyCode, MouseButton, PlatformEvent, RawInput, fullscreen_mode, translate,
+        translate_device, translate_key,
     };
     use crate::diag::{AllocTag, NoAllocGuard, thread_stats};
-    use std::mem::{align_of, offset_of, size_of};
     use winit::dpi::PhysicalSize;
     use winit::event::{
-        DeviceEvent, DeviceId, ElementState, KeyEvent, MouseScrollDelta, TouchPhase, WindowEvent,
+        DeviceEvent, DeviceId, ElementState, MouseScrollDelta, TouchPhase, WindowEvent,
     };
-    use winit::keyboard::{Key, KeyLocation, NativeKey, PhysicalKey};
+    use winit::keyboard::{NativeKeyCode, PhysicalKey};
 
     #[test]
     fn translate_resized_focused_and_close_allocates_nothing() {
@@ -232,7 +240,6 @@ mod tests {
         let resized = WindowEvent::Resized(PhysicalSize::new(800, 600));
         let focused = WindowEvent::Focused(false);
         let close = WindowEvent::CloseRequested;
-        let key = keyboard_input(winit::keyboard::KeyCode::KeyW, true, false);
         let mouse = WindowEvent::MouseInput {
             device_id: DeviceId::dummy(),
             state: ElementState::Pressed,
@@ -252,7 +259,11 @@ mod tests {
         assert_eq!(translate(&focused), Some(PlatformEvent::Focus(false)));
         assert_eq!(translate(&close), Some(PlatformEvent::CloseRequested));
         assert_eq!(
-            translate(&key),
+            translate_key(
+                PhysicalKey::Code(winit::keyboard::KeyCode::KeyW),
+                ElementState::Pressed,
+                false,
+            ),
             Some(PlatformEvent::Input(RawInput::Key {
                 code: KeyCode::KeyW,
                 pressed: true,
@@ -279,16 +290,34 @@ mod tests {
 
     #[test]
     fn key_w_press_is_a_raw_key_and_a_repeat_is_ignored() {
-        let press = keyboard_input(winit::keyboard::KeyCode::KeyW, true, false);
+        let key_w = Some(PlatformEvent::Input(RawInput::Key {
+            code: KeyCode::KeyW,
+            pressed: true,
+        }));
         assert_eq!(
-            translate(&press),
-            Some(PlatformEvent::Input(RawInput::Key {
-                code: KeyCode::KeyW,
-                pressed: true,
-            }))
+            translate_key(
+                PhysicalKey::Code(winit::keyboard::KeyCode::KeyW),
+                ElementState::Pressed,
+                false,
+            ),
+            key_w
         );
-        let repeat = keyboard_input(winit::keyboard::KeyCode::KeyW, true, true);
-        assert_eq!(translate(&repeat), None);
+        assert_eq!(
+            translate_key(
+                PhysicalKey::Code(winit::keyboard::KeyCode::KeyW),
+                ElementState::Pressed,
+                true,
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
+                ElementState::Pressed,
+                false,
+            ),
+            None
+        );
     }
 
     #[test]
@@ -312,82 +341,5 @@ mod tests {
             Some(winit::window::Fullscreen::Borderless(None))
         );
         assert_eq!(fullscreen_mode(false), None);
-    }
-
-    fn keyboard_input(code: winit::keyboard::KeyCode, pressed: bool, repeat: bool) -> WindowEvent {
-        WindowEvent::KeyboardInput {
-            device_id: DeviceId::dummy(),
-            event: key_event(
-                |sample: &KeyEvent| sample.text.clone(),
-                code,
-                pressed,
-                repeat,
-            ),
-            is_synthetic: false,
-        }
-    }
-
-    fn key_event<T: Default>(
-        _text: fn(&KeyEvent) -> T,
-        code: winit::keyboard::KeyCode,
-        pressed: bool,
-        repeat: bool,
-    ) -> KeyEvent {
-        struct Extra<T> {
-            text_with_all_modifiers: T,
-            key_without_modifiers: Key,
-        }
-        struct Mirror<T> {
-            physical_key: PhysicalKey,
-            logical_key: Key,
-            text: T,
-            location: KeyLocation,
-            state: ElementState,
-            repeat: bool,
-            platform_specific: Extra<T>,
-        }
-
-        let unidentified = Key::Unidentified(NativeKey::Unidentified);
-        let mirror = Mirror {
-            physical_key: PhysicalKey::Code(code),
-            logical_key: unidentified.clone(),
-            text: T::default(),
-            location: KeyLocation::Standard,
-            state: if pressed {
-                ElementState::Pressed
-            } else {
-                ElementState::Released
-            },
-            repeat,
-            platform_specific: Extra {
-                text_with_all_modifiers: T::default(),
-                key_without_modifiers: unidentified,
-            },
-        };
-        let _ = (
-            &mirror.platform_specific.text_with_all_modifiers,
-            &mirror.platform_specific.key_without_modifiers,
-        );
-        assert_eq!(size_of::<Mirror<T>>(), size_of::<KeyEvent>());
-        assert_eq!(align_of::<Mirror<T>>(), align_of::<KeyEvent>());
-        assert_eq!(
-            offset_of!(Mirror<T>, physical_key),
-            offset_of!(KeyEvent, physical_key)
-        );
-        assert_eq!(
-            offset_of!(Mirror<T>, logical_key),
-            offset_of!(KeyEvent, logical_key)
-        );
-        assert_eq!(offset_of!(Mirror<T>, text), offset_of!(KeyEvent, text));
-        assert_eq!(
-            offset_of!(Mirror<T>, location),
-            offset_of!(KeyEvent, location)
-        );
-        assert_eq!(offset_of!(Mirror<T>, state), offset_of!(KeyEvent, state));
-        assert_eq!(offset_of!(Mirror<T>, repeat), offset_of!(KeyEvent, repeat));
-        // SAFETY: size, align, and the public field offsets match `KeyEvent`. The private tail is
-        // `text_with_all_modifiers` then `key_without_modifiers` on macOS and Linux, same as `Extra`.
-        let mirror = std::mem::ManuallyDrop::new(mirror);
-        unsafe { std::ptr::read((&*mirror as *const Mirror<T>).cast::<KeyEvent>()) }
     }
 }

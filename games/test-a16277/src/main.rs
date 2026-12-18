@@ -254,7 +254,6 @@ fn config_path() -> Result<PathBuf, String> {
     beside_exe("rinne.ron")
 }
 
-/// `input.ron` beside the executable. `RINNE_INPUT`, when set and non-empty, names another file.
 fn input_path() -> Result<PathBuf, String> {
     if let Ok(path) = std::env::var("RINNE_INPUT")
         && !path.is_empty()
