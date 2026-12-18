@@ -1,11 +1,14 @@
+mod grid;
 mod pass;
 mod pixels;
+mod shade;
 
 use super::super::{DrawItem, GpuFactory, ModelRows, NO_SKIN, RenderFrame, model_rows};
 use super::{FrameRing, LitGpu};
 use crate::mem::Handle;
 use glam::{Quat, Vec3};
-use pixels::{cofactor_times, near, render_pixels, shade_srgb};
+use pixels::{near, render_pixels};
+use shade::{cofactor_times, shade_srgb};
 
 fn headless() -> (wgpu::Device, wgpu::Queue, GpuFactory) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -38,6 +41,56 @@ fn srgb_u8(linear: f32) -> u8 {
         1.055 * linear.powf(1.0 / 2.4) - 0.055
     };
     (encoded * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+fn linear_u8(byte: u8) -> f32 {
+    let encoded = f32::from(byte) / 255.0;
+    if encoded <= 0.04045 {
+        encoded / 12.92
+    } else {
+        ((encoded + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn shade_residual(pixel: [u8; 4], face: [u8; 3]) -> Option<f32> {
+    if pixel[3] != 255 {
+        return None;
+    }
+    let mut num = 0.0;
+    let mut den = 0.0;
+    let mut got = [0.0; 3];
+    let mut want = [0.0; 3];
+    for channel in 0..3 {
+        got[channel] = linear_u8(pixel[channel]);
+        want[channel] = linear_u8(face[channel]);
+        num += got[channel] * want[channel];
+        den += want[channel] * want[channel];
+    }
+    if den <= 1.0e-6 {
+        return None;
+    }
+    let factor = num / den;
+    if !(0.78..=1.02).contains(&factor) {
+        return None;
+    }
+    let mut err = 0.0;
+    for channel in 0..3 {
+        err += (got[channel] - want[channel] * factor).abs();
+    }
+    (err <= 0.04).then_some(err)
+}
+
+fn best_shade(colors: &[[u8; 3]; 6], pixel: [u8; 4]) -> Option<(usize, f32)> {
+    let mut best = None;
+    for (slot, color) in colors.iter().enumerate() {
+        let Some(err) = shade_residual(pixel, *color) else {
+            continue;
+        };
+        if best.is_none_or(|(_, best_err)| err < best_err) {
+            best = Some((slot, err));
+        }
+    }
+    best
 }
 
 fn depth_of(
@@ -285,10 +338,18 @@ fn cube_on_plane_readback_shows_sky_floor_and_cube() {
             let pixel = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
             if near(pixel, sky) {
                 sky_count += 1;
-            } else if let Some(slot) = cube.iter().position(|color| near(pixel, *color)) {
+                continue;
+            }
+            let floor_fit = best_shade(&floor, pixel);
+            let cube_fit = best_shade(&cube, pixel);
+            if let Some((slot, cube_err)) = cube_fit
+                && floor_fit.is_none_or(|(_, floor_err)| cube_err < floor_err)
+            {
                 cube_count += 1;
                 seen[slot] = true;
-            } else if floor.iter().any(|color| near(pixel, *color)) {
+                continue;
+            }
+            if floor_fit.is_some() {
                 floor_count += 1;
             } else {
                 other += 1;
@@ -297,13 +358,13 @@ fn cube_on_plane_readback_shows_sky_floor_and_cube() {
     }
     let faces = seen.iter().filter(|hit| **hit).count();
     eprintln!(
-        "cube on plane sky {sky_count} floor {floor_count} cube {cube_count} faces {faces} other {other}"
+        "cube on plane sky {sky_count} floor {floor_count} cube {cube_count} faces {faces} other {other} seen {seen:?}"
     );
     assert!(sky_count >= 32, "sky {sky_count}");
     assert!(floor_count >= 32, "floor {floor_count}");
     assert!(cube_count >= 32, "cube {cube_count}");
     assert_eq!(other, 0);
-    assert_eq!(faces, 3);
+    assert_eq!(seen, [true, false, true, false, true, false], "+X +Y +Z");
 }
 
 fn mapped_pixels(

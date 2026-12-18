@@ -34,14 +34,20 @@ pub(super) struct FrameUniform {
 struct MaterialUniform {
     base_color: [f32; 4],
     unlit: u32,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
+    grid_on: u32,
+    minor: f32,
+    major: f32,
+    minor_strength: f32,
+    major_strength: f32,
+    fade_start: f32,
+    _pad: f32,
 }
+
+pub(super) const MATERIAL_UNIFORM_BYTES: u64 = std::mem::size_of::<MaterialUniform>() as u64;
 
 const _: () = assert!(std::mem::size_of::<StaticVertex>() == 32);
 const _: () = assert!(std::mem::size_of::<FrameUniform>() == 144);
-const _: () = assert!(std::mem::size_of::<MaterialUniform>() == 32);
+const _: () = assert!(MATERIAL_UNIFORM_BYTES == 48);
 
 // SAFETY: repr(C), f32 only, no padding.
 unsafe impl bytemuck::Zeroable for StaticVertex {}
@@ -296,17 +302,32 @@ pub(super) fn upload_material(
         device,
         &wgpu::BufferDescriptor {
             label: None,
-            size: 32,
+            size: MATERIAL_UNIFORM_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         },
     );
+    let (grid_on, minor, major, minor_strength, major_strength, fade_start) = match material.grid {
+        Some(grid) => (
+            1u32,
+            grid.minor,
+            grid.major,
+            grid.minor_strength,
+            grid.major_strength,
+            grid.fade_start,
+        ),
+        None => (0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    };
     let bytes = [MaterialUniform {
         base_color: material.base_color.to_array(),
         unlit: u32::from(material.unlit),
-        _pad0: 0,
-        _pad1: 0,
-        _pad2: 0,
+        grid_on,
+        minor,
+        major,
+        minor_strength,
+        major_strength,
+        fade_start,
+        _pad: 0.0,
     }];
     queue.write_buffer(&color, 0, bytemuck::cast_slice(&bytes));
     let bind = factory.create_bind_group(

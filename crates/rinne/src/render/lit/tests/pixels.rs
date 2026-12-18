@@ -1,10 +1,11 @@
-use super::super::super::{
-    DrawItem, GpuFactory, Hemisphere, ModelRows, NO_SKIN, RenderFrame, Sun, block_on, model_rows,
-};
+use super::super::super::{DrawItem, GpuFactory, NO_SKIN, RenderFrame, block_on, model_rows};
 use super::super::LitGpu;
+use super::grid::{
+    at_point, contains_pixel, darkest_where, darkest_within, look, metre_grid, near_white,
+    plane_hit, project, push_box, view_proj, white_material, x_ridges,
+};
 use super::{depth_of, headless, mapped_pixels, srgb_u8};
-use crate::assets::MeshData;
-use glam::{Quat, Vec2, Vec3, Vec4};
+use glam::{Quat, Vec3, Vec4};
 
 #[test]
 fn nearer_quad_occludes_the_farther_quad() {
@@ -26,6 +27,7 @@ fn nearer_quad_occludes_the_farther_quad() {
         super::super::super::Material {
             base_color: glam::Vec4::new(1.0, 0.0, 0.0, 1.0),
             unlit: true,
+            grid: None,
         },
     );
     let far = gpu.add_material(
@@ -35,6 +37,7 @@ fn nearer_quad_occludes_the_farther_quad() {
         super::super::super::Material {
             base_color: glam::Vec4::new(0.0, 0.0, 1.0, 1.0),
             unlit: true,
+            grid: None,
         },
     );
     let mut frame = RenderFrame::with_capacity(2);
@@ -163,6 +166,7 @@ fn lit_white_cube(
         super::super::super::Material {
             base_color: Vec4::new(0.791, 0.807, 0.831, 1.0),
             unlit: false,
+            grid: None,
         },
     );
     let mut frame = RenderFrame::with_capacity(1);
@@ -236,162 +240,6 @@ fn lit_cube_faces_differ_and_a_flipped_sun_changes_them() {
     assert!(diff > 1000, "abs {diff}");
 }
 
-pub(super) fn cofactor_times(rows: &ModelRows, n: Vec3) -> Vec3 {
-    let a00 = rows.rows[0][0];
-    let a01 = rows.rows[0][1];
-    let a02 = rows.rows[0][2];
-    let a10 = rows.rows[1][0];
-    let a11 = rows.rows[1][1];
-    let a12 = rows.rows[1][2];
-    let a20 = rows.rows[2][0];
-    let a21 = rows.rows[2][1];
-    let a22 = rows.rows[2][2];
-    let c00 = a11 * a22 - a12 * a21;
-    let c01 = a12 * a20 - a10 * a22;
-    let c02 = a10 * a21 - a11 * a20;
-    let c10 = a21 * a02 - a22 * a01;
-    let c11 = a22 * a00 - a20 * a02;
-    let c12 = a20 * a01 - a21 * a00;
-    let c20 = a01 * a12 - a02 * a11;
-    let c21 = a02 * a10 - a00 * a12;
-    let c22 = a00 * a11 - a01 * a10;
-    Vec3::new(
-        c00 * n.x + c01 * n.y + c02 * n.z,
-        c10 * n.x + c11 * n.y + c12 * n.z,
-        c20 * n.x + c21 * n.y + c22 * n.z,
-    )
-}
-
-fn plain_times(rows: &ModelRows, n: Vec3) -> Vec3 {
-    Vec3::new(
-        rows.rows[0][0] * n.x + rows.rows[0][1] * n.y + rows.rows[0][2] * n.z,
-        rows.rows[1][0] * n.x + rows.rows[1][1] * n.y + rows.rows[1][2] * n.z,
-        rows.rows[2][0] * n.x + rows.rows[2][1] * n.y + rows.rows[2][2] * n.z,
-    )
-}
-
-pub(super) fn shade_srgb(n: Vec3, albedo: Vec3, sun: Sun, ambient: Hemisphere) -> [u8; 3] {
-    let ndotl = if sun.dir.length() == 0.0 {
-        0.0
-    } else {
-        n.dot((-sun.dir).normalize()).max(0.0)
-    };
-    let t = n.y.clamp(-1.0, 1.0) * 0.5 + 0.5;
-    let hemi = ambient.ground.lerp(ambient.sky, t);
-    let rgb = albedo * (hemi + sun.color * sun.intensity * ndotl);
-    [srgb_u8(rgb.x), srgb_u8(rgb.y), srgb_u8(rgb.z)]
-}
-
-fn tilted_face() -> (MeshData, ModelRows, Vec3) {
-    let local_n = Vec3::new(1.0, 1.5, 0.4).normalize();
-    let helper = if local_n.z.abs() < 0.9 {
-        Vec3::Z
-    } else {
-        Vec3::X
-    };
-    let tangent = local_n.cross(helper).normalize();
-    let bitangent = local_n.cross(tangent);
-    let half = 40.0;
-    let center = tangent * 8.0;
-    let corners = [
-        center - tangent * half - bitangent * half,
-        center + tangent * half - bitangent * half,
-        center + tangent * half + bitangent * half,
-        center - tangent * half + bitangent * half,
-    ];
-    let mut positions = Vec::new();
-    let mut normals = Vec::new();
-    let mut uvs = Vec::new();
-    let uv = [
-        Vec2::new(0.0, 0.0),
-        Vec2::new(1.0, 0.0),
-        Vec2::new(1.0, 1.0),
-        Vec2::new(0.0, 1.0),
-    ];
-    for (corner, uv) in corners.into_iter().zip(uv) {
-        positions.push(corner);
-        normals.push(local_n);
-        uvs.push(uv);
-    }
-    let mesh = MeshData {
-        positions,
-        normals,
-        uvs,
-        indices: vec![0, 1, 2, 0, 2, 3],
-    };
-    let rotation =
-        Quat::from_rotation_y(-0.5) * Quat::from_rotation_x(0.5) * Quat::from_rotation_z(-0.75);
-    let model = model_rows(rotation, Vec3::new(2.5, 0.35, 1.8), Vec3::ZERO);
-    (mesh, model, local_n)
-}
-
-#[test]
-fn tilted_scaled_face_matches_the_cofactor_shade() {
-    let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
-    let (mesh_data, model, local_n) = tilted_face();
-    let mesh = gpu
-        .upload_mesh(&mut factory, &device, &queue, mesh_data)
-        .unwrap_or_else(|err| panic!("{err}"));
-    let albedo = Vec3::new(0.5, 0.45, 0.4);
-    let material = gpu.add_material(
-        &mut factory,
-        &device,
-        &queue,
-        super::super::super::Material {
-            base_color: albedo.extend(1.0),
-            unlit: false,
-        },
-    );
-    let mut frame = RenderFrame::with_capacity(1);
-    let eye = Vec3::new(0.0, 0.0, 5.0);
-    frame.view = super::super::super::CameraView {
-        eye,
-        rot: super::super::super::camera_rotation(eye, Vec3::ZERO),
-        fov_y: 50.0_f32.to_radians(),
-        near: 0.1,
-        far: 100.0,
-    };
-    frame.draws.push(DrawItem {
-        model,
-        mesh,
-        material,
-        flags: 0,
-        palette_base: NO_SKIN,
-    });
-    let cofactor = shade_srgb(
-        cofactor_times(&model, local_n).normalize(),
-        albedo,
-        frame.sun,
-        frame.ambient,
-    );
-    let plain = shade_srgb(
-        plain_times(&model, local_n).normalize(),
-        albedo,
-        frame.sun,
-        frame.ambient,
-    );
-    assert!(
-        cofactor
-            .iter()
-            .zip(plain)
-            .any(|(got, want)| got.abs_diff(want) > 3),
-        "fixture cofactor {cofactor:?} plain {plain:?}"
-    );
-    let size = 64u32;
-    let (bytes, stride) = render_pixels(&mut gpu, &device, &queue, &mut factory, &frame, size);
-    let x = size / 2;
-    let y = size / 2;
-    let i = y as usize * stride as usize + x as usize * 4;
-    let pixel = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
-    eprintln!("face center {pixel:?} cofactor {cofactor:?} plain {plain:?}");
-    assert!(
-        near(pixel, cofactor),
-        "center {pixel:?} expected {cofactor:?}"
-    );
-}
-
 #[test]
 fn unlit_quad_reads_back_as_its_base_color() {
     let (device, queue, mut factory) = headless();
@@ -413,6 +261,7 @@ fn unlit_quad_reads_back_as_its_base_color() {
         super::super::super::Material {
             base_color: albedo,
             unlit: true,
+            grid: None,
         },
     );
     let mut frame = RenderFrame::with_capacity(1);
@@ -455,4 +304,190 @@ pub(super) fn near(pixel: [u8; 4], expected: [u8; 3]) -> bool {
             .iter()
             .zip(expected)
             .all(|(got, want)| got.abs_diff(want) <= 3)
+}
+
+#[test]
+fn grid_lines_are_one_metre_apart() {
+    let (device, queue, mut factory) = headless();
+    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mesh = gpu
+        .upload_mesh(
+            &mut factory,
+            &device,
+            &queue,
+            super::super::super::primitives::cuboid(Vec3::ONE),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+    let material = white_material(&mut gpu, &mut factory, &device, &queue, metre_grid(1000.0));
+    let mut frame = RenderFrame::with_capacity(1);
+    frame.view = look(Vec3::new(0.25, 6.0, 7.0), Vec3::ZERO);
+    push_box(
+        &mut frame,
+        mesh,
+        material,
+        Vec3::new(16.0, 0.02, 16.0),
+        Vec3::new(0.0, -0.01, 0.0),
+    );
+    let size = 256u32;
+    let (bytes, stride) = render_pixels(&mut gpu, &device, &queue, &mut factory, &frame, size);
+    let vp = view_proj(&frame.view);
+    let inv = vp.inverse();
+    let cell = Vec3::new(0.5, 0.0, 0.5);
+    let line = Vec3::new(1.0, 0.0, 0.5);
+    let (cx, cy) = project(vp, cell, size as f32);
+    let (lx, ly) = project(vp, line, size as f32);
+    let cell_px = at_point(&bytes, stride, size, cx, cy);
+    let (line_sum, line_px) = darkest_within(&bytes, stride, size, lx, ly);
+    let back = plane_hit(inv, cx, cy, size as f32, 0.0);
+    let mut row = 0u32;
+    let mut z_err = f32::MAX;
+    let mut ridges = Vec::new();
+    let mut valleys = Vec::new();
+    for y in 0..size {
+        let mid = plane_hit(inv, size as f32 * 0.5, y as f32 + 0.5, size as f32, 0.0);
+        let err = (mid.z - 0.5).abs();
+        if err > 0.2 {
+            continue;
+        }
+        let (found, samples) = x_ridges(&bytes, stride, size, inv, y, 0.0);
+        if found.len() > ridges.len() {
+            ridges = found;
+            valleys = samples;
+            row = y;
+            z_err = err;
+        }
+    }
+    let mut spaced = ridges.len() >= 3;
+    for pair in ridges.windows(2) {
+        if (pair[1] - pair[0] - 1.0).abs() > 0.08 {
+            spaced = false;
+        }
+    }
+    eprintln!(
+        "metre cell {cell_px:?} at ({cx:.1},{cy:.1}) back {back:?} line {line_px:?} sum {line_sum} at ({lx:.1},{ly:.1}) row {row} z_err {z_err:.4} ridges {ridges:?} valleys {valleys:?}"
+    );
+    assert!(
+        (back - cell).length() < 0.02,
+        "projection roundtrip {back:?}"
+    );
+    assert!(
+        contains_pixel(size, cx, cy) && near_white(cell_px),
+        "cell {cell_px:?}"
+    );
+    assert!(
+        contains_pixel(size, lx, ly) && line_sum < 80,
+        "line {line_px:?} sum {line_sum}"
+    );
+    assert!(spaced, "ridges {ridges:?} valleys {valleys:?}");
+}
+
+#[test]
+fn grid_is_continuous_across_adjacent_boxes() {
+    let (device, queue, mut factory) = headless();
+    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mesh = gpu
+        .upload_mesh(
+            &mut factory,
+            &device,
+            &queue,
+            super::super::super::primitives::cuboid(Vec3::ONE),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+    let material = white_material(&mut gpu, &mut factory, &device, &queue, metre_grid(1000.0));
+    let mut frame = RenderFrame::with_capacity(2);
+    let eye = Vec3::new(1.6, 6.0, 4.0);
+    frame.view = look(eye, Vec3::new(2.0, 0.5, 1.0));
+    let scale = Vec3::new(2.0, 1.0, 2.0);
+    push_box(&mut frame, mesh, material, scale, Vec3::new(1.0, 0.5, 1.0));
+    push_box(&mut frame, mesh, material, scale, Vec3::new(3.0, 0.5, 1.0));
+    let size = 256u32;
+    let (bytes, stride) = render_pixels(&mut gpu, &device, &queue, &mut factory, &frame, size);
+    let vp = view_proj(&frame.view);
+    let cell = Vec3::new(0.5, 1.0, 0.5);
+    let seam_a = Vec3::new(1.98, 1.0, 0.5);
+    let seam_b = Vec3::new(2.02, 1.0, 0.5);
+    let (cx, cy) = project(vp, cell, size as f32);
+    let (ax, ay) = project(vp, seam_a, size as f32);
+    let (bx, by) = project(vp, seam_b, size as f32);
+    let cell_px = at_point(&bytes, stride, size, cx, cy);
+    let (sum_a, px_a) = darkest_within(&bytes, stride, size, ax, ay);
+    let (sum_b, px_b) = darkest_within(&bytes, stride, size, bx, by);
+    eprintln!(
+        "seam A {px_a:?} sum {sum_a} at ({ax:.1},{ay:.1}) B {px_b:?} sum {sum_b} at ({bx:.1},{by:.1}) cell {cell_px:?} at ({cx:.1},{cy:.1})"
+    );
+    assert!(
+        contains_pixel(size, ax, ay) && sum_a < 80,
+        "box A seam {px_a:?} sum {sum_a}"
+    );
+    assert!(
+        contains_pixel(size, bx, by) && sum_b < 80,
+        "box B seam {px_b:?} sum {sum_b}"
+    );
+    assert!(
+        contains_pixel(size, cx, cy) && near_white(cell_px),
+        "cell {cell_px:?}"
+    );
+}
+
+#[test]
+fn minor_grid_fades_past_twice_fade_start() {
+    let (device, queue, mut factory) = headless();
+    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mesh = gpu
+        .upload_mesh(
+            &mut factory,
+            &device,
+            &queue,
+            super::super::super::primitives::plane(glam::Vec2::ONE),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+    let material = white_material(&mut gpu, &mut factory, &device, &queue, metre_grid(5.0));
+    let mut frame = RenderFrame::with_capacity(2);
+    let eye = Vec3::new(-0.4, 0.6, 0.0);
+    frame.view = look(eye, Vec3::new(0.0, 0.0, 3.5));
+    push_box(
+        &mut frame,
+        mesh,
+        material,
+        Vec3::new(4.0, 1.0, 4.0),
+        Vec3::new(0.0, 0.0, 2.0),
+    );
+    push_box(
+        &mut frame,
+        mesh,
+        material,
+        Vec3::new(6.0, 1.0, 6.0),
+        Vec3::new(0.0, 0.0, 20.0),
+    );
+    let size = 256u32;
+    let (bytes, stride) = render_pixels(&mut gpu, &device, &queue, &mut factory, &frame, size);
+    let vp = view_proj(&frame.view);
+    let near_line = Vec3::new(0.0, 0.0, 1.5);
+    let far_line = Vec3::new(0.0, 0.0, 20.0);
+    let (nx, ny) = project(vp, near_line, size as f32);
+    let (fx, fy) = project(vp, far_line, size as f32);
+    let sky = [
+        srgb_u8(frame.clear.x),
+        srgb_u8(frame.clear.y),
+        srgb_u8(frame.clear.z),
+    ];
+    let (near_sum, near_px) = darkest_within(&bytes, stride, size, nx, ny);
+    let (far_sum, far_px) = darkest_where(&bytes, stride, size, fx, fy, |pixel| !near(pixel, sky))
+        .unwrap_or_else(|| panic!("far band at ({fx:.1},{fy:.1})"));
+    eprintln!(
+        "fade near {near_px:?} sum {near_sum} at ({nx:.1},{ny:.1}) dist {} far {far_px:?} sum {far_sum} at ({fx:.1},{fy:.1}) dist {}",
+        (near_line - eye).length(),
+        (far_line - eye).length()
+    );
+    assert!(
+        contains_pixel(size, nx, ny) && near_sum < 80,
+        "near line {near_px:?} sum {near_sum}"
+    );
+    assert!(
+        contains_pixel(size, fx, fy) && near_white(far_px),
+        "far line {far_px:?} sum {far_sum}"
+    );
 }

@@ -3,8 +3,8 @@ use std::ops::Range;
 use glam::Vec4;
 
 use super::{
-    DrawItem, GpuFactory, Material, ModelRows, RenderError, RenderFrame, block_on, clear_color,
-    cube_scene, mesh_fault,
+    DrawItem, GpuFactory, GridParams, Material, ModelRows, RenderError, RenderFrame, block_on,
+    clear_color, cube_scene, mesh_fault,
 };
 use crate::assets::MeshData;
 use crate::diag::{AllocTag, alloc_scope};
@@ -13,8 +13,8 @@ use crate::mem::{Handle, HandleMap, Pool};
 mod gpu;
 
 use gpu::{
-    create_pipeline, frame_uniform, ring, slot_bind, storage_layout, uniform_layout,
-    upload_material, upload_mesh_buffers,
+    MATERIAL_UNIFORM_BYTES, create_pipeline, frame_uniform, ring, slot_bind, storage_layout,
+    uniform_layout, upload_material, upload_mesh_buffers,
 };
 
 #[cfg(test)]
@@ -185,6 +185,7 @@ impl LitGpu {
             Material {
                 base_color: Vec4::new(0.270, 0.283, 0.305, 1.0),
                 unlit: false,
+                grid: Some(GridParams::default()),
             },
         );
         let cube = self.add_material(
@@ -194,6 +195,7 @@ impl LitGpu {
             Material {
                 base_color: Vec4::new(0.791, 0.807, 0.831, 1.0),
                 unlit: false,
+                grid: Some(GridParams::default()),
             },
         );
         let (view, draws) = cube_scene(mesh, plane, cube);
@@ -406,7 +408,12 @@ fn build(
         wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
         144,
     );
-    let material_layout = uniform_layout(factory, device, wgpu::ShaderStages::FRAGMENT, 32);
+    let material_layout = uniform_layout(
+        factory,
+        device,
+        wgpu::ShaderStages::FRAGMENT,
+        MATERIAL_UNIFORM_BYTES,
+    );
     let transform_layout = storage_layout(factory, device);
     let pipeline_layout = factory.create_pipeline_layout(
         device,
