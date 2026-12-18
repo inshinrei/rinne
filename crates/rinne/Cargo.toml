@@ -22,6 +22,7 @@ bytemuck = { workspace = true }
 glam = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
+tracing = { workspace = true }
 tracy-client = { workspace = true, optional = true }
 wgpu = { workspace = true }
 winit = { workspace = true }

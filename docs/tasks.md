@@ -160,11 +160,13 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 ## P2 — First playable: capsule on a plane
 
 ### R-020 Fixed step + interpolation · M
+- Status: completed 2026-12-18 (pull request 20)
 - Goal: Accumulator, tick_hz=120, clamp, alpha, pause/step/scale
 - API: time.md `Time`, `FixedStepper`, `Timer`
 - Deps: R-010
 - Accept: Unit test: N real seconds → N×hz ticks; dropped-time warning at clamp
 - Perf: `FixedStepper` and `Timer` allocate 0 (`NoAllocGuard` test); `max_ticks_per_frame` = 8 caps the catch-up spiral
+- Note: `Time` is 48 bytes and `Timer` is 4. The sketch in `modules/time.md` says `Time` is 56 B. `unspent_ticks` counts ticks, and `elapsed` is `tick * (1/hz)` as f64. 240 frames of 1/120 at 120 Hz run 240 ticks with elapsed 2.0. A 1 second hitch with `max_ticks_per_frame` 8 returns 8 and `dropped_ticks` 112. The first frame of a discard run logs `dropped sim time` at warn on target `rinne::time`, with that frame's discarded count and the running total. The next discard frame in that run does not. `alpha` stays below 1. A remainder that rounds to 1 as f32 counts as one tick while the frame still has room. `scale` 0.5 over 1 second of frames runs 60 ticks and leaves `tick_dt` unchanged. Pause holds the tick. `request_single_step` runs one tick on the next paused `advance`. A steady `advance` and `Timer::tick` allocate 0 under `NoAllocGuard`. The app does not call `advance` yet. Desktop `modules/time.md` matches the repo file. Desktop was not edited.
 
 ### R-021 World + transforms + extract · M
 - Goal: hecs world, Transform/Prev/Global, hierarchy, extract → RenderFrame
