@@ -142,7 +142,7 @@ impl World {
         &mut self.cmd
     }
 
-    /// Applies the command buffer, then writes a spawn global for each new `Static`.
+    /// Applies the command buffer, then writes a spawn global for each new `Static`, parents first.
     pub fn flush(&mut self) {
         self.cmd.run_on(&mut self.ecs);
         self.walk.clear();
@@ -155,6 +155,9 @@ impl World {
         for (entity, _) in static_spawn.query(ecs).iter() {
             walk.push(entity);
         }
+        walk.sort_unstable_by(|&left, &right| {
+            static_depth(ecs, left).cmp(&static_depth(ecs, right))
+        });
         for entity in walk.iter().copied() {
             write_static_global(ecs, entity);
         }
@@ -259,6 +262,19 @@ pub fn interpolated(prev: &Transform, current: &Transform, alpha: f32) -> Transf
 
 fn affine_of(transform: &Transform) -> Affine3A {
     Affine3A::from_scale_rotation_translation(transform.scale, transform.rot, transform.pos)
+}
+
+fn static_depth(ecs: &hecs::World, mut entity: Entity) -> u32 {
+    let mut depth = 0u32;
+    let cap = ecs.len().saturating_add(1);
+    while depth < cap {
+        let Ok(parent) = ecs.get::<&Parent>(entity).map(|parent| parent.0) else {
+            return depth;
+        };
+        entity = parent;
+        depth += 1;
+    }
+    depth
 }
 
 fn child_len(ecs: &hecs::World, entity: Entity) -> usize {

@@ -285,3 +285,40 @@ fn flush_writes_a_static_spawn_global() {
     assert_affine(global(&world, entity), expected);
     assert_zero_alloc("static flush", 1, 1, || world.flush());
 }
+
+#[test]
+fn flush_writes_a_static_child_after_its_parent() {
+    let mut world = world();
+    let parent = world.spawn(());
+    let child = world.spawn(());
+    let grand = world.spawn(());
+    world
+        .commands()
+        .insert(grand, (at(Vec3::new(1.0, 0.0, 0.0)), Static));
+    world
+        .commands()
+        .insert(child, (at(Vec3::new(1.0, 0.0, 0.0)), Static));
+    world
+        .commands()
+        .insert(parent, (at(Vec3::new(10.0, 0.0, 0.0)), Static));
+    world.set_parent(child, Some(parent));
+    world.set_parent(grand, Some(child));
+    world.flush();
+    assert_affine(
+        global(&world, parent),
+        Affine3A::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+    );
+    assert_affine(
+        global(&world, child),
+        Affine3A::from_translation(Vec3::new(11.0, 0.0, 0.0)),
+    );
+    assert_affine(
+        global(&world, grand),
+        Affine3A::from_translation(Vec3::new(12.0, 0.0, 0.0)),
+    );
+    world.flush();
+    assert_affine(
+        global(&world, grand),
+        Affine3A::from_translation(Vec3::new(12.0, 0.0, 0.0)),
+    );
+}
