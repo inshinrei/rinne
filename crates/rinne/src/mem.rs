@@ -196,7 +196,6 @@ pub struct EventBuf<T, const N: usize> {
 }
 
 impl<T: Copy, const N: usize> EventBuf<T, N> {
-    /// An empty buffer with a zero drop count.
     pub const fn new() -> Self {
         Self {
             items: ArrayVec::new_const(),
@@ -219,7 +218,6 @@ impl<T: Copy, const N: usize> EventBuf<T, N> {
         self.items.as_slice()
     }
 
-    /// Drops the stored events and resets the drop count.
     pub fn clear(&mut self) {
         self.items.clear();
         self.dropped = 0;
@@ -275,7 +273,6 @@ impl<T> Scratch<T> {
         self.items.push(value);
     }
 
-    /// Records the current capacity. Later pushes past it follow the overflow rule.
     pub fn freeze(&mut self) {
         self.frozen = Some(self.items.capacity());
     }

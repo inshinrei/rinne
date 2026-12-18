@@ -242,8 +242,6 @@ impl Drop for Diagnostics {
     }
 }
 
-/// Ends the scope on drop.
-///
 /// Not `Send`. The open-scope stack belongs to the thread that created the guard.
 #[must_use = "the guard ends the scope when dropped"]
 pub struct ScopeGuard {

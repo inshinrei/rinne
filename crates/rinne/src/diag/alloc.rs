@@ -48,7 +48,6 @@ pub struct AllocStats {
     pub bytes: u64,
 }
 
-/// Who an allocation is charged to.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum AllocTag {

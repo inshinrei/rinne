@@ -24,7 +24,6 @@ const LAYERS: &[(&str, u8)] = &[
     ("tooling", 4),
 ];
 
-/// Modules the headless simulation links (engine.md D1, option C): no GPU, window or audio.
 pub(super) const HEADLESS: &[&str] = &["world", "physics", "character", "parkour", "config"];
 pub(super) const HEADLESS_FORBIDDEN: &[&str] = &["render", "audio", "platform"];
 
@@ -44,7 +43,7 @@ pub(super) fn rank(module: &str) -> Option<u8> {
 
 pub(super) fn import_offenders(source: &str, importer_rank: u8) -> Vec<String> {
     let mut offenders = Vec::new();
-    for module in imported_modules(&tokenize(&strip_comments(source))) {
+    for module in imported_modules(&tokenize(&blank_comments_and_literals(source))) {
         let allowed = matches!(rank(&module), Some(imported) if imported <= importer_rank);
         if !allowed {
             push_unique(&mut offenders, module);
@@ -56,7 +55,7 @@ pub(super) fn import_offenders(source: &str, importer_rank: u8) -> Vec<String> {
 pub(super) fn headless_offenders(importer: &str, source: &str) -> Vec<String> {
     let mut offenders = Vec::new();
     if HEADLESS.contains(&importer) {
-        for module in imported_modules(&tokenize(&strip_comments(source))) {
+        for module in imported_modules(&tokenize(&blank_comments_and_literals(source))) {
             if HEADLESS_FORBIDDEN.contains(&module.as_str()) {
                 push_unique(&mut offenders, module);
             }
@@ -150,7 +149,7 @@ fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
 }
 
 fn declared_modules(source: &str) -> Vec<String> {
-    let tokens = tokenize(&strip_comments(source));
+    let tokens = tokenize(&blank_comments_and_literals(source));
     let mut names = Vec::new();
     let mut index = 0;
     while index + 2 < tokens.len() {
@@ -245,7 +244,6 @@ fn item_module(tokens: &[Tok], start: usize) -> (Option<String>, usize) {
     (module, index)
 }
 
-/// `crate::name` anywhere outside a `use` item: a type, a call or a macro path.
 fn is_crate_path(tokens: &[Tok], index: usize) -> bool {
     tokens
         .get(index)
@@ -321,9 +319,7 @@ fn is_ident_continue(current: char) -> bool {
     current.is_ascii_alphanumeric() || current == '_'
 }
 
-/// Replaces comments (nested block comments included) and string, raw string and
-/// char literals with a space, so text inside them is never read as code.
-fn strip_comments(source: &str) -> String {
+fn blank_comments_and_literals(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut stripped = Vec::with_capacity(bytes.len());
     let mut index = 0;

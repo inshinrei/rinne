@@ -14,7 +14,6 @@ pub struct Handle<T> {
 }
 
 impl<T> Handle<T> {
-    /// A handle that is never a live slot. Its index is `u32::MAX`.
     pub const NONE: Self = Self {
         index: u32::MAX,
         generation: 0,
