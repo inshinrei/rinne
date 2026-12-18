@@ -19,6 +19,7 @@ fn run(config: Option<&Path>, rust_log: Option<&str>, cwd: Option<&Path>) -> Out
     cmd.env_remove("RUST_LOG");
     cmd.env_remove("RINNE_CONFIG");
     cmd.env("RINNE_SMOKE", "1");
+    cmd.env("RINNE_INPUT", scratch("input").join("input.ron"));
     if let Some(path) = config {
         cmd.env("RINNE_CONFIG", path);
     }
@@ -64,7 +65,8 @@ fn config_is_beside_the_executable_not_the_working_directory() {
     cmd.current_dir(&cwd)
         .env_remove("RUST_LOG")
         .env_remove("RINNE_CONFIG")
-        .env("RINNE_SMOKE", "1");
+        .env("RINNE_SMOKE", "1")
+        .env("RINNE_INPUT", root.join("input.ron"));
     let out = cmd.output().expect("run the copied binary");
     assert_ok(&out);
     assert!(!cwd.join("rinne.ron").exists());

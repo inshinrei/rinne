@@ -27,6 +27,7 @@ fn run_until(smoke: &str, config_body: Option<&str>, on_ready: impl FnOnce(u32))
     cmd.env_remove("RUST_LOG");
     cmd.env("RINNE_SMOKE", smoke);
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
+    cmd.env("RINNE_INPUT", dir.join("input.ron"));
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
     if let Some(body) = config_body {
