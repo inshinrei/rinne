@@ -67,7 +67,8 @@ impl FixedStepper {
 
     /// Runs the ticks for one frame and returns how many ran.
     ///
-    /// The first frame of a run of discarded ticks logs `dropped sim time` at warn.
+    /// The first frame of a run of discarded ticks logs `dropped sim time` at warn,
+    /// with that frame's count and the running total. `alpha` stays below 1.
     pub fn advance(&mut self, time: &mut Time, real_dt: f64) -> u32 {
         let dt = 1.0 / f64::from(time.hz);
         let real_dt = if real_dt.is_finite() && real_dt > 0.0 {
@@ -80,7 +81,7 @@ impl FixedStepper {
         time.frame = time.frame.saturating_add(1);
 
         if time.paused {
-            self.note_drop(false);
+            self.note_drop(0);
             if self.step_once {
                 self.step_once = false;
                 bump(time, dt);
@@ -100,7 +101,7 @@ impl FixedStepper {
             self.unspent_ticks = 0.0;
             self.dropped = u32::MAX;
             time.alpha = 0.0;
-            self.note_drop(true);
+            self.note_drop(u32::MAX);
             return 0;
         }
         self.unspent_ticks += added;
@@ -108,47 +109,55 @@ impl FixedStepper {
             self.unspent_ticks = 0.0;
             self.dropped = u32::MAX;
             time.alpha = 0.0;
-            self.note_drop(true);
+            self.note_drop(u32::MAX);
             return 0;
         }
 
         let mut ran = 0u32;
-        while ran < max && self.unspent_ticks >= 1.0 {
+        while ran < max {
+            self.unspent_ticks = whole_tick(self.unspent_ticks);
+            if self.unspent_ticks < 1.0 {
+                break;
+            }
             self.unspent_ticks -= 1.0;
             bump(time, dt);
             ran += 1;
         }
 
-        let mut dropped_now = false;
+        let mut discarded = 0u32;
         if self.unspent_ticks >= 1.0 {
             let extra = self.unspent_ticks.floor();
             if !extra.is_finite() {
                 self.unspent_ticks = 0.0;
                 self.dropped = u32::MAX;
+                discarded = u32::MAX;
             } else {
                 self.unspent_ticks -= extra;
-                let add = if extra >= f64::from(u32::MAX) {
+                discarded = if extra >= f64::from(u32::MAX) {
                     u32::MAX
                 } else {
                     extra as u32
                 };
-                self.dropped = self.dropped.saturating_add(add);
+                self.dropped = self.dropped.saturating_add(discarded);
             }
-            dropped_now = true;
         }
         if !self.unspent_ticks.is_finite() || self.unspent_ticks < 0.0 || self.unspent_ticks >= 1.0
         {
             self.unspent_ticks = 0.0;
         }
-        time.alpha = self.unspent_ticks as f32;
-        self.note_drop(dropped_now);
+        time.alpha = (self.unspent_ticks as f32).min(1.0f32.next_down());
+        self.note_drop(discarded);
         ran
     }
 
-    fn note_drop(&mut self, dropped: bool) {
-        if dropped {
+    fn note_drop(&mut self, discarded: u32) {
+        if discarded > 0 {
             if !self.in_burst {
-                tracing::warn!("dropped sim time");
+                tracing::warn!(
+                    dropped = discarded,
+                    total = self.dropped,
+                    "dropped sim time"
+                );
                 self.in_burst = true;
             }
         } else {
@@ -188,11 +197,21 @@ fn bump(time: &mut Time, dt: f64) {
     time.elapsed = time.tick as f64 * dt;
 }
 
+/// A fraction that rounds up to 1 as `f32` is one tick.
+fn whole_tick(unspent: f64) -> f64 {
+    if unspent < 1.0 && unspent as f32 >= 1.0 {
+        1.0
+    } else {
+        unspent
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Mutex, MutexGuard};
 
+    use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
     use tracing::{Event, Metadata, Subscriber};
 
@@ -309,6 +328,29 @@ mod tests {
         assert_eq!(time.alpha, 0.0);
     }
 
+    #[test]
+    fn frames_at_144_fps_keep_alpha_below_one() {
+        let _guard = step_lock();
+        let (mut time, mut step) = pair(120, 8);
+        for frame in 1..=144 {
+            step.advance(&mut time, 1.0 / 144.0);
+            assert!(time.alpha < 1.0, "frame {frame}");
+            assert_eq!(time.tick, frame * 120 / 144, "frame {frame}");
+        }
+        assert_eq!(time.alpha, 0.0);
+        assert_eq!(step.dropped_ticks(), 0);
+    }
+
+    #[test]
+    fn a_near_tick_past_the_cap_stays_below_one() {
+        let _guard = step_lock();
+        let (mut time, mut step) = pair(120, 8);
+        let residue = 1.0 - f64::from(2.0f32.powi(-25));
+        assert_eq!(step.advance(&mut time, (8.0 + residue) / 120.0), 8);
+        assert_eq!(step.dropped_ticks(), 0);
+        assert_eq!(time.alpha, 1.0f32.next_down());
+    }
+
     struct Warns;
 
     impl Subscriber for Warns {
@@ -332,6 +374,7 @@ mod tests {
             let meta = event.metadata();
             if *meta.level() == tracing::Level::WARN && meta.target() == "rinne::time" {
                 warn_count().fetch_add(1, Ordering::Relaxed);
+                event.record(&mut WarnFields);
             }
         }
 
@@ -345,20 +388,53 @@ mod tests {
         &COUNT
     }
 
+    fn warn_dropped() -> &'static AtomicU32 {
+        static DROPPED: AtomicU32 = AtomicU32::new(0);
+        &DROPPED
+    }
+
+    fn warn_total() -> &'static AtomicU32 {
+        static TOTAL: AtomicU32 = AtomicU32::new(0);
+        &TOTAL
+    }
+
+    struct WarnFields;
+
+    impl Visit for WarnFields {
+        fn record_u64(&mut self, field: &Field, value: u64) {
+            match field.name() {
+                "dropped" => warn_dropped().store(value as u32, Ordering::SeqCst),
+                "total" => warn_total().store(value as u32, Ordering::SeqCst),
+                _ => {}
+            }
+        }
+
+        fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
+    }
+
     #[test]
     fn a_drop_burst_warns_once() {
         let _guard = step_lock();
         warn_count().store(0, Ordering::SeqCst);
+        warn_dropped().store(0, Ordering::SeqCst);
+        warn_total().store(0, Ordering::SeqCst);
         tracing::subscriber::with_default(Warns, || {
             tracing::callsite::rebuild_interest_cache();
             let (mut time, mut step) = pair(120, 8);
             step.advance(&mut time, 1.0);
+            assert_eq!(warn_count().load(Ordering::SeqCst), 1);
+            assert_eq!(warn_dropped().load(Ordering::SeqCst), 112);
+            assert_eq!(warn_total().load(Ordering::SeqCst), 112);
             step.advance(&mut time, 1.0);
             assert_eq!(warn_count().load(Ordering::SeqCst), 1);
+            assert_eq!(warn_dropped().load(Ordering::SeqCst), 112);
+            assert_eq!(step.dropped_ticks(), 224);
             step.advance(&mut time, 1.0 / 120.0);
             assert_eq!(warn_count().load(Ordering::SeqCst), 1);
             step.advance(&mut time, 1.0);
             assert_eq!(warn_count().load(Ordering::SeqCst), 2);
+            assert_eq!(warn_dropped().load(Ordering::SeqCst), 112);
+            assert_eq!(warn_total().load(Ordering::SeqCst), 336);
         });
     }
 
