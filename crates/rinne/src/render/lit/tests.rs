@@ -1,11 +1,14 @@
+mod grid;
 mod pass;
 mod pixels;
+mod shade;
 
 use super::super::{DrawItem, GpuFactory, ModelRows, NO_SKIN, RenderFrame, model_rows};
 use super::{FrameRing, LitGpu};
 use crate::mem::Handle;
 use glam::{Quat, Vec3};
-use pixels::{cofactor_times, near, render_pixels, shade_srgb};
+use pixels::{near, render_pixels};
+use shade::{cofactor_times, shade_srgb};
 
 fn headless() -> (wgpu::Device, wgpu::Queue, GpuFactory) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -38,6 +41,61 @@ fn srgb_u8(linear: f32) -> u8 {
         1.055 * linear.powf(1.0 / 2.4) - 0.055
     };
     (encoded * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+fn linear_u8(byte: u8) -> f32 {
+    let encoded = f32::from(byte) / 255.0;
+    if encoded <= 0.04045 {
+        encoded / 12.92
+    } else {
+        ((encoded + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn closest_near(colors: &[[u8; 3]; 6], pixel: [u8; 4]) -> Option<(usize, u32)> {
+    let mut best = None;
+    for (slot, color) in colors.iter().enumerate() {
+        if !near(pixel, *color) {
+            continue;
+        }
+        let dist = pixel[..3]
+            .iter()
+            .zip(*color)
+            .map(|(got, want)| u32::from(got.abs_diff(want)))
+            .sum();
+        if best.is_none_or(|(_, best_dist)| dist < best_dist) {
+            best = Some((slot, dist));
+        }
+    }
+    best
+}
+
+fn grid_shaded(pixel: [u8; 4], face: [u8; 3]) -> bool {
+    if pixel[3] != 255 {
+        return false;
+    }
+    let mut num = 0.0;
+    let mut den = 0.0;
+    let mut got = [0.0; 3];
+    let mut want = [0.0; 3];
+    for channel in 0..3 {
+        got[channel] = linear_u8(pixel[channel]);
+        want[channel] = linear_u8(face[channel]);
+        num += got[channel] * want[channel];
+        den += want[channel] * want[channel];
+    }
+    if den <= 1.0e-6 {
+        return false;
+    }
+    let factor = num / den;
+    if !(0.78..=1.02).contains(&factor) {
+        return false;
+    }
+    let mut err = 0.0;
+    for channel in 0..3 {
+        err += (got[channel] - want[channel] * factor).abs();
+    }
+    err <= 0.04
 }
 
 fn depth_of(
@@ -285,10 +343,18 @@ fn cube_on_plane_readback_shows_sky_floor_and_cube() {
             let pixel = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
             if near(pixel, sky) {
                 sky_count += 1;
-            } else if let Some(slot) = cube.iter().position(|color| near(pixel, *color)) {
+            } else if let Some((slot, _)) = closest_near(&cube, pixel) {
+                if floor.iter().any(|color| grid_shaded(pixel, *color)) {
+                    floor_count += 1;
+                } else {
+                    cube_count += 1;
+                    seen[slot] = true;
+                }
+            } else if closest_near(&floor, pixel).is_some() {
+                floor_count += 1;
+            } else if cube.iter().any(|color| grid_shaded(pixel, *color)) {
                 cube_count += 1;
-                seen[slot] = true;
-            } else if floor.iter().any(|color| near(pixel, *color)) {
+            } else if floor.iter().any(|color| grid_shaded(pixel, *color)) {
                 floor_count += 1;
             } else {
                 other += 1;

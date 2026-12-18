@@ -50,10 +50,12 @@ fn cube_scene_shares_one_mesh_and_looks_at_the_target() {
     let floor = materials.insert(Material {
         base_color: Vec4::ZERO,
         unlit: true,
+        grid: None,
     });
     let cube = materials.insert(Material {
         base_color: Vec4::ONE,
         unlit: true,
+        grid: None,
     });
     let (camera, draws) = cube_scene(mesh, floor, cube);
     assert_eq!(draws[0].mesh, draws[1].mesh);

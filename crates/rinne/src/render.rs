@@ -51,9 +51,31 @@ pub struct MeshRenderer {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
+pub struct GridParams {
+    pub minor: f32,
+    pub major: f32,
+    pub minor_strength: f32,
+    pub major_strength: f32,
+    pub fade_start: f32,
+}
+
+impl Default for GridParams {
+    fn default() -> Self {
+        Self {
+            minor: 1.0,
+            major: 4.0,
+            minor_strength: 0.06,
+            major_strength: 0.14,
+            fade_start: 40.0,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Material {
     pub base_color: Vec4,
     pub unlit: bool,
+    pub grid: Option<GridParams>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
