@@ -1,7 +1,7 @@
 use std::mem::size_of;
 
 use glam::{Affine3A, Quat, Vec3};
-use hecs::{PreparedQuery, Without};
+use hecs::{PreparedQuery, With, Without};
 use smallvec::SmallVec;
 
 use crate::mem::MemBudgets;
@@ -18,6 +18,9 @@ type PrevQuery =
     PreparedQuery<Without<(&'static Transform, &'static mut PrevTransform), &'static Static>>;
 type DynamicQuery =
     PreparedQuery<Without<(Entity, &'static Transform, Option<&'static Parent>), &'static Static>>;
+type StaticSpawnQuery = PreparedQuery<
+    Without<With<(Entity, &'static Transform), &'static Static>, &'static GlobalTransform>,
+>;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Transform {
@@ -50,6 +53,7 @@ pub struct World {
     walk: Vec<Entity>,
     prev: PrevQuery,
     dynamic: DynamicQuery,
+    static_spawn: StaticSpawnQuery,
 }
 
 impl World {
@@ -64,6 +68,7 @@ impl World {
             walk: Vec::with_capacity(count as usize),
             prev: PreparedQuery::new(),
             dynamic: PreparedQuery::new(),
+            static_spawn: PreparedQuery::new(),
         }
     }
 
@@ -89,11 +94,10 @@ impl World {
         while cursor < self.walk.len() {
             let id = self.walk[cursor];
             cursor += 1;
-            let mut kids = SmallVec::<[Entity; 4]>::new();
-            if let Ok(children) = self.ecs.get::<&Children>(id) {
-                kids.extend_from_slice(&children.0);
+            let count = child_len(&self.ecs, id);
+            for index in 0..count {
+                self.walk.push(nth_child(&self.ecs, id, index));
             }
-            self.walk.extend_from_slice(&kids);
         }
         unlink(&mut self.ecs, entity);
         for id in self.walk.iter().copied() {
@@ -133,12 +137,27 @@ impl World {
         }
     }
 
+    /// `set_parent` is the only writer of `Parent` and `Children`.
     pub fn commands(&mut self) -> &mut hecs::CommandBuffer {
         &mut self.cmd
     }
 
+    /// Applies the command buffer, then writes a spawn global for each new `Static`.
     pub fn flush(&mut self) {
         self.cmd.run_on(&mut self.ecs);
+        self.walk.clear();
+        let World {
+            ecs,
+            walk,
+            static_spawn,
+            ..
+        } = self;
+        for (entity, _) in static_spawn.query(ecs).iter() {
+            walk.push(entity);
+        }
+        for entity in walk.iter().copied() {
+            write_static_global(ecs, entity);
+        }
     }
 }
 
@@ -207,11 +226,9 @@ pub fn propagate_transforms(world: &mut World) {
         let Ok(parent_global) = ecs.get::<&GlobalTransform>(entity).map(|global| global.0) else {
             continue;
         };
-        let mut kids = SmallVec::<[Entity; 4]>::new();
-        if let Ok(children) = ecs.get::<&Children>(entity) {
-            kids.extend_from_slice(&children.0);
-        }
-        for child in kids {
+        let count = child_len(ecs, entity);
+        for index in 0..count {
+            let child = nth_child(ecs, entity, index);
             if ecs.satisfies::<&Static>(child) {
                 walk.push(child);
                 continue;
@@ -242,6 +259,16 @@ pub fn interpolated(prev: &Transform, current: &Transform, alpha: f32) -> Transf
 
 fn affine_of(transform: &Transform) -> Affine3A {
     Affine3A::from_scale_rotation_translation(transform.scale, transform.rot, transform.pos)
+}
+
+fn child_len(ecs: &hecs::World, entity: Entity) -> usize {
+    ecs.get::<&Children>(entity)
+        .map(|children| children.0.len())
+        .unwrap_or(0)
+}
+
+fn nth_child(ecs: &hecs::World, entity: Entity, index: usize) -> Entity {
+    ecs.get::<&Children>(entity).expect("children").0[index]
 }
 
 fn copy_transform(ecs: &hecs::World, entity: Entity) -> Option<Transform> {

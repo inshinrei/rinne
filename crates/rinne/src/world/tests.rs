@@ -4,6 +4,7 @@ use super::{
     Children, Entity, GlobalTransform, Parent, PrevTransform, Static, Transform, World,
     propagate_transforms, store_prev,
 };
+use crate::diag::testing::assert_zero_alloc;
 use crate::mem::MemBudgets;
 
 fn world() -> World {
@@ -238,4 +239,49 @@ fn propagate_moves_a_dynamic_descendant_of_a_static_parent() {
         global(&world, grand),
         Affine3A::from_translation(Vec3::new(8.0, 0.0, 0.0)),
     );
+}
+
+#[test]
+fn five_children_propagate_allocates_nothing() {
+    let mut world = world();
+    let root = world.spawn((at(Vec3::ZERO),));
+    let mut kids = [Entity::DANGLING; 5];
+    for (index, child) in kids.iter_mut().enumerate() {
+        let spawned = world.spawn((at(Vec3::new(index as f32 + 1.0, 0.0, 0.0)),));
+        world.set_parent(spawned, Some(root));
+        *child = spawned;
+    }
+    {
+        let mut current = world.ecs.get::<&mut Transform>(root).expect("root");
+        current.pos = Vec3::new(10.0, 0.0, 0.0);
+    }
+    propagate_transforms(&mut world);
+    propagate_transforms(&mut world);
+    for (index, child) in kids.iter().copied().enumerate() {
+        assert_affine(
+            global(&world, child),
+            Affine3A::from_translation(Vec3::new(10.0 + index as f32 + 1.0, 0.0, 0.0)),
+        );
+    }
+    assert_zero_alloc("five children", 0, 1, || propagate_transforms(&mut world));
+    world.despawn_recursive(root);
+    assert!(!world.ecs.contains(root));
+    for child in kids {
+        assert!(!world.ecs.contains(child));
+    }
+}
+
+#[test]
+fn flush_writes_a_static_spawn_global() {
+    let mut world = world();
+    let entity = world.ecs.reserve_entity();
+    let pose = at(Vec3::new(3.0, 4.0, 0.0));
+    world.commands().insert(entity, (pose, Static));
+    assert!(world.ecs.get::<&GlobalTransform>(entity).is_err());
+    world.flush();
+    let expected = Affine3A::from_scale_rotation_translation(pose.scale, pose.rot, pose.pos);
+    assert_affine(global(&world, entity), expected);
+    propagate_transforms(&mut world);
+    assert_affine(global(&world, entity), expected);
+    assert_zero_alloc("static flush", 1, 1, || world.flush());
 }
