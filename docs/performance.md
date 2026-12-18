@@ -198,10 +198,10 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `Handle<T>` | 8 B | index u32, gen u32 |
 | `Transform` {rot: Quat, pos: Vec3, scale: Vec3} | 48 B | align 16 (Quat); rot first so padding is 8 B at the tail. Non-uniform scale is needed for unit-mesh boxes |
 | `PrevTransform` | 48 B | sim entities only; level (`Static`) entities have none |
-| `GlobalTransform` (Affine3A) | 48 B | |
+| `GlobalTransform` (Affine3A) | 64 B | glam `Affine3A` is 64 B (3 × `Vec3A` matrix + translation), asserted in R-012; 0.26 fixes 48 B |
 | `MeshRenderer` | 20 B | two handles + flag, packed |
 | `Visible` | 1 B | |
-| `DrawItem` | ≤ 72 B | model 48 + handles 16 + sort key/flags/palette base |
+| `DrawItem` | ≤ 72 B | model 48 (`ModelRows`) + handles 16 + flags/palette base 8; no stored sort key (D41, R-012 asserts 72 B) |
 | GPU per-instance transform | 48 B | three vec4 rows, not mat4 |
 | `InputFrame` | 40 B | Copy; 4.7 KiB/s recorded |
 | `MovementEvent` | ≤ 48 B | Copy |
