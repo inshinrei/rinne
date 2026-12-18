@@ -305,5 +305,4 @@ fn cycles(ecs: &hecs::World, child: Entity, parent: Entity) -> bool {
 }
 
 #[cfg(test)]
-#[path = "world_tests.rs"]
 mod tests;
