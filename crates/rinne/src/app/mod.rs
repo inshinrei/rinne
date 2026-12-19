@@ -126,6 +126,7 @@ pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
             pitch: 0.0,
         },
         captured: false,
+        #[cfg(debug_assertions)]
         feed_step: glue::initial_feed(),
     };
     event_loop.run_app(&mut app).map_err(window_error)?;
@@ -176,6 +177,7 @@ struct Loop<G: Game> {
     frame_start: Option<Instant>,
     rig: CameraRig,
     captured: bool,
+    #[cfg(debug_assertions)]
     feed_step: u8,
 }
 
@@ -248,30 +250,13 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             return;
         }
         let redraw = {
-            let Loop {
-                ctx,
-                captured,
-                feed_step,
-                ..
-            } = self;
+            let allow_focus = self.allow_focus();
+            let Loop { ctx, captured, .. } = self;
             let Some(ctx) = ctx.as_mut() else {
                 return;
             };
-            match platform::translate(&event) {
-                Some(PlatformEvent::Resized(size)) => {
-                    ctx.renderer.resize(size);
-                    ctx.window.request_redraw();
-                }
-                Some(PlatformEvent::Input(raw)) => glue::on_input(ctx, captured, &raw),
-                Some(PlatformEvent::Focus(focused)) if *feed_step == 0 => {
-                    glue::on_focus(ctx, captured, focused);
-                }
-                Some(
-                    PlatformEvent::ScaleChanged(_)
-                    | PlatformEvent::CloseRequested
-                    | PlatformEvent::Focus(_),
-                )
-                | None => {}
+            if let Some(event) = platform::translate(&event) {
+                glue::dispatch(ctx, captured, allow_focus, event);
             }
             matches!(event, WindowEvent::RedrawRequested)
         };
@@ -339,6 +324,17 @@ impl<G: Game> ApplicationHandler for Loop<G> {
 }
 
 impl<G: Game> Loop<G> {
+    fn allow_focus(&self) -> bool {
+        #[cfg(debug_assertions)]
+        {
+            self.feed_step == 0
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            true
+        }
+    }
+
     fn step_frame(&mut self) {
         let now = Instant::now();
         let Loop {
@@ -348,13 +344,16 @@ impl<G: Game> Loop<G> {
             frame_start,
             rig,
             captured,
+            #[cfg(debug_assertions)]
             feed_step,
             ..
         } = self;
         let Some(ctx) = ctx.as_mut() else {
             return;
         };
+        #[cfg(debug_assertions)]
         let fed = *feed_step;
+        #[cfg(debug_assertions)]
         if (1..=7).contains(&fed) {
             *feed_step = glue::take_feed(fed, ctx, captured);
         }
@@ -376,6 +375,7 @@ impl<G: Game> Loop<G> {
         ctx.input.finish_frame();
         propagate_transforms(&mut ctx.world);
         ctx.render_api.camera.rot = rot;
+        #[cfg(debug_assertions)]
         if (1..=7).contains(&fed) {
             glue::log_sample(fed, rig.yaw, ctx);
         }

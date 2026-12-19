@@ -20,6 +20,7 @@ fn run(smoke: &str, config_body: Option<&str>) -> Output {
     run_until(smoke, config_body, false, |_| {})
 }
 
+#[cfg(debug_assertions)]
 fn run_fed(smoke: &str) -> Output {
     run_until(smoke, None, true, |_| {})
 }
@@ -277,6 +278,7 @@ fn look_smoke_logs_the_latched_yaw() {
     assert!(yaw.abs() > 0.2, "{err}");
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn glue_smoke_checks_the_loop_look_path() {
     let out = run_fed("glue");
@@ -296,6 +298,7 @@ fn glue_smoke_checks_the_loop_look_path() {
     assert!(samples[6][2].abs() > 0.2, "{err}");
 }
 
+#[cfg(debug_assertions)]
 fn glue_samples(err: &str) -> Vec<[f64; 5]> {
     let mut out = Vec::new();
     for line in err.lines() {
@@ -332,6 +335,7 @@ fn close_logs_scale_and_size() {
     assert!(err.contains("physical_size "), "{err}");
     assert_eq!(shutdowns(&err), 1, "{err}");
     assert!(!err.contains("out of memory"), "{err}");
+    assert!(!err.contains("glue "), "{err}");
 }
 
 #[test]
