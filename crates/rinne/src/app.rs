@@ -8,11 +8,12 @@ use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
+use crate::camera::CameraRig;
 use crate::config::{ConfigError, EngineConfig};
 use crate::diag::{Counter, Diagnostics};
 use crate::input::{Input, InputFrame};
 use crate::mem::Arenas;
-use crate::platform::{self, PlatformEvent, Window};
+use crate::platform::{self, CursorMode, KeyCode, MouseButton, PlatformEvent, RawInput, Window};
 use crate::render::{Present, RenderApi, RenderError, RenderFrame, Renderer, extract};
 use crate::time::{FixedStepper, Time};
 use crate::world::{World, propagate_transforms, store_prev};
@@ -116,6 +117,11 @@ pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
         opened: false,
         stepper: FixedStepper::new(8),
         frame_start: None,
+        rig: CameraRig {
+            yaw: 0.0,
+            pitch: 0.0,
+        },
+        captured: false,
     };
     event_loop.run_app(&mut app).map_err(window_error)?;
     match app.error {
@@ -136,6 +142,20 @@ fn window_error(err: impl fmt::Display) -> RinneError {
     RinneError::Window(err.to_string())
 }
 
+fn cursor_request(captured: bool, event: &RawInput) -> Option<bool> {
+    match *event {
+        RawInput::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        } if !captured => Some(true),
+        RawInput::Key {
+            code: KeyCode::Escape,
+            pressed: true,
+        } if captured => Some(false),
+        _ => None,
+    }
+}
+
 struct Loop<G: Game> {
     config: Option<EngineConfig>,
     game: G,
@@ -145,6 +165,8 @@ struct Loop<G: Game> {
     opened: bool,
     stepper: FixedStepper,
     frame_start: Option<Instant>,
+    rig: CameraRig,
+    captured: bool,
 }
 
 impl<G: Game> ApplicationHandler for Loop<G> {
@@ -201,6 +223,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             event_loop.exit();
             return;
         }
+        self.rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
         self.ctx = Some(ctx);
     }
 
@@ -215,7 +238,8 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             return;
         }
         let redraw = {
-            let Some(ctx) = self.ctx.as_mut() else {
+            let Loop { ctx, captured, .. } = self;
+            let Some(ctx) = ctx.as_mut() else {
                 return;
             };
             match platform::translate(&event) {
@@ -223,8 +247,19 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                     ctx.renderer.resize(size);
                     ctx.window.request_redraw();
                 }
-                Some(PlatformEvent::Input(raw)) => ctx.input.handle(&raw),
-                Some(PlatformEvent::Focus(focused)) => ctx.input.set_focused(focused),
+                Some(PlatformEvent::Input(raw)) => {
+                    ctx.input.handle(&raw);
+                    if let Some(on) = cursor_request(*captured, &raw) {
+                        let mode = ctx.window.set_cursor_captured(on);
+                        *captured = mode != CursorMode::Free;
+                    }
+                }
+                Some(PlatformEvent::Focus(false)) => {
+                    ctx.input.set_focused(false);
+                    let mode = ctx.window.set_cursor_captured(false);
+                    *captured = mode != CursorMode::Free;
+                }
+                Some(PlatformEvent::Focus(true)) => ctx.input.set_focused(true),
                 Some(PlatformEvent::ScaleChanged(_) | PlatformEvent::CloseRequested) | None => {}
             }
             matches!(event, WindowEvent::RedrawRequested)
@@ -300,6 +335,8 @@ impl<G: Game> Loop<G> {
             ctx,
             stepper,
             frame_start,
+            rig,
+            captured,
             ..
         } = self;
         let Some(ctx) = ctx.as_mut() else {
@@ -309,10 +346,13 @@ impl<G: Game> Loop<G> {
             Some(start) => now.saturating_duration_since(start).as_secs_f64(),
             None => 0.0,
         };
+        if *captured {
+            rig.apply_look(ctx.input.frame_view().look_delta);
+        }
         let ticks = stepper.advance(&mut ctx.time, real_dt);
         for _ in 0..ticks {
             ctx.mem.tick.begin();
-            ctx.input_frame = ctx.input.latch(0.0, 0.0);
+            ctx.input_frame = ctx.input.latch(rig.yaw, rig.pitch);
             store_prev(&mut ctx.world);
             game.fixed_update(ctx);
             ctx.world.flush();
@@ -321,6 +361,7 @@ impl<G: Game> Loop<G> {
         game.update(ctx);
         ctx.input.finish_frame();
         propagate_transforms(&mut ctx.world);
+        ctx.render_api.camera.rot = rig.rotation();
         extract(
             &ctx.world,
             &ctx.render_api,
@@ -348,8 +389,9 @@ impl<G: Game> Loop<G> {
 
 #[cfg(test)]
 mod tests {
-    use super::requests_close;
+    use super::{cursor_request, requests_close};
     use crate::diag::{AllocTag, NoAllocGuard, thread_stats};
+    use crate::platform::{KeyCode, MouseButton, PadButton, PadEvent, RawInput};
     use winit::dpi::PhysicalSize;
     use winit::event::WindowEvent;
 
@@ -371,5 +413,57 @@ mod tests {
         assert!(requests_close(true, &close));
         assert!(!requests_close(true, &resized));
         assert!(!requests_close(true, &redraw));
+    }
+
+    #[test]
+    fn left_press_captures_only_when_free() {
+        let press = RawInput::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        };
+        assert_eq!(cursor_request(false, &press), Some(true));
+        assert_eq!(cursor_request(true, &press), None);
+    }
+
+    #[test]
+    fn escape_releases_only_when_captured() {
+        let press = RawInput::Key {
+            code: KeyCode::Escape,
+            pressed: true,
+        };
+        assert_eq!(cursor_request(true, &press), Some(false));
+        assert_eq!(cursor_request(false, &press), None);
+    }
+
+    #[test]
+    fn other_raw_input_leaves_capture_alone() {
+        let events = [
+            RawInput::MouseButton {
+                button: MouseButton::Left,
+                pressed: false,
+            },
+            RawInput::MouseButton {
+                button: MouseButton::Right,
+                pressed: true,
+            },
+            RawInput::Key {
+                code: KeyCode::Escape,
+                pressed: false,
+            },
+            RawInput::Key {
+                code: KeyCode::KeyW,
+                pressed: true,
+            },
+            RawInput::MouseDelta(glam::Vec2::new(3.0, 4.0)),
+            RawInput::Wheel(1.0),
+            RawInput::Pad(PadEvent::Button {
+                button: PadButton::South,
+                pressed: true,
+            }),
+        ];
+        for event in events {
+            assert_eq!(cursor_request(false, &event), None);
+            assert_eq!(cursor_request(true, &event), None);
+        }
     }
 }

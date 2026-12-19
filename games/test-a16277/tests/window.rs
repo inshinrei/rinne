@@ -235,6 +235,19 @@ fn platform_close(_pid: u32, title: &str, _deadline: Instant) -> Result<(), Stri
 }
 
 #[test]
+fn cursor_capture_logs_locked_or_confined() {
+    let out = run("cursor", None);
+    let err = stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
+    assert!(
+        err.contains("cursor Locked") || err.contains("cursor Confined"),
+        "{err}"
+    );
+    assert!(!err.contains("cursor Free"), "{err}");
+}
+
+#[test]
 fn close_logs_scale_and_size() {
     let out = run("1", None);
     let err = stderr(&out);
