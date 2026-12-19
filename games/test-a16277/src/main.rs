@@ -62,6 +62,7 @@ enum Smoke {
     Alloc,
     Cursor,
     Look,
+    Glue,
 }
 
 fn smoke_mode() -> Smoke {
@@ -72,6 +73,7 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "alloc" => Smoke::Alloc,
         Ok(value) if value == "cursor" => Smoke::Cursor,
         Ok(value) if value == "look" => Smoke::Look,
+        Ok(value) if value == "glue" => Smoke::Glue,
         _ => Smoke::Stay,
     }
 }
@@ -179,6 +181,15 @@ impl TestGame {
         }
         ctx.window.request_redraw();
     }
+
+    fn glue_frame(&mut self, ctx: &mut rinne::Ctx) {
+        self.frames = self.frames.saturating_add(1);
+        if self.frames >= 24 {
+            ctx.request_close();
+            return;
+        }
+        ctx.window.request_redraw();
+    }
 }
 
 fn grab_and_release(window: &mut rinne::platform::Window) {
@@ -232,6 +243,7 @@ impl rinne::Game for TestGame {
             Smoke::Surface | Smoke::Alloc => {}
             Smoke::Cursor => self.cursor_frame(ctx),
             Smoke::Look => self.look_frame(ctx),
+            Smoke::Glue => self.glue_frame(ctx),
         }
     }
 

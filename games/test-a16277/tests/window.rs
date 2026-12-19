@@ -17,15 +17,33 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 fn run(smoke: &str, config_body: Option<&str>) -> Output {
-    run_until(smoke, config_body, |_| {})
+    run_until(smoke, config_body, false, |_| {})
 }
 
-fn run_until(smoke: &str, config_body: Option<&str>, on_ready: impl FnOnce(u32)) -> Output {
+fn run_fed(smoke: &str) -> Output {
+    run_until(smoke, None, true, |_| {})
+}
+
+fn window_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+fn run_until(
+    smoke: &str,
+    config_body: Option<&str>,
+    feed: bool,
+    on_ready: impl FnOnce(u32),
+) -> Output {
+    let _one_window = window_lock();
     let mut on_ready = Some(on_ready);
     let dir = scratch(smoke);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_test-a16277"));
     cmd.env_remove("RUST_LOG");
     cmd.env("RINNE_SMOKE", smoke);
+    if feed {
+        cmd.env("RINNE_FEED", "glue");
+    }
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
     cmd.env("RINNE_INPUT", dir.join("input.ron"));
     cmd.stdout(Stdio::piped());
@@ -260,6 +278,50 @@ fn look_smoke_logs_the_latched_yaw() {
 }
 
 #[test]
+fn glue_smoke_checks_the_loop_look_path() {
+    let out = run_fed("glue");
+    let err = stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
+    let samples = glue_samples(&err);
+    assert_eq!(samples.len(), 7, "{err}");
+    let base_yaw = samples[0][1];
+    let base_fx = samples[0][3];
+    assert!((samples[1][1] - base_yaw).abs() < 0.05, "{err}");
+    let turned = samples[3][1] - base_yaw;
+    assert!((turned - 0.8).abs() < 0.05, "{err}");
+    assert!((samples[3][3] - base_fx).abs() > 0.2, "{err}");
+    assert!((samples[6][1] - samples[3][1]).abs() < 0.05, "{err}");
+    assert!(samples[6][4] > 0.0, "{err}");
+    assert!(samples[6][2].abs() > 0.2, "{err}");
+}
+
+fn glue_samples(err: &str) -> Vec<[f64; 5]> {
+    let mut out = Vec::new();
+    for line in err.lines() {
+        let Some((_, rest)) = line.split_once("glue ") else {
+            continue;
+        };
+        let mut nums = [0.0; 5];
+        let mut count = 0;
+        for token in rest.split_whitespace() {
+            if count == 5 {
+                break;
+            }
+            let Ok(value) = token.parse::<f64>() else {
+                break;
+            };
+            nums[count] = value;
+            count += 1;
+        }
+        if count == 5 {
+            out.push(nums);
+        }
+    }
+    out
+}
+
+#[test]
 fn close_logs_scale_and_size() {
     let out = run("1", None);
     let err = stderr(&out);
@@ -394,7 +456,7 @@ fn size_after(err: &str, marker: &str) -> (u32, u32) {
 fn window_manager_close_runs_shutdown_once() {
     let title = format!("rinne-close-{}-{}", std::process::id(), line!());
     let body = format!("(version: 1, window: (title: {title:?}, size: (800, 600)),)");
-    let out = run_until("stay", Some(&body), |pid| {
+    let out = run_until("stay", Some(&body), false, |pid| {
         request_platform_close(pid, &title)
     });
     let err = stderr(&out);
