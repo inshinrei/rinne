@@ -248,6 +248,18 @@ fn cursor_capture_logs_locked_or_confined() {
 }
 
 #[test]
+fn look_smoke_logs_the_latched_yaw() {
+    let out = run("look", None);
+    let err = stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
+    assert!(err.contains("look_yaw "), "{err}");
+    let yaw = finite_after(&err, "look_yaw ");
+    assert!(yaw.is_finite(), "{err}");
+    assert!(yaw.abs() > 0.2, "{err}");
+}
+
+#[test]
 fn close_logs_scale_and_size() {
     let out = run("1", None);
     let err = stderr(&out);

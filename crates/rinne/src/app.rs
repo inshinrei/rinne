@@ -142,6 +142,10 @@ fn window_error(err: impl fmt::Display) -> RinneError {
     RinneError::Window(err.to_string())
 }
 
+fn captured_after_focus(captured: bool, focused: bool) -> bool {
+    focused && captured
+}
+
 fn cursor_request(captured: bool, event: &RawInput) -> Option<bool> {
     match *event {
         RawInput::MouseButton {
@@ -254,12 +258,13 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                         *captured = mode != CursorMode::Free;
                     }
                 }
-                Some(PlatformEvent::Focus(false)) => {
-                    ctx.input.set_focused(false);
-                    let mode = ctx.window.set_cursor_captured(false);
-                    *captured = mode != CursorMode::Free;
+                Some(PlatformEvent::Focus(focused)) => {
+                    ctx.input.set_focused(focused);
+                    if !focused {
+                        ctx.window.set_cursor_captured(false);
+                    }
+                    *captured = captured_after_focus(*captured, focused);
                 }
-                Some(PlatformEvent::Focus(true)) => ctx.input.set_focused(true),
                 Some(PlatformEvent::ScaleChanged(_) | PlatformEvent::CloseRequested) | None => {}
             }
             matches!(event, WindowEvent::RedrawRequested)
@@ -346,9 +351,7 @@ impl<G: Game> Loop<G> {
             Some(start) => now.saturating_duration_since(start).as_secs_f64(),
             None => 0.0,
         };
-        if *captured {
-            rig.apply_look(ctx.input.frame_view().look_delta);
-        }
+        let rot = rig.aim(*captured, ctx.input.frame_view().look_delta);
         let ticks = stepper.advance(&mut ctx.time, real_dt);
         for _ in 0..ticks {
             ctx.mem.tick.begin();
@@ -361,7 +364,7 @@ impl<G: Game> Loop<G> {
         game.update(ctx);
         ctx.input.finish_frame();
         propagate_transforms(&mut ctx.world);
-        ctx.render_api.camera.rot = rig.rotation();
+        ctx.render_api.camera.rot = rot;
         extract(
             &ctx.world,
             &ctx.render_api,
@@ -389,7 +392,7 @@ impl<G: Game> Loop<G> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cursor_request, requests_close};
+    use super::{captured_after_focus, cursor_request, requests_close};
     use crate::diag::{AllocTag, NoAllocGuard, thread_stats};
     use crate::platform::{KeyCode, MouseButton, PadButton, PadEvent, RawInput};
     use winit::dpi::PhysicalSize;
@@ -413,6 +416,14 @@ mod tests {
         assert!(requests_close(true, &close));
         assert!(!requests_close(true, &resized));
         assert!(!requests_close(true, &redraw));
+    }
+
+    #[test]
+    fn focus_loss_clears_capture_and_focus_gain_keeps_it() {
+        assert!(!captured_after_focus(true, false));
+        assert!(!captured_after_focus(false, false));
+        assert!(captured_after_focus(true, true));
+        assert!(!captured_after_focus(false, true));
     }
 
     #[test]
