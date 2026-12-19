@@ -6,6 +6,9 @@ R-010 ships `Window` (`physical_size`, `scale_factor`, `request_physical_size`, 
 
 R-011 (main `64824d1`, PR #15) opens the window with `Fullscreen::Borderless(None)` when `WindowConfig.fullscreen` is on, and windowed otherwise. `vsync` is read by the renderer, not by platform. `Window` and `PlatformEvent` are unchanged.
 
+R-022 (main `ec5c748`, PR #22) adds `PlatformEvent::Input(RawInput)` with `RawInput::{Key { code, pressed }, MouseButton { button, pressed }, MouseDelta(Vec2), Wheel(f32), Pad(PadEvent)}`, plus `KeyCode`, `MouseButton`, `PadButton`, `Stick`, and `PadEvent`. `translate` maps key and mouse button window events (key repeats are ignored); `translate_device` maps `DeviceEvent::MouseMotion` to `MouseDelta`. `RawInput` is 12 B and `PlatformEvent` 16 B (asserted <= 16 B and <= 24 B). No cursor grab and no gilrs polling yet.
+
+R-023 adds `CursorMode` and `Window::set_cursor_captured`. Capture tries `CursorGrabMode::Locked`, then `Confined`, then returns `Free` and shows the cursor again. Success hides the cursor. The info log is `cursor Locked`, `cursor Confined`, or `cursor Free`. Release grabs `None`, shows the cursor, and does not log. On macOS, Locked succeeds and Confined returns `NotSupported`. On X11, Locked returns `NotSupported` and Confined is `XGrabPointer`.
 
 ## Types
 ```rust
@@ -19,7 +22,7 @@ impl Window {
 }
 pub enum CursorMode { Locked, Confined, Free }
 pub enum PlatformEvent { Resized((u32,u32)), ScaleChanged(f64), Focus(bool), CloseRequested, Input(RawInput) }
-pub enum RawInput { Key { code: KeyCode, pressed: bool }, MouseButton { b: MouseButton, pressed: bool },
+pub enum RawInput { Key { code: KeyCode, pressed: bool }, MouseButton { button: MouseButton, pressed: bool },
                     MouseDelta(Vec2), Wheel(f32), Pad(PadEvent) }
 ```
 

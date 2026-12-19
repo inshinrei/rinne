@@ -1,6 +1,8 @@
 # module: camera
 
-Layer L2. Depends on: world, render (CameraView), physics (spring-arm cast), character (LocomotionPose, events). Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds the feel layer (elastic lag, FOV kicks, wall-run roll, tight pull-in, impact shake), scoped by D23.** Signatures are sketches (no bodies).
+Layer L2. Depends on: world, render (CameraView), physics (spring-arm cast), character (LocomotionPose, events). Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds the feel layer (elastic lag, FOV kicks, wall-run roll, tight pull-in, impact shake), scoped by D23.** Signatures below the shipped note are still sketches.
+
+R-023 ships `CameraRig` as public `yaw` and `pitch` only. `size_of::<CameraRig>()` is 8. `from_rotation` reads `rot * -Z`. `rotation` is yaw about +Y, then pitch about +X. Yaw 0 and pitch 0 look down -Z. `apply_look` turns `0.002` radians per pixel of `frame_view().look_delta`, which already includes sensitivity and invert-y. Mouse right looks toward `forward × up`. Mouse down looks down. Pitch clamps at ±89°. `CameraMode`, the third-person orbit, and `update_camera` stay with R-024. The loop owns the one rig. It is not on `Ctx` and not a world component yet.
 
 ## Types
 ~~~rust

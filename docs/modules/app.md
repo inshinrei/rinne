@@ -8,6 +8,9 @@ R-011 (main `64824d1`, PR #15) adds `RinneError::Render(RenderError)` with `From
 
 R-013 adds `frame: RenderFrame` on `Ctx`. `run` sizes that frame from `MemBudgets.max_draw_items` and freezes the draw scratch before `Game::init`. The redraw calls `renderer.draw(&ctx.frame)`.
 
+R-022 (main `ec5c748`, PR #22) adds public `input: Input` and `input_frame: InputFrame` on `Ctx`, both default at start (`Input::default()` uses the default bindings; the test game loads `input.ron` with `Input::load_or_create` and moves it into `ctx.input` in `init`, and `RINNE_INPUT` overrides that path). Window events that translate to `PlatformEvent::Input` go to `input.handle`, `Focus` goes to `input.set_focused`, and `device_event` sends raw mouse motion through `translate_device` to `input.handle`. Each tick runs `ctx.input_frame = ctx.input.latch(0.0, 0.0)` before `store_prev` (yaw and pitch stay 0 until R-023). After `game.update`, `input.finish_frame` clears the mouse delta and wheel.
+
+R-023 keeps `CameraRig` and the capture flag on the loop. A left press while the cursor is free calls `set_cursor_captured(true)`. Escape while captured, and focus loss, call it with `false`. Focus gain does not capture again. While captured, `step_frame` applies `frame_view().look_delta` once per frame, then each tick latches that yaw and pitch. Before `extract`, `render_api.camera.rot` becomes `CameraRig::rotation()`. The eye, fov, near, and far stay put. Orbit is R-024.
 
 ## Types
 ```rust
