@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
+use winit::window::CursorGrabMode;
 
 use crate::config::WindowConfig;
 
@@ -46,9 +47,36 @@ impl Window {
         self.inner.request_redraw();
     }
 
+    pub fn set_cursor_captured(&mut self, on: bool) -> CursorMode {
+        if !on {
+            let _ = self.inner.set_cursor_grab(CursorGrabMode::None);
+            self.inner.set_cursor_visible(true);
+            return CursorMode::Free;
+        }
+        self.inner.set_cursor_visible(false);
+        if self.inner.set_cursor_grab(CursorGrabMode::Locked).is_ok() {
+            tracing::info!("cursor Locked");
+            return CursorMode::Locked;
+        }
+        if self.inner.set_cursor_grab(CursorGrabMode::Confined).is_ok() {
+            tracing::info!("cursor Confined");
+            return CursorMode::Confined;
+        }
+        self.inner.set_cursor_visible(true);
+        tracing::info!("cursor Free");
+        CursorMode::Free
+    }
+
     pub fn raw(&self) -> Arc<winit::window::Window> {
         Arc::clone(&self.inner)
     }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum CursorMode {
+    Locked,
+    Confined,
+    Free,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]

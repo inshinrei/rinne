@@ -8,14 +8,19 @@ use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
+use crate::camera::CameraRig;
 use crate::config::{ConfigError, EngineConfig};
 use crate::diag::{Counter, Diagnostics};
 use crate::input::{Input, InputFrame};
 use crate::mem::Arenas;
-use crate::platform::{self, PlatformEvent, Window};
+use crate::platform::{self, KeyCode, MouseButton, PlatformEvent, RawInput, Window};
 use crate::render::{Present, RenderApi, RenderError, RenderFrame, Renderer, extract};
 use crate::time::{FixedStepper, Time};
 use crate::world::{World, propagate_transforms, store_prev};
+
+mod glue;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug)]
 pub enum RinneError {
@@ -116,6 +121,13 @@ pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
         opened: false,
         stepper: FixedStepper::new(8),
         frame_start: None,
+        rig: CameraRig {
+            yaw: 0.0,
+            pitch: 0.0,
+        },
+        captured: false,
+        #[cfg(debug_assertions)]
+        feed_step: glue::initial_feed(),
     };
     event_loop.run_app(&mut app).map_err(window_error)?;
     match app.error {
@@ -136,6 +148,24 @@ fn window_error(err: impl fmt::Display) -> RinneError {
     RinneError::Window(err.to_string())
 }
 
+fn captured_after_focus(captured: bool, focused: bool) -> bool {
+    focused && captured
+}
+
+fn cursor_request(captured: bool, event: &RawInput) -> Option<bool> {
+    match *event {
+        RawInput::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        } if !captured => Some(true),
+        RawInput::Key {
+            code: KeyCode::Escape,
+            pressed: true,
+        } if captured => Some(false),
+        _ => None,
+    }
+}
+
 struct Loop<G: Game> {
     config: Option<EngineConfig>,
     game: G,
@@ -145,6 +175,10 @@ struct Loop<G: Game> {
     opened: bool,
     stepper: FixedStepper,
     frame_start: Option<Instant>,
+    rig: CameraRig,
+    captured: bool,
+    #[cfg(debug_assertions)]
+    feed_step: u8,
 }
 
 impl<G: Game> ApplicationHandler for Loop<G> {
@@ -201,6 +235,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             event_loop.exit();
             return;
         }
+        self.rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
         self.ctx = Some(ctx);
     }
 
@@ -215,17 +250,13 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             return;
         }
         let redraw = {
-            let Some(ctx) = self.ctx.as_mut() else {
+            let allow_focus = self.allow_focus();
+            let Loop { ctx, captured, .. } = self;
+            let Some(ctx) = ctx.as_mut() else {
                 return;
             };
-            match platform::translate(&event) {
-                Some(PlatformEvent::Resized(size)) => {
-                    ctx.renderer.resize(size);
-                    ctx.window.request_redraw();
-                }
-                Some(PlatformEvent::Input(raw)) => ctx.input.handle(&raw),
-                Some(PlatformEvent::Focus(focused)) => ctx.input.set_focused(focused),
-                Some(PlatformEvent::ScaleChanged(_) | PlatformEvent::CloseRequested) | None => {}
+            if let Some(event) = platform::translate(&event) {
+                glue::dispatch(ctx, captured, allow_focus, event);
             }
             matches!(event, WindowEvent::RedrawRequested)
         };
@@ -293,6 +324,17 @@ impl<G: Game> ApplicationHandler for Loop<G> {
 }
 
 impl<G: Game> Loop<G> {
+    fn allow_focus(&self) -> bool {
+        #[cfg(debug_assertions)]
+        {
+            self.feed_step == 0
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            true
+        }
+    }
+
     fn step_frame(&mut self) {
         let now = Instant::now();
         let Loop {
@@ -300,19 +342,30 @@ impl<G: Game> Loop<G> {
             ctx,
             stepper,
             frame_start,
+            rig,
+            captured,
+            #[cfg(debug_assertions)]
+            feed_step,
             ..
         } = self;
         let Some(ctx) = ctx.as_mut() else {
             return;
         };
+        #[cfg(debug_assertions)]
+        let fed = *feed_step;
+        #[cfg(debug_assertions)]
+        if (1..=7).contains(&fed) {
+            *feed_step = glue::take_feed(fed, ctx, captured);
+        }
         let real_dt = match frame_start.replace(now) {
             Some(start) => now.saturating_duration_since(start).as_secs_f64(),
             None => 0.0,
         };
+        let rot = rig.aim(*captured, ctx.input.frame_view().look_delta);
         let ticks = stepper.advance(&mut ctx.time, real_dt);
         for _ in 0..ticks {
             ctx.mem.tick.begin();
-            ctx.input_frame = ctx.input.latch(0.0, 0.0);
+            ctx.input_frame = ctx.input.latch(rig.yaw, rig.pitch);
             store_prev(&mut ctx.world);
             game.fixed_update(ctx);
             ctx.world.flush();
@@ -321,6 +374,11 @@ impl<G: Game> Loop<G> {
         game.update(ctx);
         ctx.input.finish_frame();
         propagate_transforms(&mut ctx.world);
+        ctx.render_api.camera.rot = rot;
+        #[cfg(debug_assertions)]
+        if (1..=7).contains(&fed) {
+            glue::log_sample(fed, rig.yaw, ctx);
+        }
         extract(
             &ctx.world,
             &ctx.render_api,
@@ -343,33 +401,5 @@ impl<G: Game> Loop<G> {
             }
         }
         event_loop.exit();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::requests_close;
-    use crate::diag::{AllocTag, NoAllocGuard, thread_stats};
-    use winit::dpi::PhysicalSize;
-    use winit::event::WindowEvent;
-
-    #[test]
-    fn close_request_is_the_only_event_that_shuts_down_and_it_allocates_nothing() {
-        let before = thread_stats(AllocTag::Ours);
-        let _probe = Vec::<u8>::with_capacity(8);
-        let after = thread_stats(AllocTag::Ours);
-        assert!(
-            after.allocs > before.allocs,
-            "CountingAlloc is not installed for this test"
-        );
-
-        let close = WindowEvent::CloseRequested;
-        let resized = WindowEvent::Resized(PhysicalSize::new(800, 600));
-        let redraw = WindowEvent::RedrawRequested;
-        let _guard = NoAllocGuard::new("window event");
-        assert!(!requests_close(false, &close));
-        assert!(requests_close(true, &close));
-        assert!(!requests_close(true, &resized));
-        assert!(!requests_close(true, &redraw));
     }
 }
