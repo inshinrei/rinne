@@ -1,3 +1,4 @@
+use std::f32::consts::{PI, TAU};
 use std::mem::size_of;
 
 use glam::{Quat, Vec2, Vec3};
@@ -28,8 +29,16 @@ impl CameraRig {
 
     pub fn apply_look(&mut self, delta: Vec2) {
         self.yaw -= delta.x * LOOK_PER_PIXEL;
+        self.yaw = (self.yaw + PI).rem_euclid(TAU) - PI;
         self.pitch -= delta.y * LOOK_PER_PIXEL;
         self.pitch = self.pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+
+    pub(crate) fn aim(&mut self, captured: bool, look: Vec2) -> Quat {
+        if captured {
+            self.apply_look(look);
+        }
+        self.rotation()
     }
 }
 
@@ -114,5 +123,49 @@ mod tests {
         rig.apply_look(Vec2::new(3000.0, 4000.0));
         assert!(rig.yaw.is_finite());
         assert_eq!(rig.pitch, -PITCH_LIMIT);
+    }
+
+    #[test]
+    fn one_pixel_still_steps_after_a_million_pixels() {
+        let mut rig = CameraRig {
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        for _ in 0..1_000_000 {
+            rig.apply_look(Vec2::new(1.0, 0.0));
+        }
+        assert!(
+            (-std::f32::consts::PI..std::f32::consts::PI).contains(&rig.yaw),
+            "{}",
+            rig.yaw
+        );
+        let before = rig.yaw;
+        rig.apply_look(Vec2::new(1.0, 0.0));
+        let step = (rig.yaw - before + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
+        assert!((step + 0.002).abs() < 1.0e-5, "{step}");
+    }
+
+    #[test]
+    fn aim_turns_only_while_captured_and_returns_that_rotation() {
+        let mut free = CameraRig {
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        let stayed = free.aim(false, Vec2::new(1.0, 1.0));
+        assert_eq!(free.yaw, 0.0);
+        assert_eq!(free.pitch, 0.0);
+        assert_eq!(stayed * Vec3::NEG_Z, Vec3::NEG_Z);
+
+        let mut held = CameraRig {
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        let turned = held.aim(true, Vec2::new(1.0, 0.0));
+        assert!((held.yaw + 0.002).abs() < 1.0e-6, "{}", held.yaw);
+        assert_eq!(held.pitch, 0.0);
+        let forward = turned * Vec3::NEG_Z;
+        assert!((forward.x - 0.002_f32.sin()).abs() < 1.0e-6, "{forward:?}");
+        assert_eq!(turned, held.rotation());
     }
 }
