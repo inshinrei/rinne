@@ -125,14 +125,18 @@ mod tests {
         assert_eq!(rig.pitch, -PITCH_LIMIT);
     }
 
-    #[test]
-    fn one_pixel_still_steps_after_a_million_pixels() {
+    fn signed_step(before: f32, after: f32) -> f32 {
+        (after - before + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI
+    }
+
+    fn yaw_after_a_million(pixels: f32) -> (f32, f32) {
         let mut rig = CameraRig {
             yaw: 0.0,
             pitch: 0.0,
         };
         for _ in 0..1_000_000 {
-            rig.apply_look(Vec2::new(1.0, 0.0));
+            rig.apply_look(Vec2::new(pixels, 0.0));
         }
         assert!(
             (-std::f32::consts::PI..std::f32::consts::PI).contains(&rig.yaw),
@@ -140,10 +144,27 @@ mod tests {
             rig.yaw
         );
         let before = rig.yaw;
-        rig.apply_look(Vec2::new(1.0, 0.0));
-        let step = (rig.yaw - before + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
-            - std::f32::consts::PI;
-        assert!((step + 0.002).abs() < 1.0e-5, "{step}");
+        rig.apply_look(Vec2::new(pixels, 0.0));
+        (before, rig.yaw)
+    }
+
+    #[test]
+    fn one_pixel_still_steps_after_a_million_pixels() {
+        let mut still = CameraRig {
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        still.apply_look(Vec2::ZERO);
+        assert_eq!(still.yaw, 0.0);
+        assert_eq!(still.pitch, 0.0);
+
+        let (before, after) = yaw_after_a_million(1.0);
+        let right = signed_step(before, after);
+        assert!((right + 0.002).abs() < 1.0e-5, "{right}");
+
+        let (before, after) = yaw_after_a_million(-1.0);
+        let left = signed_step(before, after);
+        assert!((left - 0.002).abs() < 1.0e-5, "{left}");
     }
 
     #[test]
