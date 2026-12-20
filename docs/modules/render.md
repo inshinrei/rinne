@@ -51,7 +51,7 @@ pub struct RenderFrame { pub view: CameraView, pub sun: Sun, pub ambient: Hemisp
 #[repr(C)] pub struct DrawItem { pub model: ModelRows, pub mesh: Handle<MeshData>, pub material: Handle<Material>,
                       pub flags: u32 /* bit 0 cast_shadow; bits 8..13 ao_mask (6 faces); bits 16..19 AccentKind override */, pub palette_base: u32 }   // NO_SKIN (u32::MAX) until the animation phase; 72 B = 48 + 16 + 8, locked by D41; no stored sort_key
 // GPU: one extra u32 per instance (flags) in a parallel ring (4,096 x 4 B per frame slot) so the 48 B transform row layout is unchanged.
-pub fn extract(world: &World, api: &RenderApi, alpha: f32, out: &mut RenderFrame);   // clears and refills out; D41: R-021 builds a (u64 key, u32 index) array in the frame arena, sorts it, and indexes into draws; adjacent equal (mesh, material) form one instanced run
+pub fn extract(world: &World, api: &RenderApi, alpha: f32, arena: &FrameArena, out: &mut RenderFrame);   // arena = &ctx.mem.frame, reset by mem.frame.begin(); clears and refills out; D41: R-021 builds a (u64 key, u32 index) array in the frame arena, sorts it, and indexes into draws; adjacent equal (mesh, material) form one instanced run
 
 // GPU-side per-frame data lives in persistent rings (performance.md G-2, G-3). Nothing is created per frame.
 pub struct FrameRing { buffer: wgpu::Buffer, slot_size: u64, slots: u32 /* frames in flight, 2 */, cursor: u64 }
