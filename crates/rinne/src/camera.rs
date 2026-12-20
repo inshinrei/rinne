@@ -440,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn update_camera_after_one_warmup_allocates_nothing() {
+    fn camera_after_one_warmup_allocates_nothing() {
         let before = thread_stats(AllocTag::Ours);
         let _probe = Vec::<u8>::with_capacity(8);
         let after = thread_stats(AllocTag::Ours);
@@ -453,8 +453,10 @@ mod tests {
         let target = spawn_static(&mut world, Vec3::ZERO);
         spawn_rig(&mut world, 0.0, 0.0, Some(target));
         let mut out = CameraView::default();
+        let _ = aim(&mut world, true, Vec2::ZERO);
         update_camera(&world, 0.0, &mut out);
-        let _guard = NoAllocGuard::new("update_camera");
+        let _guard = NoAllocGuard::new("camera");
+        let _ = aim(&mut world, true, Vec2::ZERO);
         update_camera(&world, 0.0, &mut out);
         assert_eq!(out.eye, Vec3::new(0.4, 1.5, 4.0));
     }
