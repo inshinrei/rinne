@@ -290,9 +290,12 @@ fn spawn_scene(ctx: &mut rinne::Ctx) -> Result<Entity, rinne::RinneError> {
     let capsule = spawn_capsule(ctx, cube_draw.material)?;
     let mut rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
     rig.target = Some(capsule);
+    rig.tp.pivot_offset.y = 1.5 - CAPSULE_CENTER_Y;
     ctx.world.spawn((rig,));
     Ok(cube_entity)
 }
+
+const CAPSULE_CENTER_Y: f32 = 0.9;
 
 fn spawn_capsule(
     ctx: &mut rinne::Ctx,
@@ -303,7 +306,7 @@ fn spawn_capsule(
         .upload_mesh(primitives::capsule(0.35, 1.1, 12))?;
     let pose = Transform {
         rot: Quat::IDENTITY,
-        pos: Vec3::new(0.0, 0.9, 0.0),
+        pos: Vec3::new(0.0, CAPSULE_CENTER_Y, 0.0),
         scale: Vec3::ONE,
     };
     Ok(ctx.world.spawn((
