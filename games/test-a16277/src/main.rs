@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use glam::{Affine3A, Quat, Vec3};
+use rinne::camera::CameraRig;
 use rinne::config::EngineConfig;
 use rinne::input::Input;
-use rinne::render::MeshRenderer;
+use rinne::render::{MeshRenderer, primitives};
 use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
 
 #[cfg(feature = "alloc-count")]
@@ -213,7 +214,7 @@ impl rinne::Game for TestGame {
         let (w, h) = ctx.window.physical_size();
         tracing::info!("physical_size {w}x{h}");
         ctx.renderer.show_cube_on_plane(&mut ctx.frame)?;
-        self.cube = Some(spawn_scene(ctx));
+        self.cube = Some(spawn_scene(ctx)?);
         ctx.renderer.take_creations();
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;
@@ -253,7 +254,7 @@ impl rinne::Game for TestGame {
     }
 }
 
-fn spawn_scene(ctx: &mut rinne::Ctx) -> Entity {
+fn spawn_scene(ctx: &mut rinne::Ctx) -> Result<Entity, rinne::RinneError> {
     let floor_draw = ctx.frame.draws.as_slice()[0];
     let cube_draw = ctx.frame.draws.as_slice()[1];
     let floor = Transform {
@@ -263,7 +264,7 @@ fn spawn_scene(ctx: &mut rinne::Ctx) -> Entity {
     };
     let cube = Transform {
         rot: Quat::IDENTITY,
-        pos: Vec3::new(0.0, 0.5, 0.0),
+        pos: Vec3::new(2.0, 0.5, 0.0),
         scale: Vec3::ONE,
     };
     ctx.world.spawn((
@@ -276,7 +277,7 @@ fn spawn_scene(ctx: &mut rinne::Ctx) -> Entity {
         },
         Static,
     ));
-    ctx.world.spawn((
+    let cube_entity = ctx.world.spawn((
         cube,
         PrevTransform(cube),
         GlobalTransform(affine(cube)),
@@ -285,7 +286,36 @@ fn spawn_scene(ctx: &mut rinne::Ctx) -> Entity {
             material: cube_draw.material,
             cast_shadow: false,
         },
-    ))
+    ));
+    let capsule = spawn_capsule(ctx, cube_draw.material)?;
+    let mut rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
+    rig.target = Some(capsule);
+    ctx.world.spawn((rig,));
+    Ok(cube_entity)
+}
+
+fn spawn_capsule(
+    ctx: &mut rinne::Ctx,
+    material: rinne::mem::Handle<rinne::render::Material>,
+) -> Result<Entity, rinne::RinneError> {
+    let mesh = ctx
+        .renderer
+        .upload_mesh(primitives::capsule(0.35, 1.1, 12))?;
+    let pose = Transform {
+        rot: Quat::IDENTITY,
+        pos: Vec3::new(0.0, 0.9, 0.0),
+        scale: Vec3::ONE,
+    };
+    Ok(ctx.world.spawn((
+        pose,
+        GlobalTransform(affine(pose)),
+        MeshRenderer {
+            mesh,
+            material,
+            cast_shadow: false,
+        },
+        Static,
+    )))
 }
 
 fn affine(transform: Transform) -> Affine3A {
