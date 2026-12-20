@@ -338,6 +338,11 @@ impl Renderer {
             .show_cube_on_plane(&mut self.factory, &self.device, &self.queue, frame)
     }
 
+    pub fn upload_mesh(&mut self, mesh: MeshData) -> Result<Handle<MeshData>, RenderError> {
+        self.lit
+            .upload_mesh(&mut self.factory, &self.device, &self.queue, mesh)
+    }
+
     pub fn present_mode_name(&self) -> &'static str {
         match self.config.present_mode {
             wgpu::PresentMode::AutoVsync => "AutoVsync",

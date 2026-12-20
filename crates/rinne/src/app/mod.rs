@@ -8,7 +8,7 @@ use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
-use crate::camera::CameraRig;
+use crate::camera::{aim, ensure, update_camera};
 use crate::config::{ConfigError, EngineConfig};
 use crate::diag::{Counter, Diagnostics};
 use crate::input::{Input, InputFrame};
@@ -121,10 +121,6 @@ pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
         opened: false,
         stepper: FixedStepper::new(8),
         frame_start: None,
-        rig: CameraRig {
-            yaw: 0.0,
-            pitch: 0.0,
-        },
         captured: false,
         #[cfg(debug_assertions)]
         feed_step: glue::initial_feed(),
@@ -175,7 +171,6 @@ struct Loop<G: Game> {
     opened: bool,
     stepper: FixedStepper,
     frame_start: Option<Instant>,
-    rig: CameraRig,
     captured: bool,
     #[cfg(debug_assertions)]
     feed_step: u8,
@@ -235,7 +230,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             event_loop.exit();
             return;
         }
-        self.rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
+        ensure(&mut ctx.world, ctx.render_api.camera.rot);
         self.ctx = Some(ctx);
     }
 
@@ -342,7 +337,6 @@ impl<G: Game> Loop<G> {
             ctx,
             stepper,
             frame_start,
-            rig,
             captured,
             #[cfg(debug_assertions)]
             feed_step,
@@ -361,11 +355,12 @@ impl<G: Game> Loop<G> {
             Some(start) => now.saturating_duration_since(start).as_secs_f64(),
             None => 0.0,
         };
-        let rot = rig.aim(*captured, ctx.input.frame_view().look_delta);
+        let look = ctx.input.frame_view().look_delta;
+        let (yaw, pitch) = aim(&mut ctx.world, *captured, look);
         let ticks = stepper.advance(&mut ctx.time, real_dt);
         for _ in 0..ticks {
             ctx.mem.tick.begin();
-            ctx.input_frame = ctx.input.latch(rig.yaw, rig.pitch);
+            ctx.input_frame = ctx.input.latch(yaw, pitch);
             store_prev(&mut ctx.world);
             game.fixed_update(ctx);
             ctx.world.flush();
@@ -374,10 +369,10 @@ impl<G: Game> Loop<G> {
         game.update(ctx);
         ctx.input.finish_frame();
         propagate_transforms(&mut ctx.world);
-        ctx.render_api.camera.rot = rot;
+        update_camera(&ctx.world, ctx.time.alpha, &mut ctx.render_api.camera);
         #[cfg(debug_assertions)]
         if (1..=7).contains(&fed) {
-            glue::log_sample(fed, rig.yaw, ctx);
+            glue::log_sample(fed, yaw, ctx);
         }
         extract(
             &ctx.world,
