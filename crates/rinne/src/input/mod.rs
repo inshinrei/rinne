@@ -152,6 +152,10 @@ impl ActionSet {
     pub const fn contains(self, action: Action) -> bool {
         self.0 & (1_u32 << (action as u32)) != 0
     }
+    #[cfg(all(test, feature = "parkour"))]
+    pub(crate) const fn with(self, action: Action) -> Self {
+        Self(self.0 | (1_u32 << (action as u32)))
+    }
 }
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct InputFrame {
