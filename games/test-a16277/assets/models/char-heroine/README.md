@@ -1,28 +1,23 @@
 # char-heroine
 
-`char-heroine.glb` is the rigged char-heroine model for the test game, rebuilt from scratch with the reproducible Baku (headless Blender 5.3.0) pipeline. char-heroine is a separate model from char-tsubame, the playable protagonist (see `docs/character-model.md`). It is not the player model: `games/test-a16277/assets/characters/player.glb` (path from the repo root) waits for char-tsubame.
+Production heroine character model for `games/test-a16277` (Rinne 0.5, D34 high-detail target).
 
-Textures are embedded in the GLB, so there are no separate texture files.
+## File
+- `games/test-a16277/assets/models/char-heroine/char-heroine.glb` (Git LFS, `8,176,300` bytes / `7.80 MiB`, MD5 `d7347cd20b123d3d68149bd072f0b5f1`)
 
-## Specs
-
-- Format: glTF 2.0 binary (`.glb`), no extensions (`extensionsUsed: []`, no meshopt or Draco).
-- Axes and units: Y-up, faces −Z, metres. The feet centre is at the origin (`[0.0, 0.0]`, lowest Y `0.0`).
-- Height: `1.8000 m` in bind pose.
-- Triangles: `166,272` (`133,264` `body` + `33,008` `hair_cards`; no LOD0 triangle cap, D38).
-- File size: `8,176,420` bytes (md5 `38b29a5dbfc9c48324e0428bb4551220`).
-- Materials: 2.
-  - `body`: opaque (`alphaMode` OPAQUE), with an embedded `2048×2048` PNG base-colour atlas.
-  - `hair_cards`: alpha-cutout (`alphaMode` MASK, `alphaCutoff` 0.48), two-sided, with an embedded `1024×1024` RGBA PNG texture.
-- `TANGENT` and `TEXCOORD_0` are present on all 2 primitives.
-- Normal map: none yet. `normalTexture` is absent on both materials (`body` and `hair_cards`). `TANGENT` is exported on all 2 primitives, ready for a future tangent-space normal map baked in MikkTSpace, PNG, at most 2048², per `docs/character-model.md` §2 (N-E02). The normal map is deferred to visual polish.
-- Skin: 1 skin with 58 joints (`root`, `hips`, `spine`, `spine1`, `chest`, `neck`, `head`, `eye.L/R`, `hair_back`, `hair_side.L/R`, L/R arms + 5×3 fingers, L/R legs + feet + toes).
-- Weights: at most 4 per vertex, normalised (`sum = 1.0`); 0 unweighted vertices.
-- Mesh health: 0 degenerate triangles, 0 non-manifold fan edges (>2 faces after weld), 0 `gltf-validator` errors.
-- Animations: none in this file.
-
-## Known issues
-
-- Normal map is not baked yet (`normalTexture` absent; `TANGENT` ready).
-- Hair has 3 helper bones (`hair_back`, `hair_side.L/R`), but no spring-bone physics chains or collider nodes yet (`docs/character-model.md` §2.1).
-- Fine close-up organic polish (skin micro-shading, ear/hand sculpt detail) is deferred to a future polish pass.
+## Technical Specs (N-E02 & `docs/character-model.md` §2 / §4)
+- **Format:** glTF 2.0 binary (`.glb`), Y-up, metres, facing `-Z`. `extensionsUsed` is omitted (no meshopt or Draco compression).
+- **Scale & Origin:** Height `1.8000 m`, soles centred on `(0, 0, 0)` (`lowest_y = 0.0`), `root` joint node translation at `[0, 0, 0]`.
+- **Geometry:** `166,272` triangles total (`133,264` `body` + `33,008` `hair_cards`), `0` degenerate faces, `0` non-manifold welded fan edges. All primitives carry `POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `JOINTS_0`, `WEIGHTS_0`.
+- **Materials (2):**
+  - `body`: `OPAQUE`, single-sided (`doubleSided: false` / omitted), `2048×2048` PNG `baseColorTexture`, `roughness = 0.65`, `metallic = 0.0`.
+  - `hair_cards`: `MASK` (`alphaCutoff = 0.48`), `doubleSided: true`, `1024×1024` PNG `baseColorTexture` with alpha cutout, `roughness = 0.46`, `metallic = 0.0`.
+  - *Note on normals:* No `normalTexture` is bound in this pass; `TANGENT` attributes are exported on both primitives so a MikkTSpace normal map (≤ 2048²) can be added without re-exporting geometry.
+- **Skeleton & Skinning (`docs/character-model.md` §2):**
+  - 1 skin, **58 joints** (≤ 128 budget), snake_case `_l`/`_r` naming:
+    - **23 core bones:** `root`, `pelvis`, `spine_01`, `spine_02`, `spine_03`, `neck`, `head`, `clavicle_l/r`, `upperarm_l/r`, `lowerarm_l/r`, `hand_l/r`, `thigh_l/r`, `calf_l/r`, `foot_l/r`, `ball_l/r`.
+    - **5 required sockets:** `hand_ik_l`, `hand_ik_r`, `foot_ik_l`, `foot_ik_r`, `head_socket`.
+    - **30 finger bones:** `thumb/index/middle/ring/pinky_01..03_l/r`.
+  - Hair cards and eyes are weighted rigidly to `head` per §2 until R-160 spring-bone chains are authored.
+  - `0` unweighted vertices, max 4 influences per vertex, normalized weight sum `1.0–1.0`.
+- **Validation (`gltf-validator`):** **0 errors, 0 warnings, 2 infos** (`UNUSED_MESH_TANGENT` on the 2 primitives without `normalTexture`).
