@@ -83,3 +83,59 @@ fn other_raw_input_leaves_capture_alone() {
         assert_eq!(cursor_request(true, &event), None);
     }
 }
+
+fn pose(pos: glam::Vec3) -> crate::world::Transform {
+    crate::world::Transform {
+        rot: glam::Quat::IDENTITY,
+        pos,
+        scale: glam::Vec3::ONE,
+    }
+}
+
+#[test]
+fn frame_camera_uses_the_frame_alpha() {
+    let budgets = crate::mem::MemBudgets {
+        max_entities: 32,
+        ..crate::mem::MemBudgets::default()
+    };
+    let mut world = crate::world::World::with_capacity(&budgets);
+    let target = world.spawn((
+        pose(glam::Vec3::new(10.0, 0.0, 0.0)),
+        crate::world::PrevTransform(pose(glam::Vec3::ZERO)),
+    ));
+    let mut rig = crate::camera::CameraRig::new(0.0, 0.0);
+    rig.target = Some(target);
+    world.spawn((rig,));
+    let mut time = crate::time::Time::new(120);
+    time.alpha = 0.5;
+    let mut camera = crate::render::CameraView::default();
+    super::frame_camera(&mut world, &time, &mut camera);
+    assert_eq!(camera.eye, glam::Vec3::new(5.4, 1.5, 4.0));
+}
+
+#[test]
+fn frame_camera_propagates_before_it_reads_the_eye() {
+    let budgets = crate::mem::MemBudgets {
+        max_entities: 32,
+        ..crate::mem::MemBudgets::default()
+    };
+    let mut world = crate::world::World::with_capacity(&budgets);
+    let parent = world.spawn((pose(glam::Vec3::ZERO), crate::world::Static));
+    let child = world.spawn((
+        pose(glam::Vec3::new(3.0, 0.0, 0.0)),
+        crate::world::GlobalTransform(glam::Affine3A::from_translation(glam::Vec3::new(
+            100.0, 100.0, 100.0,
+        ))),
+    ));
+    world.set_parent(child, Some(parent));
+    let mut rig = crate::camera::CameraRig::new(0.0, 0.0);
+    rig.target = Some(child);
+    world.spawn((rig,));
+    let time = crate::time::Time::new(120);
+    let mut camera = crate::render::CameraView {
+        eye: glam::Vec3::new(9.0, 8.0, 7.0),
+        ..crate::render::CameraView::default()
+    };
+    super::frame_camera(&mut world, &time, &mut camera);
+    assert_eq!(camera.eye, glam::Vec3::new(3.4, 1.5, 4.0));
+}

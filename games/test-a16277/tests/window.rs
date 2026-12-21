@@ -1,3 +1,6 @@
+#[path = "window/orbit_smoke.rs"]
+mod orbit_smoke;
+
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
