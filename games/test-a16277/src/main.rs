@@ -64,6 +64,8 @@ enum Smoke {
     Cursor,
     Look,
     Glue,
+    Orbit,
+    Bare,
 }
 
 fn smoke_mode() -> Smoke {
@@ -75,6 +77,8 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "cursor" => Smoke::Cursor,
         Ok(value) if value == "look" => Smoke::Look,
         Ok(value) if value == "glue" => Smoke::Glue,
+        Ok(value) if value == "orbit" => Smoke::Orbit,
+        Ok(value) if value == "bare" => Smoke::Bare,
         _ => Smoke::Stay,
     }
 }
@@ -191,6 +195,27 @@ impl TestGame {
         }
         ctx.window.request_redraw();
     }
+
+    fn orbit_frame(&mut self, ctx: &mut rinne::Ctx) {
+        self.frames = self.frames.saturating_add(1);
+        if self.frames < 2 {
+            ctx.window.request_redraw();
+            return;
+        }
+        let eye = ctx.render_api.camera.eye;
+        tracing::info!("orbit_eye {} {} {}", eye.x, eye.y, eye.z);
+        ctx.request_close();
+    }
+
+    fn bare_frame(&mut self, ctx: &mut rinne::Ctx) {
+        self.frames = self.frames.saturating_add(1);
+        if ctx.input_frame.tick == 0 && self.frames < 180 {
+            ctx.window.request_redraw();
+            return;
+        }
+        tracing::info!("bare_yaw {}", ctx.input_frame.look_yaw);
+        ctx.request_close();
+    }
 }
 
 fn grab_and_release(window: &mut rinne::platform::Window) {
@@ -214,7 +239,7 @@ impl rinne::Game for TestGame {
         let (w, h) = ctx.window.physical_size();
         tracing::info!("physical_size {w}x{h}");
         ctx.renderer.show_cube_on_plane(&mut ctx.frame)?;
-        self.cube = Some(spawn_scene(ctx)?);
+        self.cube = Some(spawn_scene(ctx, !matches!(self.mode, Smoke::Bare))?);
         ctx.renderer.take_creations();
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;
@@ -245,6 +270,8 @@ impl rinne::Game for TestGame {
             Smoke::Cursor => self.cursor_frame(ctx),
             Smoke::Look => self.look_frame(ctx),
             Smoke::Glue => self.glue_frame(ctx),
+            Smoke::Orbit => self.orbit_frame(ctx),
+            Smoke::Bare => self.bare_frame(ctx),
         }
     }
 
@@ -254,7 +281,7 @@ impl rinne::Game for TestGame {
     }
 }
 
-fn spawn_scene(ctx: &mut rinne::Ctx) -> Result<Entity, rinne::RinneError> {
+fn spawn_scene(ctx: &mut rinne::Ctx, with_rig: bool) -> Result<Entity, rinne::RinneError> {
     let floor_draw = ctx.frame.draws.as_slice()[0];
     let cube_draw = ctx.frame.draws.as_slice()[1];
     let floor = Transform {
@@ -288,10 +315,12 @@ fn spawn_scene(ctx: &mut rinne::Ctx) -> Result<Entity, rinne::RinneError> {
         },
     ));
     let capsule = spawn_capsule(ctx, cube_draw.material)?;
-    let mut rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
-    rig.target = Some(capsule);
-    rig.tp.pivot_offset.y = 1.5 - CAPSULE_CENTER_Y;
-    ctx.world.spawn((rig,));
+    if with_rig {
+        let mut rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
+        rig.target = Some(capsule);
+        rig.tp.pivot_offset.y = 1.5 - CAPSULE_CENTER_Y;
+        ctx.world.spawn((rig,));
+    }
     Ok(cube_entity)
 }
 
