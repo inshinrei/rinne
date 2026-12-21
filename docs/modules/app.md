@@ -12,7 +12,7 @@ R-022 (main `ec5c748`, PR #22) adds public `input: Input` and `input_frame: Inpu
 
 R-023 keeps the capture flag on the loop. A left press while the cursor is free calls `set_cursor_captured(true)`. Escape while captured, and focus loss, call it with `false`. Focus gain does not capture again: the flag becomes `focused && captured`. Window input and focus go through one `PlatformEvent` dispatch. A debug build with `RINNE_FEED=glue` feeds that same dispatch: free motion does not turn, captured motion does, focus loss then focus gain leaves the cursor free. A release build does not read `RINNE_FEED`.
 
-R-024 stores `CameraRig` on the world. After `Game::init`, `ensure` spawns a rig from `render_api.camera.rot` only when `init` did not. `step_frame` calls `aim` with the capture flag and `frame_view().look_delta`, and each tick latches the returned yaw and pitch. After `propagate_transforms`, `update_camera` writes `render_api.camera.rot` and, when the rig has a target, `render_api.camera.eye`. Fov, near, and far stay put. Desktop `modules/app.md` had no spec delta beyond the R-023 shipped note. Desktop was not edited.
+R-024 stores `CameraRig` on the world. After `Game::init`, `ensure` spawns a rig from `render_api.camera.rot` only when `init` did not. `step_frame` calls `aim` with the capture flag and `frame_view().look_delta`, and each tick latches the returned yaw and pitch. `frame_camera` calls `propagate_transforms`, then `update_camera` with `Time.alpha`. That writes `render_api.camera.rot` and, when the rig has a target, `render_api.camera.eye`. Fov, near, and far stay put. Desktop `modules/app.md` had no spec delta beyond the R-023 shipped note. Desktop was not edited.
 
 ## Types
 ```rust

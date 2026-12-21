@@ -14,7 +14,7 @@ use crate::diag::{Counter, Diagnostics};
 use crate::input::{Input, InputFrame};
 use crate::mem::Arenas;
 use crate::platform::{self, KeyCode, MouseButton, PlatformEvent, RawInput, Window};
-use crate::render::{Present, RenderApi, RenderError, RenderFrame, Renderer, extract};
+use crate::render::{CameraView, Present, RenderApi, RenderError, RenderFrame, Renderer, extract};
 use crate::time::{FixedStepper, Time};
 use crate::world::{World, propagate_transforms, store_prev};
 
@@ -318,6 +318,11 @@ impl<G: Game> ApplicationHandler for Loop<G> {
     }
 }
 
+fn frame_camera(world: &mut World, time: &Time, camera: &mut CameraView) {
+    propagate_transforms(world);
+    update_camera(world, time.alpha, camera);
+}
+
 impl<G: Game> Loop<G> {
     fn allow_focus(&self) -> bool {
         #[cfg(debug_assertions)]
@@ -368,8 +373,7 @@ impl<G: Game> Loop<G> {
         ctx.mem.frame.begin();
         game.update(ctx);
         ctx.input.finish_frame();
-        propagate_transforms(&mut ctx.world);
-        update_camera(&ctx.world, ctx.time.alpha, &mut ctx.render_api.camera);
+        frame_camera(&mut ctx.world, &ctx.time, &mut ctx.render_api.camera);
         #[cfg(debug_assertions)]
         if (1..=7).contains(&fed) {
             glue::log_sample(fed, yaw, ctx);
