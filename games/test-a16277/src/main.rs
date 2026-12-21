@@ -39,6 +39,7 @@ fn main() {
     let game = TestGame {
         mode: smoke_mode(),
         frames: 0,
+        walked: 0,
         asked: false,
         resize_draw: None,
         cube: None,
@@ -53,6 +54,7 @@ fn main() {
 struct TestGame {
     mode: Smoke,
     frames: u32,
+    walked: u32,
     asked: bool,
     resize_draw: Option<u32>,
     cube: Option<Entity>,
@@ -227,7 +229,7 @@ impl TestGame {
     fn walk_frame(&mut self, ctx: &mut rinne::Ctx) {
         self.frames = self.frames.saturating_add(1);
         walk::hold_sprint(&mut ctx.input);
-        if ctx.input_frame.tick < 120 && self.frames < 600 {
+        if self.walked < 120 && self.frames < 600 {
             ctx.window.request_redraw();
             return;
         }
@@ -282,7 +284,18 @@ impl rinne::Game for TestGame {
             transform.rot = Quat::from_rotation_y(yaw) * transform.rot;
         }
         if let Some(player) = self.player {
+            let walk = matches!(self.mode, Smoke::Walk);
+            if walk && self.walked >= 120 {
+                return;
+            }
+            if walk {
+                walk::hold_sprint(&mut ctx.input);
+            }
+            let driving = walk && walk::driving(&ctx.input_frame);
             walk::step(ctx, player, CAPSULE_CENTER_Y);
+            if driving {
+                self.walked = self.walked.saturating_add(1);
+            }
         }
     }
 

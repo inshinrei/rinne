@@ -1,5 +1,7 @@
 #[path = "window/orbit_smoke.rs"]
 mod orbit_smoke;
+#[path = "window/walk_smoke.rs"]
+mod walk_smoke;
 
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};

@@ -2,7 +2,7 @@
 
 Layer L3, feature `parkour` (default on). Depends on: character (Move runtime, motor), physics, input (InputFrame), time, config. Status: APPROVED 2026-12-14 (see decisions.md); **0.4 (D22, D23): re-expressed as `Move` impls composed by `moveset!`, plus AirDash, boost pad, wall-run 0.4, rail family sketch.** Signatures below the shipped note are still sketches.
 
-R-025 ships `MoveIntent`, `GroundTun`, `Tunables { version: 1, ground }`, and `tick` for grounded movement only. `size_of::<MoveIntent>()` is 32, `GroundTun` is 28, and `Tunables` is 32. `from_input` builds the wish in the horizontal camera frame. Yaw 0 looks down -Z, and `move_axis.y` is forward. `turn_rate` and `sprint_cone` are degrees. `tick` turns facing, applies friction, then accelerates. The moveset, events, and `tick_all` below are still sketches.
+R-025 ships `MoveIntent`, `GroundTun`, `Tunables { version: 1, ground }`, and `tick` for grounded movement only. `size_of::<MoveIntent>()` is 32, `GroundTun` is 28, and `Tunables` is 32. `from_input` builds the wish in the horizontal camera frame. Yaw 0 looks down -Z, and `move_axis.y` is forward. `turn_rate` and `sprint_cone` are degrees. `tick` turns facing, applies friction, then accelerates. A non-finite or non-positive `dt` returns after pinning y. `from_input` clamps a finite wish length to 1, and a non-finite axis is idle. The moveset, events, and `tick_all` below are still sketches.
 
 A game uses this set as is, tunes it (`tuning.ron` / a profile), overrides single moves, or replaces the whole set. The spec of every move is `movement.md`.
 

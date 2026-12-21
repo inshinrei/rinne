@@ -4,7 +4,12 @@ use rinne::parkour::{GroundTun, MoveIntent, tick};
 use rinne::platform::{KeyCode, RawInput};
 use rinne::world::{Entity, Transform};
 
+pub(super) fn driving(frame: &rinne::input::InputFrame) -> bool {
+    frame.held.contains(rinne::input::Action::Sprint) && frame.move_axis.y > 0.0
+}
+
 pub(super) fn hold_sprint(input: &mut rinne::input::Input) {
+    input.set_focused(true);
     input.handle(&RawInput::Key {
         code: KeyCode::KeyW,
         pressed: true,
