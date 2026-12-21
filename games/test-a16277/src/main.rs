@@ -2,10 +2,13 @@ use std::path::PathBuf;
 
 use glam::{Affine3A, Quat, Vec3};
 use rinne::camera::CameraRig;
+use rinne::character::Character;
 use rinne::config::EngineConfig;
 use rinne::input::Input;
 use rinne::render::{MeshRenderer, primitives};
 use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
+
+mod walk;
 
 #[cfg(feature = "alloc-count")]
 #[global_allocator]
@@ -39,6 +42,7 @@ fn main() {
         asked: false,
         resize_draw: None,
         cube: None,
+        player: None,
         input: Some(input),
     };
     if let Err(err) = rinne::run(loaded.config, game) {
@@ -52,6 +56,7 @@ struct TestGame {
     asked: bool,
     resize_draw: Option<u32>,
     cube: Option<Entity>,
+    player: Option<Entity>,
     input: Option<Input>,
 }
 
@@ -66,6 +71,7 @@ enum Smoke {
     Glue,
     Orbit,
     Bare,
+    Walk,
 }
 
 fn smoke_mode() -> Smoke {
@@ -79,6 +85,7 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "glue" => Smoke::Glue,
         Ok(value) if value == "orbit" => Smoke::Orbit,
         Ok(value) if value == "bare" => Smoke::Bare,
+        Ok(value) if value == "walk" => Smoke::Walk,
         _ => Smoke::Stay,
     }
 }
@@ -216,6 +223,18 @@ impl TestGame {
         tracing::info!("bare_yaw {}", ctx.input_frame.look_yaw);
         ctx.request_close();
     }
+
+    fn walk_frame(&mut self, ctx: &mut rinne::Ctx) {
+        self.frames = self.frames.saturating_add(1);
+        walk::hold_sprint(&mut ctx.input);
+        if ctx.input_frame.tick < 120 && self.frames < 600 {
+            ctx.window.request_redraw();
+            return;
+        }
+        let (pos, speed) = walk::feet(ctx, self.player);
+        tracing::info!("walk_feet {} {} {} {}", pos.x, pos.y, pos.z, speed);
+        ctx.request_close();
+    }
 }
 
 fn grab_and_release(window: &mut rinne::platform::Window) {
@@ -234,12 +253,17 @@ impl rinne::Game for TestGame {
         if let Some(input) = self.input.take() {
             ctx.input = input;
         }
+        if matches!(self.mode, Smoke::Walk) {
+            walk::hold_sprint(&mut ctx.input);
+        }
         let scale = ctx.window.scale_factor();
         tracing::info!("scale_factor {scale}");
         let (w, h) = ctx.window.physical_size();
         tracing::info!("physical_size {w}x{h}");
         ctx.renderer.show_cube_on_plane(&mut ctx.frame)?;
-        self.cube = Some(spawn_scene(ctx, !matches!(self.mode, Smoke::Bare))?);
+        let (cube, player) = spawn_scene(ctx, !matches!(self.mode, Smoke::Bare))?;
+        self.cube = Some(cube);
+        self.player = Some(player);
         ctx.renderer.take_creations();
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;
@@ -251,14 +275,15 @@ impl rinne::Game for TestGame {
     }
 
     fn fixed_update(&mut self, ctx: &mut rinne::Ctx) {
-        let Some(cube) = self.cube else {
-            return;
-        };
-        let yaw = ctx.time.tick_dt * std::f32::consts::TAU;
-        let Ok(mut transform) = ctx.world.ecs.get::<&mut Transform>(cube) else {
-            return;
-        };
-        transform.rot = Quat::from_rotation_y(yaw) * transform.rot;
+        if let Some(cube) = self.cube
+            && let Ok(mut transform) = ctx.world.ecs.get::<&mut Transform>(cube)
+        {
+            let yaw = ctx.time.tick_dt * std::f32::consts::TAU;
+            transform.rot = Quat::from_rotation_y(yaw) * transform.rot;
+        }
+        if let Some(player) = self.player {
+            walk::step(ctx, player, CAPSULE_CENTER_Y);
+        }
     }
 
     fn update(&mut self, ctx: &mut rinne::Ctx) {
@@ -272,6 +297,7 @@ impl rinne::Game for TestGame {
             Smoke::Glue => self.glue_frame(ctx),
             Smoke::Orbit => self.orbit_frame(ctx),
             Smoke::Bare => self.bare_frame(ctx),
+            Smoke::Walk => self.walk_frame(ctx),
         }
     }
 
@@ -281,7 +307,10 @@ impl rinne::Game for TestGame {
     }
 }
 
-fn spawn_scene(ctx: &mut rinne::Ctx, with_rig: bool) -> Result<Entity, rinne::RinneError> {
+fn spawn_scene(
+    ctx: &mut rinne::Ctx,
+    with_rig: bool,
+) -> Result<(Entity, Entity), rinne::RinneError> {
     let floor_draw = ctx.frame.draws.as_slice()[0];
     let cube_draw = ctx.frame.draws.as_slice()[1];
     let floor = Transform {
@@ -315,13 +344,29 @@ fn spawn_scene(ctx: &mut rinne::Ctx, with_rig: bool) -> Result<Entity, rinne::Ri
         },
     ));
     let capsule = spawn_capsule(ctx, cube_draw.material)?;
+    let nose_pose = Transform {
+        rot: Quat::IDENTITY,
+        pos: Vec3::new(0.0, 0.15, -0.7),
+        scale: Vec3::splat(0.12),
+    };
+    let nose = ctx.world.spawn((
+        nose_pose,
+        PrevTransform(nose_pose),
+        GlobalTransform(affine(nose_pose)),
+        MeshRenderer {
+            mesh: cube_draw.mesh,
+            material: cube_draw.material,
+            cast_shadow: false,
+        },
+    ));
+    ctx.world.set_parent(nose, Some(capsule));
     if with_rig {
         let mut rig = CameraRig::from_rotation(ctx.render_api.camera.rot);
         rig.target = Some(capsule);
         rig.tp.pivot_offset.y = 1.5 - CAPSULE_CENTER_Y;
         ctx.world.spawn((rig,));
     }
-    Ok(cube_entity)
+    Ok((cube_entity, capsule))
 }
 
 const CAPSULE_CENTER_Y: f32 = 0.9;
@@ -340,13 +385,14 @@ fn spawn_capsule(
     };
     Ok(ctx.world.spawn((
         pose,
+        PrevTransform(pose),
         GlobalTransform(affine(pose)),
         MeshRenderer {
             mesh,
             material,
             cast_shadow: false,
         },
-        Static,
+        Character::default(),
     )))
 }
 
