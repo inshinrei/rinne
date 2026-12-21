@@ -1,7 +1,8 @@
 # module: character (kinematic motor + ground)
 
-Layer L3. Depends on: physics, world, time. Status: APPROVED 2026-12-14 (see decisions.md); 0.4 adds the Move runtime (D22, approved 2026-12-14, decided by Core, delegated by Ivan). Signatures are sketches (no bodies).
+Layer L3. Depends on: physics, world, time. Status: APPROVED 2026-12-14 (see decisions.md); 0.4 adds the Move runtime (D22, approved 2026-12-14, decided by Core, delegated by Ivan). Signatures below the shipped note are still sketches.
 
+R-025 ships `Character { pos, vel, facing }`. `size_of::<Character>()` is 36. `pos` is the feet. `tick` in parkour leaves `pos.y` and `vel.y` at 0. Default facing is -Z. The motor and the move runtime below are still sketches.
 
 ## Types
 ```rust
