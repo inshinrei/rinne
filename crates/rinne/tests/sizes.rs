@@ -35,7 +35,7 @@ const SIZES: &[(&str, u32)] = &[
     ("DebugLine", 32),
 ];
 
-const HOT_FILES: &[&str] = &["character.rs", "parkour.rs", "physics.rs", "render.rs"];
+const HOT_FILES: &[&str] = &["character.rs", "parkour/mod.rs", "physics.rs", "render.rs"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
