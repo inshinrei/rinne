@@ -100,7 +100,12 @@ pub fn tick(character: &mut Character, intent: &MoveIntent, ground: &GroundTun, 
         return;
     }
     let wish = planar_unit(intent.wish_dir);
-    if intent.wish_mag > 0.0 && wish != Vec3::ZERO {
+    let wish_mag = if intent.wish_mag.is_finite() {
+        intent.wish_mag.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if wish_mag > 0.0 && wish != Vec3::ZERO {
         character.facing = turn_toward(character.facing, wish, ground.turn_rate.to_radians() * dt);
     }
     if !character.facing.is_finite() || planar_unit(character.facing) == Vec3::ZERO {
@@ -114,7 +119,7 @@ pub fn tick(character: &mut Character, intent: &MoveIntent, ground: &GroundTun, 
     } else {
         ground.walk_speed
     };
-    let wishspeed = base * intent.wish_mag.max(0.0);
+    let wishspeed = base * wish_mag;
     character.vel.y = 0.0;
     apply_friction(&mut character.vel, ground, dt);
     apply_accel(&mut character.vel, wish, wishspeed, ground.accel, dt);

@@ -241,6 +241,26 @@ fn zero_wish_leaves_facing_alone() {
 }
 
 #[test]
+fn a_direct_wish_above_one_stays_on_the_table_speed() {
+    let mut fast = Character::default();
+    hold(&mut fast, &wish(Vec3::NEG_Z, 2.0, false), DT_120, 360);
+    speed_near(horizontal_speed(&fast), 4.0);
+    let mut sprint = Character::default();
+    hold(&mut sprint, &wish(Vec3::NEG_Z, 2.0, true), DT_120, 360);
+    speed_near(horizontal_speed(&sprint), 7.5);
+    let mut wild = Character::default();
+    tick(
+        &mut wild,
+        &wish(Vec3::NEG_Z, f32::INFINITY, true),
+        &GroundTun::default(),
+        DT_120,
+    );
+    assert_eq!(wild.pos, Vec3::ZERO);
+    assert_eq!(wild.vel, Vec3::ZERO);
+    assert_eq!(wild.facing, Vec3::NEG_Z);
+}
+
+#[test]
 fn a_long_axis_clamps_the_wish_to_one() {
     let intent = MoveIntent::from_input(&frame(0.0, Vec2::new(2.0, 0.0)));
     near(intent.wish_dir, Vec3::X);

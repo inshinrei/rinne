@@ -284,17 +284,16 @@ impl rinne::Game for TestGame {
             transform.rot = Quat::from_rotation_y(yaw) * transform.rot;
         }
         if let Some(player) = self.player {
-            let walk = matches!(self.mode, Smoke::Walk);
-            if walk && self.walked >= 120 {
-                return;
-            }
-            if walk {
+            if matches!(self.mode, Smoke::Walk) {
+                let decision = walk::sample(&ctx.input_frame, self.walked);
+                if !decision.step {
+                    return;
+                }
                 walk::hold_sprint(&mut ctx.input);
-            }
-            let driving = walk && walk::driving(&ctx.input_frame);
-            walk::step(ctx, player, CAPSULE_CENTER_Y);
-            if driving {
-                self.walked = self.walked.saturating_add(1);
+                walk::step(ctx, player, CAPSULE_CENTER_Y);
+                self.walked = decision.walked;
+            } else {
+                walk::step(ctx, player, CAPSULE_CENTER_Y);
             }
         }
     }
