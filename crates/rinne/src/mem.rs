@@ -273,6 +273,18 @@ impl<T> Scratch<T> {
         self.items.push(value);
     }
 
+    /// Appends `value`. Returns `false` when the scratch is frozen and full.
+    #[must_use]
+    pub fn try_push(&mut self, value: T) -> bool {
+        if let Some(limit) = self.frozen
+            && self.items.len() >= limit
+        {
+            return false;
+        }
+        self.items.push(value);
+        true
+    }
+
     pub fn freeze(&mut self) {
         self.frozen = Some(self.items.capacity());
     }

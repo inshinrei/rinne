@@ -479,10 +479,12 @@ impl std::error::Error for RenderError {
     }
 }
 
+pub mod debug;
 mod extract;
 mod factory;
 mod scene;
 
+pub use debug::{Color, DebugDraw, DebugLine};
 pub use extract::{RenderApi, extract};
 
 use factory::{GpuFactory, block_on, create_depth, surface_config};

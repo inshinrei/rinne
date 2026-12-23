@@ -4,8 +4,9 @@ use glam::{Affine3A, Vec3};
 use hecs::PreparedQuery;
 use smallvec::SmallVec;
 
+use super::debug::DebugDraw;
 use super::{CameraView, DrawItem, Hemisphere, MeshRenderer, ModelRows, NO_SKIN, SKY_FLAT, Sun};
-use crate::mem::FrameArena;
+use crate::mem::{FrameArena, MemBudgets};
 use crate::world::{
     Entity, GlobalTransform, Parent, PrevTransform, Static, Transform, Visible, World, interpolated,
 };
@@ -26,22 +27,30 @@ thread_local! {
     static DRAW: RefCell<DrawQuery> = RefCell::new(PreparedQuery::new());
 }
 
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Debug)]
 pub struct RenderApi {
     pub camera: CameraView,
     pub sun: Sun,
     pub ambient: Hemisphere,
     pub clear: Vec3,
+    pub debug: DebugDraw,
 }
 
-impl Default for RenderApi {
-    fn default() -> Self {
+impl RenderApi {
+    pub fn from_budgets(budgets: &MemBudgets) -> Self {
         Self {
             camera: CameraView::default(),
             sun: Sun::default(),
             ambient: Hemisphere::default(),
             clear: SKY_FLAT,
+            debug: DebugDraw::with_capacity(budgets.max_debug_lines as usize),
         }
+    }
+}
+
+impl Default for RenderApi {
+    fn default() -> Self {
+        Self::from_budgets(&MemBudgets::default())
     }
 }
 

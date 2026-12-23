@@ -211,6 +211,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         let diag = Diagnostics::new();
         let mut frame = RenderFrame::with_capacity(config.budgets.max_draw_items as usize);
         frame.draws.freeze();
+        let render_api = RenderApi::from_budgets(&config.budgets);
         let mut ctx = Ctx {
             config,
             window,
@@ -220,7 +221,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             diag,
             world,
             time: Time::new(120),
-            render_api: RenderApi::default(),
+            render_api,
             input: Input::default(),
             input_frame: InputFrame::default(),
             close: false,
