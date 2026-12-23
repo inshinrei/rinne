@@ -74,6 +74,7 @@ enum Smoke {
     Orbit,
     Bare,
     Walk,
+    Debug,
 }
 
 fn smoke_mode() -> Smoke {
@@ -88,6 +89,7 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "orbit" => Smoke::Orbit,
         Ok(value) if value == "bare" => Smoke::Bare,
         Ok(value) if value == "walk" => Smoke::Walk,
+        Ok(value) if value == "debug" => Smoke::Debug,
         _ => Smoke::Stay,
     }
 }
@@ -299,8 +301,10 @@ impl rinne::Game for TestGame {
     }
 
     fn update(&mut self, ctx: &mut rinne::Ctx) {
-        if let Some(player) = self.player {
-            walk::record_player(&ctx.world, &mut ctx.render_api.debug, player);
+        if let Some(player) = self.player
+            && !matches!(self.mode, Smoke::Debug)
+        {
+            walk::record_frame(ctx, player);
         }
         match self.mode {
             Smoke::Stay => ctx.window.request_redraw(),
@@ -313,6 +317,7 @@ impl rinne::Game for TestGame {
             Smoke::Orbit => self.orbit_frame(ctx),
             Smoke::Bare => self.bare_frame(ctx),
             Smoke::Walk => self.walk_frame(ctx),
+            Smoke::Debug => walk::overlay_probe(ctx, &mut self.frames),
         }
     }
 
