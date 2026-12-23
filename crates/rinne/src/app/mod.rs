@@ -279,8 +279,14 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                     }
                     let creations = ctx.renderer.take_creations();
                     ctx.diag.set(Counter::GpuCreations, creations as f64);
-                    let drops = ctx.renderer.take_overflow_drops();
-                    ctx.diag.set(Counter::OverflowDrops, drops as f64);
+                    let gpu_drops = ctx.renderer.take_overflow_drops();
+                    let cpu_drops = ctx.render_api.debug.take_drops();
+                    let line_count = ctx.render_api.debug.lines().len();
+                    ctx.diag.set(
+                        Counter::OverflowDrops,
+                        gpu_drops.saturating_add(cpu_drops) as f64,
+                    );
+                    ctx.diag.set(Counter::DebugLines, line_count as f64);
                     if present == Present::Timeout || present == Present::Outdated {
                         ctx.window.request_redraw();
                     }
@@ -361,6 +367,7 @@ impl<G: Game> Loop<G> {
             Some(start) => now.saturating_duration_since(start).as_secs_f64(),
             None => 0.0,
         };
+        ctx.render_api.debug.begin_frame(real_dt as f32);
         let look = ctx.input.frame_view().look_delta;
         let (yaw, pitch) = aim(&mut ctx.world, *captured, look);
         let ticks = stepper.advance(&mut ctx.time, real_dt);
@@ -386,6 +393,7 @@ impl<G: Game> Loop<G> {
             &ctx.mem.frame,
             &mut ctx.frame,
         );
+        crate::render::Renderer::load_lines(&mut ctx.renderer, ctx.render_api.debug.lines());
         ctx.world.flush();
     }
 

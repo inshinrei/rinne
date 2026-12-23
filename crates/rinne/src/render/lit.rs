@@ -10,7 +10,9 @@ use crate::assets::MeshData;
 use crate::diag::{AllocTag, alloc_scope};
 use crate::mem::{Handle, HandleMap, Pool};
 
+mod encode;
 mod gpu;
+mod lines;
 
 use gpu::{
     MATERIAL_UNIFORM_BYTES, create_pipeline, frame_uniform, ring, slot_bind, storage_layout,
@@ -142,6 +144,7 @@ pub struct LitGpu {
     materials: Pool<Material>,
     gpu_materials: HandleMap<Material, GpuMaterial>,
     rows: Vec<ModelRows>,
+    lines: lines::DebugLines,
     slot: u32,
     installed: bool,
 }
@@ -151,9 +154,10 @@ impl LitGpu {
         factory: &mut GpuFactory,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        max_debug_lines: u32,
     ) -> Result<Self, RenderError> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let built = build(factory, device, format);
+        let built = build(factory, device, format, max_debug_lines);
         let poll = device.poll(wgpu::PollType::wait_indefinitely());
         if let Some(err) = block_on(scope.pop()) {
             return Err(RenderError::Validation(err));
@@ -215,6 +219,7 @@ impl LitGpu {
             .uniforms
             .take_drops()
             .saturating_add(self.rings.transforms.take_drops())
+            .saturating_add(self.lines.take_drops())
     }
 
     pub fn upload_mesh(
@@ -271,74 +276,18 @@ impl LitGpu {
         })
     }
 
-    fn encode_pass(&mut self, job: FrameEncode<'_>) -> Result<(), RenderError> {
-        let FrameEncode {
-            queue,
-            encoder,
-            view,
-            depth,
-            frame,
-            aspect,
-            timestamps,
-        } = job;
-        let slot = self.slot;
-        let instances = if frame.draws.as_slice().is_empty() {
-            0
-        } else {
-            self.write_frame(queue, slot, aspect, frame)?
-        };
-        let timestamp_writes = timestamps.map(|query_set| wgpu::RenderPassTimestampWrites {
-            query_set,
-            beginning_of_pass_write_index: Some(0),
-            end_of_pass_write_index: Some(1),
-        });
-        let mut pass = wgpu_call(|| {
-            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color(frame.clear)),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            })
-        });
-        if instances > 0 {
-            self.draw_scene(&mut pass, slot, instances, frame.draws.as_slice())?;
-        }
-        wgpu_call(|| drop(pass));
-        if instances > 0 {
-            self.slot = (self.slot + 1) % SLOTS;
-        }
-        Ok(())
-    }
-
     fn write_frame(
         &mut self,
         queue: &wgpu::Queue,
         slot: u32,
         aspect: f32,
         frame: &RenderFrame,
-    ) -> Result<usize, RenderError> {
+    ) -> Result<Option<usize>, RenderError> {
         self.rings.uniforms.begin_frame(slot);
         self.rings.transforms.begin_frame(slot);
         let uniform = frame_uniform(frame, aspect);
         if self.rings.uniforms.push(queue, &[uniform]).is_none() {
-            return Ok(0);
+            return Ok(None);
         }
         self.rows.clear();
         self.rows
@@ -352,7 +301,7 @@ impl LitGpu {
                 bytes / std::mem::size_of::<ModelRows>()
             })
             .unwrap_or(0);
-        Ok(written)
+        Ok(Some(written))
     }
 
     fn draw_scene(
@@ -411,6 +360,7 @@ fn build(
     factory: &mut GpuFactory,
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
+    max_debug_lines: u32,
 ) -> Result<LitGpu, RenderError> {
     let transforms = ring(
         factory,
@@ -490,6 +440,7 @@ fn build(
         materials: Pool::with_capacity(8),
         gpu_materials: HandleMap::with_capacity(8),
         rows: Vec::with_capacity((TRANSFORM_SLOT / 48) as usize),
+        lines: lines::DebugLines::new(factory, device, &frame_layout, format, max_debug_lines),
         slot: 0,
         installed: false,
     })

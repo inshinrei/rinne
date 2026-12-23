@@ -10,8 +10,7 @@ use glam::{Quat, Vec3, Vec4};
 #[test]
 fn nearer_quad_occludes_the_farther_quad() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let mesh = gpu
         .upload_mesh(
             &mut factory,
@@ -218,8 +217,7 @@ fn rgb_abs_diff(a: &[u8], b: &[u8], stride: u32, size: u32) -> u32 {
 #[test]
 fn lit_cube_faces_differ_and_a_flipped_sun_changes_them() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let mut frame = lit_white_cube(&mut gpu, &mut factory, &device, &queue);
     let size = 64u32;
     let (bytes, stride) = render_pixels(&mut gpu, &device, &queue, &mut factory, &frame, size);
@@ -243,8 +241,7 @@ fn lit_cube_faces_differ_and_a_flipped_sun_changes_them() {
 #[test]
 fn unlit_quad_reads_back_as_its_base_color() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let mesh = gpu
         .upload_mesh(
             &mut factory,
@@ -309,8 +306,7 @@ pub(super) fn near(pixel: [u8; 4], expected: [u8; 3]) -> bool {
 #[test]
 fn grid_lines_are_one_metre_apart() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let mesh = gpu
         .upload_mesh(
             &mut factory,
@@ -385,8 +381,7 @@ fn grid_lines_are_one_metre_apart() {
 #[test]
 fn grid_is_continuous_across_adjacent_boxes() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let mesh = gpu
         .upload_mesh(
             &mut factory,
@@ -434,8 +429,7 @@ fn grid_is_continuous_across_adjacent_boxes() {
 #[test]
 fn minor_grid_fades_past_twice_fade_start() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let mesh = gpu
         .upload_mesh(
             &mut factory,
