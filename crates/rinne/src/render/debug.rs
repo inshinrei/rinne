@@ -359,6 +359,24 @@ mod tests {
     }
 
     #[test]
+    fn a_persisted_line_that_does_not_fit_still_shows_this_frame() {
+        let mut draw = DebugDraw::with_capacity(1);
+        draw.persist(10.0);
+        draw.line(Vec3::ZERO, Vec3::X, WHITE);
+        draw.enabled = false;
+        draw.begin_frame(0.0);
+        draw.enabled = true;
+        draw.persist(10.0);
+        draw.line(Vec3::ZERO, Vec3::Y, WHITE);
+        assert_eq!(draw.lines().len(), 1);
+        assert_eq!(draw.lines()[0].b, Vec3::Y);
+        assert_eq!(draw.drops(), 1);
+        draw.begin_frame(0.0);
+        assert_eq!(draw.lines().len(), 1);
+        assert_eq!(draw.lines()[0].b, Vec3::X);
+    }
+
+    #[test]
     fn disabled_draw_allocates_nothing_and_drops_nothing() {
         let mut draw = DebugDraw::with_capacity(4);
         draw.enabled = false;
