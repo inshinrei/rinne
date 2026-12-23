@@ -2,7 +2,8 @@ use glam::{Quat, Vec3};
 use rinne::character::Character;
 use rinne::parkour::{GroundTun, MoveIntent, tick};
 use rinne::platform::{KeyCode, RawInput};
-use rinne::world::{Entity, Transform};
+use rinne::render::{Color, DebugDraw, DebugLine};
+use rinne::world::{Entity, PrevTransform, Transform, World, interpolated};
 
 pub(super) struct WalkTick {
     pub step: bool,
@@ -63,6 +64,120 @@ pub(super) fn step(ctx: &mut rinne::Ctx, player: Entity, center_y: f32) {
     transform.rot = Quat::from_rotation_y((-facing.x).atan2(-facing.z));
 }
 
+pub(super) fn record_frame(ctx: &mut rinne::Ctx, player: Entity) {
+    let time = ctx.time;
+    record_at(&ctx.world, &mut ctx.render_api.debug, &time, player);
+}
+
+fn record_at(world: &World, debug: &mut DebugDraw, time: &rinne::time::Time, player: Entity) {
+    record_player(world, debug, player, time.alpha);
+}
+
+pub(super) fn prepare_probe(ctx: &mut rinne::Ctx, player: Entity) {
+    assert_eq!(
+        ctx.render_api.debug.lines().len(),
+        0,
+        "debug lines carried into the next frame"
+    );
+    ctx.time.alpha = 0.5;
+    let previous = Transform {
+        rot: Quat::IDENTITY,
+        pos: Vec3::new(0.0, 0.9, 2.0),
+        scale: Vec3::ONE,
+    };
+    let current = Transform {
+        rot: Quat::IDENTITY,
+        pos: Vec3::new(1.0, 0.9, 2.0),
+        scale: Vec3::ONE,
+    };
+    if let Ok(mut character) = ctx.world.ecs.get::<&mut Character>(player) {
+        character.pos = Vec3::new(1.0, 0.0, 2.0);
+        character.vel = Vec3::new(4.0, 0.0, 0.0);
+        character.facing = Vec3::NEG_Z;
+    }
+    if let Ok(mut transform) = ctx.world.ecs.get::<&mut Transform>(player) {
+        *transform = current;
+    }
+    if let Ok(mut transform) = ctx.world.ecs.get::<&mut PrevTransform>(player) {
+        *transform = PrevTransform(previous);
+    }
+}
+
+fn hits(lines: &[DebugLine], point: Vec3) -> bool {
+    lines
+        .iter()
+        .any(|line| (line.a - point).length() <= 1.0e-4 || (line.b - point).length() <= 1.0e-4)
+}
+
+pub(super) fn record_player(world: &World, debug: &mut DebugDraw, player: Entity, alpha: f32) {
+    let Ok(character) = world.ecs.get::<&Character>(player) else {
+        return;
+    };
+    let sim_feet = character.pos;
+    let vel = Vec3::new(character.vel.x, 0.0, character.vel.z);
+    let current = world
+        .ecs
+        .get::<&Transform>(player)
+        .ok()
+        .map(|transform| *transform);
+    let previous = world
+        .ecs
+        .get::<&PrevTransform>(player)
+        .ok()
+        .map(|transform| transform.0);
+    let center = match (current, previous) {
+        (Some(current), Some(previous)) => interpolated(&previous, &current, alpha).pos,
+        _ => sim_feet + Vec3::Y * 0.9,
+    };
+    let feet = center - Vec3::Y * 0.9;
+    debug.capsule(feet, 1.1, 0.35, Color::rgba(255, 255, 255, 255));
+    let len = vel.length();
+    if !len.is_finite() || len <= 0.0 {
+        return;
+    }
+    let dir = vel / len;
+    let origin = center;
+    let gold = Color::rgba(255, 220, 40, 255);
+    debug.ray(origin, dir, len, gold);
+    let tip = origin + dir * len;
+    let side = Vec3::new(-dir.z, 0.0, dir.x);
+    debug.line(tip, tip + (side - dir).normalize() * 0.2, gold);
+    debug.line(tip, tip + (-side - dir).normalize() * 0.2, gold);
+}
+
+pub(super) fn overlay_probe(ctx: &mut rinne::Ctx, stage: &mut u32) {
+    {
+        let wire = ctx.render_api.debug.lines();
+        assert!(hits(wire, Vec3::new(0.5, 0.0, 2.0)), "interpolated feet");
+        assert!(hits(wire, Vec3::new(4.5, 0.9, 2.0)), "velocity tip");
+    }
+    let white = Color::rgba(255, 255, 255, 255);
+    match *stage {
+        0 => {
+            *stage = 1;
+            ctx.window.request_redraw();
+        }
+        1 => {
+            let copied = ctx.diag.counters[rinne::diag::Counter::DebugLines as usize] as u32;
+            tracing::info!("debug_lines {copied}");
+            assert_eq!(copied, 68 + 3, "player wire was not uploaded");
+            let budget = ctx.config.budgets.max_debug_lines as usize;
+            let used = ctx.render_api.debug.lines().len();
+            for _ in used..budget {
+                ctx.render_api.debug.line(Vec3::ZERO, Vec3::X, white);
+            }
+            ctx.render_api.debug.line(Vec3::ZERO, Vec3::Y, white);
+            *stage = 2;
+            ctx.window.request_redraw();
+        }
+        _ => {
+            let drops = ctx.diag.counters[rinne::diag::Counter::OverflowDrops as usize] as u32;
+            tracing::info!("debug_overlay {drops}");
+            ctx.request_close();
+        }
+    }
+}
+
 pub(super) fn feet(ctx: &rinne::Ctx, player: Option<Entity>) -> (Vec3, f32) {
     player
         .and_then(|id| ctx.world.ecs.get::<&Character>(id).ok())
@@ -75,11 +190,16 @@ pub(super) fn feet(ctx: &rinne::Ctx, player: Option<Entity>) -> (Vec3, f32) {
 
 #[cfg(test)]
 mod tests {
+    use glam::{Quat, Vec3};
     use rinne::character::Character;
     use rinne::input::Input;
+    use rinne::mem::MemBudgets;
     use rinne::parkour::{GroundTun, MoveIntent, tick};
+    use rinne::render::DebugDraw;
+    use rinne::time::Time;
+    use rinne::world::{PrevTransform, Transform, World};
 
-    use super::{driving, hold_sprint, sample};
+    use super::{driving, hits, hold_sprint, record_at, record_player, sample};
 
     fn idle_frame() -> rinne::input::InputFrame {
         let mut input = Input::default();
@@ -126,5 +246,83 @@ mod tests {
         }
         let miss = (character.pos - expect.pos).length();
         assert!(miss < 1.0e-4, "{miss}");
+    }
+
+    #[test]
+    fn record_player_draws_the_capsule_and_the_velocity_arrow() {
+        let mut world = World::with_capacity(&MemBudgets::default());
+        let player = world.spawn((Character {
+            pos: Vec3::new(1.0, 0.0, 2.0),
+            vel: Vec3::new(4.0, 0.0, 0.0),
+            facing: Vec3::NEG_Z,
+        },));
+        let mut debug = DebugDraw::with_capacity(80);
+        record_player(&world, &mut debug, player, 0.0);
+        let lines = debug.lines();
+        assert!(hits(lines, Vec3::new(1.0, 0.0, 2.0)), "feet");
+        assert!(hits(lines, Vec3::new(1.0, 1.8, 2.0)), "top");
+        assert!(hits(lines, Vec3::new(5.0, 0.9, 2.0)), "arrow tip");
+    }
+
+    #[test]
+    fn record_player_follows_the_interpolated_mesh() {
+        let mut world = World::with_capacity(&MemBudgets::default());
+        let previous = Transform {
+            rot: Quat::IDENTITY,
+            pos: Vec3::new(0.0, 0.9, 2.0),
+            scale: Vec3::ONE,
+        };
+        let current = Transform {
+            rot: Quat::IDENTITY,
+            pos: Vec3::new(1.0, 0.9, 2.0),
+            scale: Vec3::ONE,
+        };
+        let player = world.spawn((
+            Character {
+                pos: Vec3::new(1.0, 0.0, 2.0),
+                vel: Vec3::new(4.0, 0.0, 0.0),
+                facing: Vec3::NEG_Z,
+            },
+            current,
+            PrevTransform(previous),
+        ));
+        let mut debug = DebugDraw::with_capacity(80);
+        record_player(&world, &mut debug, player, 0.5);
+        let lines = debug.lines();
+        assert_eq!(lines.len(), 68 + 3);
+        assert!(hits(lines, Vec3::new(0.5, 0.0, 2.0)), "feet");
+        assert!(hits(lines, Vec3::new(0.5, 1.8, 2.0)), "top");
+        assert!(hits(lines, Vec3::new(4.5, 0.9, 2.0)), "arrow tip");
+    }
+
+    #[test]
+    fn record_at_reads_the_time_alpha() {
+        let mut world = World::with_capacity(&MemBudgets::default());
+        let previous = Transform {
+            rot: Quat::IDENTITY,
+            pos: Vec3::new(0.0, 0.9, 2.0),
+            scale: Vec3::ONE,
+        };
+        let current = Transform {
+            rot: Quat::IDENTITY,
+            pos: Vec3::new(1.0, 0.9, 2.0),
+            scale: Vec3::ONE,
+        };
+        let player = world.spawn((
+            Character {
+                pos: Vec3::new(1.0, 0.0, 2.0),
+                vel: Vec3::new(4.0, 0.0, 0.0),
+                facing: Vec3::NEG_Z,
+            },
+            current,
+            PrevTransform(previous),
+        ));
+        let mut debug = DebugDraw::with_capacity(80);
+        let mut time = Time::new(60);
+        time.alpha = 0.5;
+        record_at(&world, &mut debug, &time, player);
+        let lines = debug.lines();
+        assert!(hits(lines, Vec3::new(0.5, 0.0, 2.0)), "feet");
+        assert!(hits(lines, Vec3::new(4.5, 0.9, 2.0)), "arrow tip");
     }
 }

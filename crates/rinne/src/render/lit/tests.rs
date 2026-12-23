@@ -1,4 +1,5 @@
 mod grid;
+mod lines;
 mod pass;
 mod pixels;
 mod shade;
@@ -20,6 +21,11 @@ fn headless() -> (wgpu::Device, wgpu::Queue, GpuFactory) {
         .request_device(&adapter)
         .unwrap_or_else(|err| panic!("{err}"));
     (device, queue, factory)
+}
+
+fn new_gpu(factory: &mut GpuFactory, device: &wgpu::Device) -> LitGpu {
+    LitGpu::new(factory, device, wgpu::TextureFormat::Rgba8UnormSrgb, 64)
+        .unwrap_or_else(|err| panic!("{err}"))
 }
 
 fn install_cube(
@@ -135,8 +141,7 @@ fn frame_ring_overflow_does_not_spill() {
 #[test]
 fn uniform_ring_overflow_still_encodes() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = new_gpu(&mut factory, &device);
     let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
     let buffer = factory.create_buffer(
         &device,
@@ -177,8 +182,7 @@ fn uniform_ring_overflow_still_encodes() {
 #[test]
 fn transform_overflow_draws_the_prefix() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = new_gpu(&mut factory, &device);
     let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
     let buffer = factory.create_buffer(
         &device,
@@ -219,8 +223,7 @@ fn transform_overflow_draws_the_prefix() {
 #[test]
 fn cube_on_plane_shares_one_mesh() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = new_gpu(&mut factory, &device);
     let mut frame = install_cube(&mut gpu, &mut factory, &device, &queue);
     let draws = frame.draws.as_slice();
     assert_eq!(draws.len(), 2);
@@ -243,8 +246,7 @@ fn cube_on_plane_shares_one_mesh() {
 #[test]
 fn stale_mesh_is_a_scene_error() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = new_gpu(&mut factory, &device);
     let mut frame = RenderFrame::with_capacity(1);
     frame.draws.push(DrawItem {
         model: model_rows(Quat::IDENTITY, Vec3::ONE, Vec3::ZERO),
@@ -282,8 +284,7 @@ fn stale_mesh_is_a_scene_error() {
 #[test]
 fn cube_on_plane_readback_shows_sky_floor_and_cube() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = new_gpu(&mut factory, &device);
     let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
     let sun = frame.sun;
     let ambient = frame.ambient;

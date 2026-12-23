@@ -29,7 +29,7 @@ Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds P11–P16 (D22/D23). 
 | P19 Game UI layer (D36) | R-172…R-175 (4) | HUD, title, pause, settings, confirm; gamepad focus; world markers on the dummy; after R-142 |
 | P18 Combat and AI (D37) | R-165…R-170 (6) | lock-on, NPC controllers, enemy FSMs + tokens, flow field, perches, projectiles, combat arena budget gate; milestone 2, after R-142 |
 
-**Totals (0.28): 121 tasks = 107 (through 0.19) + 9 combat (P18, R-162–R-170, D37) + 1 Rapier allocation check (R-171, D37) + 4 game UI (P19, R-172–R-175, D36).** Of the 107: 99 core (incl. R-096, R-144, R-156, R-157), 6 STRETCH (P16: 4 approved stretch, 2 deferred), 2 hair (P17: R-160 after R-142, R-161 deferred). Done: 20 (R-001–R-014 and R-020–R-025).
+**Totals (0.33): 121 tasks = 107 (through 0.19) + 9 combat (P18, R-162–R-170, D37) + 1 Rapier allocation check (R-171, D37) + 4 game UI (P19, R-172–R-175, D36).** Of the 107: 99 core (incl. R-096, R-144, R-156, R-157), 6 STRETCH (P16: 4 approved stretch, 2 deferred), 2 hair (P17: R-160 after R-142, R-161 deferred). Done: 21 (R-001–R-014, R-020–R-025, and R-030).
 
 R-176 (P9, hero skinning and shadow GPU cost on the M1) is **proposed, awaiting Ivan** and not counted in the 121.
 
@@ -214,11 +214,13 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 ## P3 — Debug, tuning, diagnostics
 
 ### R-030 Debug draw · S
+- Status: completed 2026-12-23 (pull request 27)
 - Goal: Lines, rays, spheres, capsules, axes, persist
 - API: render.md `DebugDraw`; lines.wgsl
 - Deps: R-021
 - Accept: Velocity arrow and capsule wireframe follow the player
 - Perf: `DebugDraw.lines` is a fixed-capacity `Scratch`; overflow is dropped and counted; a disabled overlay costs a branch and 0 allocs
+- Note: `DebugDraw` sits on `RenderApi`. `DebugLine` is 32 bytes (`a`, `b`, `color`, pad). The GPU vertex is 16 bytes. `lines` is a `Scratch` frozen at `MemBudgets.max_debug_lines`. `try_push` returns false at that cap and does not grow. `persist` stores later shapes until `begin_frame` ages them by the frame's real delta. A shape that fits the frame list and not the kept list still draws this frame and counts one drop. `enabled` false returns before a push. `line`, a disabled `begin_frame`, and a full `begin_frame` allocate 0. `lines.wgsl` runs in the scene pass after the meshes. Depth compare `Less` draws the line. Depth compare `Greater` blends it at 0.3 over whatever occludes it. Neither pass writes depth. The line ring is 2 slots of `max_debug_lines` × 2 × 16 bytes, created through `GpuFactory` before the creation count resets. An empty list skips the draw. `Counter::DebugLines` is the count `load_lines` copied. CPU drops add into `Counter::OverflowDrops`. The test game records a white capsule, radius 0.35 and cylinder length 1.1, on the interpolated mesh. The mesh center is the previous pose lerped to the current pose by `Time.alpha`, and the feet are that center minus 0.9 on Y. A gold arrow of the horizontal velocity starts at that center. The recorder is that unparented dynamic player. A missing `Transform` or `PrevTransform` uses the character feet plus 0.9 on Y and does not follow a parent chain. Extract places a parented entity through its parents. Extract also skips interpolation for a `Static` entity in that chain, while this recorder interpolates a `Static` entity that has `PrevTransform`. Parkour does not import render. A 64² readback shows a green line on the sky and a red line at 30% over the cube. Desktop `modules/render.md` differed by one `proposals/` link, which was not copied. `modules/app.md`, `modules/diagnostics.md`, `modules/mem.md`, and `performance.md` matched. The pack banner is `Totals (0.33)`. Desktop was not edited. The overview done count is 21.
 
 ### R-031 egui overlay + stats · M
 - Goal: egui-wgpu integration, Stats + Character + Time panels. Use the wgpu 30 pinned in R-011. Do not add a second wgpu.

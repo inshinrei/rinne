@@ -103,8 +103,7 @@ fn opaque_pass_time_at_1440p() {
         ..Default::default()
     }))
     .unwrap_or_else(|err| panic!("{err}"));
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let frame = install_cube(&mut gpu, &mut factory, &device, &queue);
     let mut empty = RenderFrame::with_capacity(0);
     empty.view = frame.view;

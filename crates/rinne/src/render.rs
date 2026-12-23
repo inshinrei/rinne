@@ -207,15 +207,15 @@ impl Renderer {
         let (device, queue) = factory.request_device(&adapter)?;
         let size = window.physical_size();
         let config = surface_config(&surface, &adapter, size, cfg.window.vsync)?;
-        let mut depth = None;
-        let mut depth_view = None;
+        let (mut depth, mut depth_view) = (None, None);
         if size.0 != 0 && size.1 != 0 {
             factory.configure(&surface, &device, &config);
             let (texture, view) = create_depth(&mut factory, &device, size.0, size.1);
             depth = Some(texture);
             depth_view = Some(view);
         }
-        let lit = lit::LitGpu::new(&mut factory, &device, config.format)?;
+        let line_budget = cfg.budgets.max_debug_lines;
+        let lit = lit::LitGpu::new(&mut factory, &device, config.format, line_budget)?;
         factory.creations = 0;
         Ok(Self {
             device,
@@ -479,10 +479,12 @@ impl std::error::Error for RenderError {
     }
 }
 
+pub mod debug;
 mod extract;
 mod factory;
 mod scene;
 
+pub use debug::{Color, DebugDraw, DebugLine};
 pub use extract::{RenderApi, extract};
 
 use factory::{GpuFactory, block_on, create_depth, surface_config};

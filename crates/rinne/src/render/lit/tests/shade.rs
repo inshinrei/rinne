@@ -1,5 +1,4 @@
 use super::super::super::{DrawItem, Hemisphere, ModelRows, NO_SKIN, RenderFrame, Sun, model_rows};
-use super::super::LitGpu;
 use super::pixels::{near, render_pixels};
 use super::{headless, srgb_u8};
 use crate::assets::MeshData;
@@ -97,8 +96,7 @@ fn tilted_face() -> (MeshData, ModelRows, Vec3) {
 #[test]
 fn tilted_scaled_face_matches_the_cofactor_shade() {
     let (device, queue, mut factory) = headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let (mesh_data, model, local_n) = tilted_face();
     let mesh = gpu
         .upload_mesh(&mut factory, &device, &queue, mesh_data)

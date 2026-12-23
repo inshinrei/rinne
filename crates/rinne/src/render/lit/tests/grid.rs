@@ -208,8 +208,7 @@ pub(super) fn push_box(
 #[test]
 fn default_grid_darkens_minor_and_major_lines() {
     let (device, queue, mut factory) = super::headless();
-    let mut gpu = LitGpu::new(&mut factory, &device, wgpu::TextureFormat::Rgba8UnormSrgb)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let mut gpu = super::new_gpu(&mut factory, &device);
     let mesh = gpu
         .upload_mesh(
             &mut factory,

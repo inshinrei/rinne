@@ -1,3 +1,5 @@
+#[path = "window/debug_smoke.rs"]
+mod debug_smoke;
 #[path = "window/orbit_smoke.rs"]
 mod orbit_smoke;
 #[path = "window/walk_smoke.rs"]
