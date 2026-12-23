@@ -281,7 +281,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                     ctx.diag.set(Counter::GpuCreations, creations as f64);
                     let gpu_drops = ctx.renderer.take_overflow_drops();
                     let cpu_drops = ctx.render_api.debug.take_drops();
-                    let line_count = ctx.render_api.debug.lines().len();
+                    let line_count = ctx.renderer.debug_line_count();
                     ctx.diag.set(
                         Counter::OverflowDrops,
                         gpu_drops.saturating_add(cpu_drops) as f64,

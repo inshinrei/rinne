@@ -301,9 +301,10 @@ impl rinne::Game for TestGame {
     }
 
     fn update(&mut self, ctx: &mut rinne::Ctx) {
-        if let Some(player) = self.player
-            && !matches!(self.mode, Smoke::Debug)
-        {
+        if let Some(player) = self.player {
+            if matches!(self.mode, Smoke::Debug) {
+                walk::prepare_probe(ctx, player);
+            }
             walk::record_frame(ctx, player);
         }
         match self.mode {

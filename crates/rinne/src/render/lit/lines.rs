@@ -95,6 +95,10 @@ impl DebugLines {
         !self.verts.is_empty()
     }
 
+    pub(super) fn copied(&self) -> u32 {
+        u32::try_from(self.verts.len() / 2).unwrap_or(0)
+    }
+
     pub(super) fn take_drops(&mut self) -> u32 {
         self.ring.take_drops()
     }
@@ -224,10 +228,18 @@ impl super::LitGpu {
     pub(super) fn load_lines(&mut self, lines: &[DebugLine]) {
         self.lines.load(lines);
     }
+
+    pub(super) fn copied_lines(&self) -> u32 {
+        self.lines.copied()
+    }
 }
 
 impl super::super::Renderer {
     pub fn load_lines(&mut self, lines: &[DebugLine]) {
         self.lit.load_lines(lines);
+    }
+
+    pub(crate) fn debug_line_count(&self) -> u32 {
+        self.lit.copied_lines()
     }
 }
