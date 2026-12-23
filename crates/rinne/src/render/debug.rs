@@ -382,8 +382,19 @@ mod tests {
         draw.enabled = false;
         let guard = NoAllocGuard::new("disabled");
         draw.line(Vec3::ZERO, Vec3::X, WHITE);
-        draw.begin_frame(0.016);
+        assert!(draw.lines().is_empty());
+        assert_eq!(draw.drops(), 0);
+        draw.ray(Vec3::ZERO, Vec3::X, 1.0, WHITE);
+        draw.sphere(Vec3::ZERO, 1.0, WHITE);
+        draw.capsule(Vec3::ZERO, 1.0, 0.5, WHITE);
+        draw.axes(Affine3A::IDENTITY, 1.0);
+        draw.persist(10.0);
+        assert!(draw.lines().is_empty());
+        assert_eq!(draw.drops(), 0);
         drop(guard);
+        draw.enabled = true;
+        draw.line(Vec3::ZERO, Vec3::Y, WHITE);
+        draw.begin_frame(0.0);
         assert!(draw.lines().is_empty());
         assert_eq!(draw.drops(), 0);
     }
