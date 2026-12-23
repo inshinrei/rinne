@@ -2,7 +2,8 @@ use glam::{Quat, Vec3};
 use rinne::character::Character;
 use rinne::parkour::{GroundTun, MoveIntent, tick};
 use rinne::platform::{KeyCode, RawInput};
-use rinne::world::{Entity, Transform};
+use rinne::render::{Color, DebugDraw};
+use rinne::world::{Entity, Transform, World};
 
 pub(super) struct WalkTick {
     pub step: bool,
@@ -63,6 +64,27 @@ pub(super) fn step(ctx: &mut rinne::Ctx, player: Entity, center_y: f32) {
     transform.rot = Quat::from_rotation_y((-facing.x).atan2(-facing.z));
 }
 
+pub(super) fn record_player(world: &World, debug: &mut DebugDraw, player: Entity) {
+    let Ok(character) = world.ecs.get::<&Character>(player) else {
+        return;
+    };
+    let feet = character.pos;
+    debug.capsule(feet, 1.1, 0.35, Color::rgba(255, 255, 255, 255));
+    let vel = Vec3::new(character.vel.x, 0.0, character.vel.z);
+    let len = vel.length();
+    if !len.is_finite() || len <= 0.0 {
+        return;
+    }
+    let dir = vel / len;
+    let origin = feet + Vec3::Y * 0.9;
+    let gold = Color::rgba(255, 220, 40, 255);
+    debug.ray(origin, dir, len, gold);
+    let tip = origin + dir * len;
+    let side = Vec3::new(-dir.z, 0.0, dir.x);
+    debug.line(tip, tip + (side - dir).normalize() * 0.2, gold);
+    debug.line(tip, tip + (-side - dir).normalize() * 0.2, gold);
+}
+
 pub(super) fn feet(ctx: &rinne::Ctx, player: Option<Entity>) -> (Vec3, f32) {
     player
         .and_then(|id| ctx.world.ecs.get::<&Character>(id).ok())
@@ -75,11 +97,21 @@ pub(super) fn feet(ctx: &rinne::Ctx, player: Option<Entity>) -> (Vec3, f32) {
 
 #[cfg(test)]
 mod tests {
+    use glam::Vec3;
     use rinne::character::Character;
     use rinne::input::Input;
+    use rinne::mem::MemBudgets;
     use rinne::parkour::{GroundTun, MoveIntent, tick};
+    use rinne::render::{DebugDraw, DebugLine};
+    use rinne::world::World;
 
-    use super::{driving, hold_sprint, sample};
+    use super::{driving, hold_sprint, record_player, sample};
+
+    fn hits(lines: &[DebugLine], point: Vec3) -> bool {
+        lines
+            .iter()
+            .any(|line| (line.a - point).length() <= 1.0e-4 || (line.b - point).length() <= 1.0e-4)
+    }
 
     fn idle_frame() -> rinne::input::InputFrame {
         let mut input = Input::default();
@@ -126,5 +158,21 @@ mod tests {
         }
         let miss = (character.pos - expect.pos).length();
         assert!(miss < 1.0e-4, "{miss}");
+    }
+
+    #[test]
+    fn record_player_draws_the_capsule_and_the_velocity_arrow() {
+        let mut world = World::with_capacity(&MemBudgets::default());
+        let player = world.spawn((Character {
+            pos: Vec3::new(1.0, 0.0, 2.0),
+            vel: Vec3::new(4.0, 0.0, 0.0),
+            facing: Vec3::NEG_Z,
+        },));
+        let mut debug = DebugDraw::with_capacity(80);
+        record_player(&world, &mut debug, player);
+        let lines = debug.lines();
+        assert!(hits(lines, Vec3::new(1.0, 0.0, 2.0)), "feet");
+        assert!(hits(lines, Vec3::new(1.0, 1.8, 2.0)), "top");
+        assert!(hits(lines, Vec3::new(5.0, 0.9, 2.0)), "arrow tip");
     }
 }

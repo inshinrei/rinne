@@ -299,6 +299,9 @@ impl rinne::Game for TestGame {
     }
 
     fn update(&mut self, ctx: &mut rinne::Ctx) {
+        if let Some(player) = self.player {
+            walk::record_player(&ctx.world, &mut ctx.render_api.debug, player);
+        }
         match self.mode {
             Smoke::Stay => ctx.window.request_redraw(),
             Smoke::Close => ctx.request_close(),
