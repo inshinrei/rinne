@@ -14,6 +14,8 @@ R-023 keeps the capture flag on the loop. A left press while the cursor is free 
 
 R-024 stores `CameraRig` on the world. After `Game::init`, `ensure` spawns a rig from `render_api.camera.rot` only when `init` did not. `step_frame` calls `aim` with the capture flag and `frame_view().look_delta`, and each tick latches the returned yaw and pitch. `frame_camera` calls `propagate_transforms`, then `update_camera` with `Time.alpha`. That writes `render_api.camera.rot` and, when the rig has a target, `render_api.camera.eye`. Fov, near, and far stay put. Desktop `modules/app.md` had no spec delta beyond the R-023 shipped note. Desktop was not edited.
 
+R-030 calls `DebugDraw::begin_frame` with the frame's real delta before the tick loop. `game.update` records lines. After `extract`, `load_lines` copies them for the draw. Desktop `modules/app.md` matched. Desktop was not edited.
+
 ## Types
 ```rust
 #[derive(Debug)]
