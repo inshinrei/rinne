@@ -18,6 +18,8 @@ R-030 calls `DebugDraw::begin_frame` with the frame's real delta before the tick
 
 R-031 adds `Game::ui` with an empty default. The loop owns `DebugUi` and one egui context. `step_frame` records the frame time, then takes ToggleUi, Pause, Step, and SlowMo before `advance`. Opening the overlay releases the cursor. While it is open, a click does not capture. Paint runs after the close check and before `renderer.draw`. A hidden frame clears the pending paint and does not enter egui. An open frame tessellates under `AllocTag::Ui` and asks for one more redraw. The loop stays on `ControlFlow::Wait`. Desktop `modules/app.md` matched. Desktop was not edited.
 
+R-032 adds `tuning: TuningFile` on `Ctx` when `parkour` is on. `resumed` starts it as `TuningFile::memory(Tunables::default())`. The test game loads `tuning.ron` before `run` and moves that value onto `ctx.tuning` in `init`. `step_frame` calls `poll` after `advance` and before the tick loop. A `poll` that returns true clears `tuning_dirty`. The walk step passes `&ctx.tuning.values.ground` to `tick`. With `parkour` off, the overlay draws `NoTune`. Desktop `modules/app.md` matched before this paragraph. Desktop was not edited.
+
 ## Types
 ```rust
 #[derive(Debug)]
