@@ -52,8 +52,27 @@ const FEED_PIXELS: f32 = 400.0;
 pub(super) fn initial_feed() -> u8 {
     match std::env::var("RINNE_FEED") {
         Ok(value) if value == "glue" => 1,
+        Ok(value) if value == "overlay" => {
+            super::overlay::arm_pointer_probe();
+            super::overlay::arm_paint_sample();
+            8
+        }
         _ => 0,
     }
+}
+
+#[cfg(debug_assertions)]
+pub(super) fn capture_for_overlay(ctx: &mut Ctx, captured: &mut bool) {
+    dispatch(
+        ctx,
+        captured,
+        true,
+        PlatformEvent::Input(RawInput::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        }),
+        false,
+    );
 }
 
 #[cfg(debug_assertions)]

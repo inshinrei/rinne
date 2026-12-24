@@ -402,6 +402,15 @@ impl<G: Game> Loop<G> {
         if (1..=7).contains(&fed) {
             *feed_step = glue::take_feed(fed, ctx, captured);
         }
+        #[cfg(debug_assertions)]
+        if fed == 8 {
+            *feed_step = 9;
+        }
+        #[cfg(debug_assertions)]
+        if fed == 9 {
+            glue::capture_for_overlay(ctx, captured);
+            *feed_step = 0;
+        }
         let real_dt = match frame_start.replace(now) {
             Some(start) => now.saturating_duration_since(start).as_secs_f64(),
             None => 0.0,
@@ -412,6 +421,7 @@ impl<G: Game> Loop<G> {
         if ui.visible && !show {
             ctx.window.set_cursor_captured(false);
             *captured = false;
+            tracing::info!("overlay_opened {}", u8::from(*captured));
         }
         ctx.render_api.debug.begin_frame(real_dt as f32);
         let look = ctx.input.frame_view().look_delta;

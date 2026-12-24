@@ -75,6 +75,7 @@ enum Smoke {
     Bare,
     Walk,
     Debug,
+    Overlay,
 }
 
 fn smoke_mode() -> Smoke {
@@ -90,6 +91,7 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "bare" => Smoke::Bare,
         Ok(value) if value == "walk" => Smoke::Walk,
         Ok(value) if value == "debug" => Smoke::Debug,
+        Ok(value) if value == "overlay" => Smoke::Overlay,
         _ => Smoke::Stay,
     }
 }
@@ -319,6 +321,7 @@ impl rinne::Game for TestGame {
             Smoke::Bare => self.bare_frame(ctx),
             Smoke::Walk => self.walk_frame(ctx),
             Smoke::Debug => walk::overlay_probe(ctx, &mut self.frames),
+            Smoke::Overlay => walk::overlay_frames(ctx, &mut self.frames),
         }
     }
 

@@ -43,6 +43,8 @@ impl Host {
             self.events.clear();
             return;
         }
+        #[cfg(debug_assertions)]
+        self.note_pointer();
         let scale = if scale.is_finite() && scale > 0.0 {
             scale
         } else {
@@ -119,10 +121,14 @@ pub(super) fn paint<G: Game>(
         crate::render::set_ui(&mut ctx.renderer, None);
         return;
     }
+    #[cfg(debug_assertions)]
+    let before = paint_before();
     alloc_scope(AllocTag::Ui, || {
         let paint = tessellate(host, ui, game, ctx, stepper);
         crate::render::set_ui(&mut ctx.renderer, Some(paint));
     });
+    #[cfg(debug_assertions)]
+    paint_after(before);
     ctx.window.request_redraw();
 }
 
@@ -163,6 +169,68 @@ fn tessellate<G: Game>(
     };
     let primitives = host.context.tessellate(output.shapes, pixels);
     crate::render::UiPaint::new(primitives, output.textures_delta, pixels, [width, height])
+}
+
+#[cfg(debug_assertions)]
+static POINTER_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(debug_assertions)]
+pub(super) fn arm_pointer_probe() {
+    POINTER_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(debug_assertions)]
+static PAINT_SAMPLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(debug_assertions)]
+pub(super) fn arm_paint_sample() {
+    PAINT_SAMPLE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(debug_assertions)]
+fn paint_before() -> Option<(u64, u64)> {
+    if !PAINT_SAMPLE.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    Some((
+        crate::diag::thread_stats(AllocTag::Ours).allocs,
+        crate::diag::thread_stats(AllocTag::Ui).allocs,
+    ))
+}
+
+#[cfg(debug_assertions)]
+fn paint_after(before: Option<(u64, u64)>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ONCE: AtomicBool = AtomicBool::new(false);
+    let Some((ours, ui)) = before else {
+        return;
+    };
+    if ONCE.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let ours = crate::diag::thread_stats(AllocTag::Ours)
+        .allocs
+        .saturating_sub(ours);
+    let ui = crate::diag::thread_stats(AllocTag::Ui)
+        .allocs
+        .saturating_sub(ui);
+    tracing::info!("overlay_ours {ours}");
+    tracing::info!("overlay_ui {ui}");
+}
+
+#[cfg(debug_assertions)]
+impl Host {
+    fn note_pointer(&mut self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static ONCE: AtomicBool = AtomicBool::new(false);
+        if !POINTER_ARMED.load(Ordering::Relaxed) || ONCE.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let pos = egui::pos2(24.0, 24.0);
+        self.pointer = pos;
+        self.events.push(egui::Event::PointerMoved(pos));
+        tracing::info!("overlay_pointer");
+    }
 }
 
 fn pointer_button(button: winit::event::MouseButton) -> Option<egui::PointerButton> {

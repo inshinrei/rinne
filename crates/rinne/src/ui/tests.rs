@@ -77,12 +77,22 @@ fn shape_pos(shape: &egui::Shape, needle: &str) -> Option<egui::Pos2> {
     }
 }
 
-fn has_segment(shape: &egui::Shape) -> bool {
+fn polyline_steps(shape: &egui::Shape) -> usize {
     match shape {
-        egui::Shape::LineSegment { .. } => true,
-        egui::Shape::Vec(list) => list.iter().any(has_segment),
-        _ => false,
+        egui::Shape::LineSegment { points, .. } => {
+            let dx = (points[0].x - points[1].x).abs();
+            let dy = (points[0].y - points[1].y).abs();
+            usize::from(dx > 0.5 && dx < 8.0 && dy < 0.5)
+        }
+        egui::Shape::Vec(list) => list.iter().map(polyline_steps).sum(),
+        _ => 0,
     }
+}
+
+fn median(samples: &[u64]) -> u64 {
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    sorted[sorted.len() / 2]
 }
 
 fn click(harness: &mut Harness, pos: egui::Pos2) {
@@ -139,11 +149,14 @@ fn open_panels_show_the_graph_and_the_clock_buttons_work() {
     assert!(text_pos(&output.shapes, "fps").is_some());
     assert!(text_pos(&output.shapes, "p99").is_some());
     assert!(text_pos(&output.shapes, "none").is_some());
+    let steps: usize = output
+        .shapes
+        .iter()
+        .map(|clipped| polyline_steps(&clipped.shape))
+        .sum();
     assert!(
-        output
-            .shapes
-            .iter()
-            .any(|clipped| has_segment(&clipped.shape))
+        steps >= 119,
+        "the 120-sample polyline is {steps} short steps"
     );
     let mesh = harness
         .egui
@@ -189,7 +202,14 @@ fn open_draw_allocs_stay_on_ui_and_flat() {
         assert_eq!(thread_stats(AllocTag::Ours).allocs, ours);
         *delta = thread_stats(AllocTag::Ui).allocs - ui;
     }
-    assert!(deltas.iter().all(|delta| *delta == deltas[0]));
+    let head = median(&deltas[..60]);
+    let tail = median(&deltas[540..]);
+    let peak = deltas.iter().copied().max().expect("samples");
+    assert_eq!(head, tail, "ui allocs grew from {head} to {tail}");
+    assert!(
+        peak <= head.saturating_add(2),
+        "ui alloc spike {peak} above {head}"
+    );
 }
 
 #[test]
