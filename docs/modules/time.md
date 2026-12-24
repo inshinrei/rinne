@@ -2,6 +2,8 @@
 
 Layer L0. Depends on: std. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
 
+R-031 adds `toggle_paused`, `set_scale`, and `toggle_slow`. `set_scale` clamps a finite value into 0.1..=2 and forces a non-finite value to 1. `toggle_slow` switches between 1 and 0.1. `scale` still multiplies real time into the accumulator and does not change `tick_dt`. Desktop supplied the 48-byte layout line below. Desktop was not edited.
+
 
 ## Types
 ```rust
@@ -43,6 +45,6 @@ Wall-clock timers, async timers, per-system rates.
 ## Performance & memory
 - **Hot path:** FixedStepper::advance once per frame; Timer::tick per timer per tick (about 8 timers).
 - **Allocation policy:** none. Everything is Copy value data; the stepper owns two numbers.
-- **Data layout:** Time is 56 B Copy (passed by value or reference freely); Timer is 4 B.
+- **Data layout:** Time is 48 B (align 8, Copy; passed by value or reference freely), as shipped in R-020; it stores a private `hz: u32`. Timer is 4 B.
 - **Budget share:** under 0.005 ms per frame (part of F1/T2). max_ticks_per_frame = 8 is also the CPU worst-case guard: 8 ticks at 0.45 ms = 3.6 ms, then time is dropped (logged once per drop burst, not per frame) instead of spiralling.
 - **Measured by:** unit tests under NoAllocGuard; the overlay shows ticks/frame and dropped-time count (Counter::OverflowDrops).

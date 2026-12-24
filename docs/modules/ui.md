@@ -4,6 +4,8 @@
 
 Layer L4. Depends on: egui, egui-wgpu, everything it inspects. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
 
+R-031 ships `DebugUi` with `visible`, `panels`, and `overlays`. `tuning_dirty` stays out until the tunables editor. `draw` takes the world, `Time`, `Diagnostics`, and `FixedStepper`. It does not take `Ctx`. Hidden, it returns before egui and allocates 0. Open, it draws Stats (fps, p99, the last 120 frame times), Character (the first character's horizontal and vertical speed, or "none"), and Time (Pause, Step, Slow, tick rate, scale). Fade-in is off, because the first egui window frame is a sizing pass. Overlay flags are stored and not drawn. `scope!("ui.draw")` runs only while drawing. On this machine the open draw median was 0.034 ms, under the 0.60 ms cap. Desktop `modules/ui.md` differed by a `proposals/` link, which was not copied. Desktop was not edited.
+
 
 ## Types
 ```rust

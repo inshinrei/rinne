@@ -33,6 +33,51 @@ fn focus_loss_clears_capture_and_focus_gain_keeps_it() {
 }
 
 #[test]
+fn an_open_overlay_keeps_the_pointer() {
+    let press = RawInput::MouseButton {
+        button: MouseButton::Left,
+        pressed: true,
+    };
+    assert_eq!(super::capture_request(true, false, &press), None);
+    assert_eq!(super::capture_request(false, false, &press), Some(true));
+}
+
+#[test]
+fn debug_keys_toggle_pause_step_and_slow_before_the_tick() {
+    let mut input = crate::input::Input::default();
+    let mut ui = crate::ui::DebugUi::default();
+    let mut time = crate::time::Time::new(120);
+    let mut stepper = crate::time::FixedStepper::new(8);
+    input.handle(&RawInput::Key {
+        code: KeyCode::F1,
+        pressed: true,
+    });
+    input.handle(&RawInput::Key {
+        code: KeyCode::F6,
+        pressed: true,
+    });
+    super::overlay::apply_debug(&mut input, &mut ui, &mut time, &mut stepper);
+    assert!(ui.visible);
+    assert!(time.paused);
+    assert_eq!(stepper.advance(&mut time, 1.0), 0);
+    input.handle(&RawInput::Key {
+        code: KeyCode::F7,
+        pressed: true,
+    });
+    input.handle(&RawInput::Key {
+        code: KeyCode::F8,
+        pressed: true,
+    });
+    super::overlay::apply_debug(&mut input, &mut ui, &mut time, &mut stepper);
+    assert!((time.scale - 0.1).abs() < 1e-4);
+    assert_eq!(stepper.advance(&mut time, 1.0), 1);
+    assert_eq!(time.tick, 1);
+    super::overlay::apply_debug(&mut input, &mut ui, &mut time, &mut stepper);
+    assert!(ui.visible);
+    assert!(time.paused);
+}
+
+#[test]
 fn left_press_captures_only_when_free() {
     let press = RawInput::MouseButton {
         button: MouseButton::Left,

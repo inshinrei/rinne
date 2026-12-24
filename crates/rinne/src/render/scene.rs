@@ -5,8 +5,17 @@ use crate::mem::Handle;
 
 use super::{CameraView, DrawItem, Material, MeshRenderer, ModelRows, NO_SKIN, model_rows};
 
+pub(crate) fn clear_color(linear: Vec3) -> wgpu::Color {
+    wgpu::Color {
+        r: f64::from(linear.x),
+        g: f64::from(linear.y),
+        b: f64::from(linear.z),
+        a: 1.0,
+    }
+}
+
 #[cfg(test)]
-use super::{SKY_FLAT, clear_color};
+use super::SKY_FLAT;
 
 #[cfg(test)]
 pub(super) fn encode_clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {

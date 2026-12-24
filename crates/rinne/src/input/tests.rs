@@ -20,6 +20,18 @@ fn write(name: &str, body: &str) -> PathBuf {
     path
 }
 #[test]
+fn take_pressed_consumes_one_edge() {
+    let mut input = Input::default();
+    input.handle(&key(KeyCode::F1, true));
+    input.handle(&key(KeyCode::F6, true));
+    assert!(input.take_pressed(Action::ToggleUi));
+    assert!(!input.take_pressed(Action::ToggleUi));
+    let frame = input.latch(0.0, 0.0);
+    assert!(!frame.pressed.contains(Action::ToggleUi));
+    assert!(frame.pressed.contains(Action::Pause));
+    assert!(frame.held.contains(Action::ToggleUi));
+}
+#[test]
 fn a_press_and_release_before_the_tick_both_latch() {
     let mut input = Input::default();
     input.handle(&key(KeyCode::Space, true));

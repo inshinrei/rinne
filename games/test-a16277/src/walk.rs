@@ -178,6 +178,40 @@ pub(super) fn overlay_probe(ctx: &mut rinne::Ctx, stage: &mut u32) {
     }
 }
 
+pub(super) fn overlay_frames(ctx: &mut rinne::Ctx, frames: &mut u32) {
+    *frames = frames.saturating_add(1);
+    let frame = *frames;
+    match frame {
+        1 => ctx.window.request_redraw(),
+        2 => {
+            ctx.input.set_focused(true);
+            toggle_ui(ctx, true);
+            ctx.window.request_redraw();
+        }
+        7 => toggle_ui(ctx, false),
+        8 => {
+            toggle_ui(ctx, true);
+            ctx.window.request_redraw();
+        }
+        9 => {
+            tracing::info!("overlay_closed");
+            ctx.window.request_redraw();
+        }
+        10.. => {
+            tracing::info!("overlay_done");
+            ctx.request_close();
+        }
+        _ => {}
+    }
+}
+
+fn toggle_ui(ctx: &mut rinne::Ctx, down: bool) {
+    ctx.input.handle(&RawInput::Key {
+        code: KeyCode::F1,
+        pressed: down,
+    });
+}
+
 pub(super) fn feet(ctx: &rinne::Ctx, player: Option<Entity>) -> (Vec3, f32) {
     player
         .and_then(|id| ctx.world.ecs.get::<&Character>(id).ok())

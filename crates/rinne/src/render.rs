@@ -167,15 +167,6 @@ pub fn model_rows(rotation: Quat, scale: Vec3, translation: Vec3) -> ModelRows {
     }
 }
 
-pub(crate) fn clear_color(linear: Vec3) -> wgpu::Color {
-    wgpu::Color {
-        r: f64::from(linear.x),
-        g: f64::from(linear.y),
-        b: f64::from(linear.z),
-        a: 1.0,
-    }
-}
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Present {
     Shown,
@@ -196,6 +187,7 @@ pub struct Renderer {
     lit: lit::LitGpu,
     depth: Option<wgpu::Texture>,
     depth_view: Option<wgpu::TextureView>,
+    egui: egui_pass::Pass,
 }
 
 impl Renderer {
@@ -216,6 +208,7 @@ impl Renderer {
         }
         let line_budget = cfg.budgets.max_debug_lines;
         let lit = lit::LitGpu::new(&mut factory, &device, config.format, line_budget)?;
+        let egui = egui_pass::Pass::new(&device, config.format);
         factory.creations = 0;
         Ok(Self {
             device,
@@ -229,6 +222,7 @@ impl Renderer {
             lit,
             depth,
             depth_view,
+            egui,
         })
     }
 
@@ -416,6 +410,7 @@ impl Renderer {
             scene,
             aspect,
         );
+        egui_pass::encode(self, encoded.is_ok(), &mut encoder, &view);
         alloc_scope(AllocTag::Wgpu, || drop(view));
         encoded?;
         let command = alloc_scope(AllocTag::Wgpu, || encoder.finish());
@@ -480,12 +475,15 @@ impl std::error::Error for RenderError {
 }
 
 pub mod debug;
+mod egui_pass;
 mod extract;
 mod factory;
 mod scene;
 
 pub use debug::{Color, DebugDraw, DebugLine};
+pub(crate) use egui_pass::{UiPaint, set_ui};
 pub use extract::{RenderApi, extract};
+pub(crate) use scene::clear_color;
 
 use factory::{GpuFactory, block_on, create_depth, surface_config};
 

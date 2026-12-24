@@ -6,6 +6,8 @@ R-011 (main `64824d1`, PR #15) ships the surface and the sky clear. R-012 adds t
 
 R-030 puts `DebugDraw` on `RenderApi`. `DebugLine` is 32 bytes and the GPU vertex is 16. `lines` is a `Scratch` frozen at `max_debug_lines`. A push past that cap is dropped and counted. `lines.wgsl` draws in the scene pass, depth `Less`, then an occluded pass at 30% alpha. Neither pass writes depth. The line ring is created at init. An empty list skips the draw.
 
+R-031 adds an egui pass on the same `wgpu` 30. `Renderer` holds that pass and builds it with the surface format before the creation count resets. Encode runs after the lit pass and before the view is dropped. It returns before the Wgpu alloc scope when no paint is pending. Texture uploads and the egui render run inside that scope. `egui` and `egui-wgpu` are pinned at `=0.38.1`. `egui-wgpu` defaults stay off, and the enabled feature is `macos-window-resize-jitter-fix`. Desktop `modules/render.md` differed by one `proposals/` link, which was not copied. Desktop was not edited.
+
 ## Types
 ```rust
 pub struct Renderer { device: wgpu::Device, queue: wgpu::Queue, surface: wgpu::Surface<'static>,

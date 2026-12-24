@@ -33,6 +33,20 @@ impl Time {
             hz: tick_hz,
         }
     }
+
+    pub fn toggle_paused(&mut self) {
+        self.paused = !self.paused;
+    }
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = match scale.is_finite() {
+            true => scale.clamp(0.1, 2.0),
+            false => 1.0,
+        };
+    }
+    pub fn toggle_slow(&mut self) {
+        let slow = (self.scale - 1.0).abs() < 1e-3;
+        self.scale = if slow { 0.1 } else { 1.0 };
+    }
 }
 
 #[derive(Debug)]
@@ -180,13 +194,11 @@ impl Timer {
             0.0
         };
     }
-
     pub fn tick(&mut self, dt: f32) {
         if dt.is_finite() && dt > 0.0 {
             self.remaining = (self.remaining - dt).max(0.0);
         }
     }
-
     pub fn active(&self) -> bool {
         self.remaining > 0.0
     }
@@ -367,7 +379,6 @@ mod tests {
         }
 
         fn record(&self, _: &Id, _: &Record<'_>) {}
-
         fn record_follows_from(&self, _: &Id, _: &Id) {}
 
         fn event(&self, event: &Event<'_>) {

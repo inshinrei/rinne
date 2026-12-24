@@ -56,9 +56,9 @@ jobs:
       - name: Wgpu frames are tagged
         run: |
           if [ "$(uname -s)" = "Linux" ]; then
-            xvfb-run -a cargo test -p test-a16277 --features alloc-count --test window alloc_frames_charge_wgpu_not_ours -- --exact
+            xvfb-run -a cargo test -p test-a16277 --features alloc-count --test window alloc_frames_charge
           else
-            cargo test -p test-a16277 --features alloc-count --test window alloc_frames_charge_wgpu_not_ours -- --exact
+            cargo test -p test-a16277 --features alloc-count --test window alloc_frames_charge
           fi
       # Features: default is audio + parkour. Build the engine with none and with all.
       - name: Engine without default features

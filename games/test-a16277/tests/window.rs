@@ -2,6 +2,8 @@
 mod debug_smoke;
 #[path = "window/orbit_smoke.rs"]
 mod orbit_smoke;
+#[path = "window/overlay_smoke.rs"]
+mod overlay_smoke;
 #[path = "window/walk_smoke.rs"]
 mod walk_smoke;
 
@@ -24,12 +26,12 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 fn run(smoke: &str, config_body: Option<&str>) -> Output {
-    run_until(smoke, config_body, false, |_| {})
+    run_until(smoke, config_body, None, |_| {})
 }
 
 #[cfg(debug_assertions)]
 fn run_fed(smoke: &str) -> Output {
-    run_until(smoke, None, true, |_| {})
+    run_until(smoke, None, Some("glue"), |_| {})
 }
 
 fn window_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -40,7 +42,7 @@ fn window_lock() -> std::sync::MutexGuard<'static, ()> {
 fn run_until(
     smoke: &str,
     config_body: Option<&str>,
-    feed: bool,
+    feed: Option<&str>,
     on_ready: impl FnOnce(u32),
 ) -> Output {
     let _one_window = window_lock();
@@ -49,8 +51,11 @@ fn run_until(
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_test-a16277"));
     cmd.env_remove("RUST_LOG");
     cmd.env("RINNE_SMOKE", smoke);
-    if feed {
-        cmd.env("RINNE_FEED", "glue");
+    if let Some(name) = feed {
+        cmd.env("RINNE_FEED", name);
+        if name == "overlay" {
+            cmd.env("RUST_LOG", "info,rinne::render::egui_pass=debug");
+        }
     }
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
     cmd.env("RINNE_INPUT", dir.join("input.ron"));
@@ -467,7 +472,7 @@ fn size_after(err: &str, marker: &str) -> (u32, u32) {
 fn window_manager_close_runs_shutdown_once() {
     let title = format!("rinne-close-{}-{}", std::process::id(), line!());
     let body = format!("(version: 1, window: (title: {title:?}, size: (800, 600)),)");
-    let out = run_until("stay", Some(&body), false, |pid| {
+    let out = run_until("stay", Some(&body), None, |pid| {
         request_platform_close(pid, &title)
     });
     let err = stderr(&out);
