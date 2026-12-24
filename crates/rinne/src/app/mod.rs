@@ -97,6 +97,8 @@ pub struct Ctx {
     pub render_api: RenderApi,
     pub input: Input,
     pub input_frame: InputFrame,
+    #[cfg(feature = "parkour")]
+    pub tuning: crate::parkour::TuningFile,
     close: bool,
 }
 
@@ -241,6 +243,8 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             render_api,
             input: Input::default(),
             input_frame: InputFrame::default(),
+            #[cfg(feature = "parkour")]
+            tuning: crate::parkour::TuningFile::memory(crate::parkour::Tunables::default()),
             close: false,
         };
         if let Err(err) = self.game.init(&mut ctx) {
@@ -432,6 +436,10 @@ impl<G: Game> Loop<G> {
         let look = ctx.input.frame_view().look_delta;
         let (yaw, pitch) = aim(&mut ctx.world, *captured, look);
         let ticks = stepper.advance(&mut ctx.time, real_dt);
+        #[cfg(feature = "parkour")]
+        if ctx.tuning.poll() {
+            ui.clear_tuning_dirty();
+        }
         for _ in 0..ticks {
             ctx.mem.tick.begin();
             ctx.input_frame = ctx.input.latch(yaw, pitch);

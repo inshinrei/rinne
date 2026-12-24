@@ -1,9 +1,17 @@
 use std::f32::consts::{PI, TAU};
+use std::mem::size_of;
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::character::Character;
 use crate::input::{Action, InputFrame};
+
+pub(crate) mod tuning;
+
+pub use tuning::TuningFile;
+
+pub const TUNING_VERSION: u32 = 1;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct MoveIntent {
@@ -53,7 +61,8 @@ impl MoveIntent {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct GroundTun {
     pub walk_speed: f32,
     pub sprint_speed: f32,
@@ -78,16 +87,20 @@ impl Default for GroundTun {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Tunables {
     pub version: u32,
     pub ground: GroundTun,
 }
 
+const _: () = assert!(size_of::<GroundTun>() == 28);
+const _: () = assert!(size_of::<Tunables>() == 32);
+
 impl Default for Tunables {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: TUNING_VERSION,
             ground: GroundTun::default(),
         }
     }

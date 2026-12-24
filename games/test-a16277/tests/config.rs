@@ -20,6 +20,7 @@ fn run(config: Option<&Path>, rust_log: Option<&str>, cwd: Option<&Path>) -> Out
     cmd.env_remove("RINNE_CONFIG");
     cmd.env("RINNE_SMOKE", "1");
     cmd.env("RINNE_INPUT", scratch("input").join("input.ron"));
+    cmd.env("RINNE_TUNING", scratch("tuning").join("tuning.ron"));
     if let Some(path) = config {
         cmd.env("RINNE_CONFIG", path);
     }
@@ -66,7 +67,8 @@ fn config_is_beside_the_executable_not_the_working_directory() {
         .env_remove("RUST_LOG")
         .env_remove("RINNE_CONFIG")
         .env("RINNE_SMOKE", "1")
-        .env("RINNE_INPUT", root.join("input.ron"));
+        .env("RINNE_INPUT", root.join("input.ron"))
+        .env("RINNE_TUNING", root.join("tuning.ron"));
     let out = cmd.output().expect("run the copied binary");
     assert_ok(&out);
     assert!(!cwd.join("rinne.ron").exists());

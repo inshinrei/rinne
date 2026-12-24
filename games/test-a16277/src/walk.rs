@@ -1,6 +1,6 @@
 use glam::{Quat, Vec3};
 use rinne::character::Character;
-use rinne::parkour::{GroundTun, MoveIntent, tick};
+use rinne::parkour::{MoveIntent, tick};
 use rinne::platform::{KeyCode, RawInput};
 use rinne::render::{Color, DebugDraw, DebugLine};
 use rinne::world::{Entity, PrevTransform, Transform, World, interpolated};
@@ -52,7 +52,7 @@ pub(super) fn step(ctx: &mut rinne::Ctx, player: Entity, center_y: f32) {
         tick(
             &mut character,
             &intent,
-            &GroundTun::default(),
+            &ctx.tuning.values.ground,
             ctx.time.tick_dt,
         );
         (character.pos, character.facing)

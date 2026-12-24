@@ -81,6 +81,7 @@ pub struct DebugUi {
     pub visible: bool,
     pub panels: PanelFlags,
     pub overlays: OverlayFlags,
+    tuning_dirty: bool,
 }
 
 impl Default for DebugUi {
@@ -89,20 +90,28 @@ impl Default for DebugUi {
             visible: false,
             panels: PanelFlags::STATS
                 .with(PanelFlags::CHARACTER)
-                .with(PanelFlags::TIME),
+                .with(PanelFlags::TIME)
+                .with(PanelFlags::TUNING),
             overlays: OverlayFlags::empty(),
+            tuning_dirty: false,
         }
     }
 }
 
 impl DebugUi {
-    pub fn draw(
+    #[cfg(feature = "parkour")]
+    pub(crate) fn clear_tuning_dirty(&mut self) {
+        self.tuning_dirty = false;
+    }
+
+    pub fn draw<T: tune::TuneFile + tune::TunableFields>(
         &mut self,
         egui: &egui::Context,
         world: &World,
         time: &mut Time,
         diag: &mut Diagnostics,
         stepper: &mut FixedStepper,
+        tuning: &mut T,
     ) {
         if !self.visible {
             return;
@@ -120,6 +129,7 @@ impl DebugUi {
         if show_time {
             clock(egui, time, stepper);
         }
+        tune::panel(self, egui, tuning);
     }
 }
 
@@ -263,6 +273,10 @@ fn text(prefix: &str, value: f32, decimals: u8) -> ArrayString<32> {
     }
     buf
 }
+
+mod tune;
+
+pub use tune::{NoTune, TunField, TunableFields, TuneFile, tunables_editor};
 
 #[cfg(test)]
 mod tests;

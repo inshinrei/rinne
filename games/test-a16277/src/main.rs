@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use glam::{Affine3A, Quat, Vec3};
 use rinne::camera::CameraRig;
 use rinne::character::Character;
@@ -8,6 +6,7 @@ use rinne::input::Input;
 use rinne::render::{MeshRenderer, primitives};
 use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
 
+mod paths;
 mod walk;
 
 #[cfg(feature = "alloc-count")]
@@ -15,7 +14,7 @@ mod walk;
 static ALLOC: rinne::diag::CountingAlloc = rinne::diag::CountingAlloc;
 
 fn main() {
-    let path = match config_path() {
+    let path = match paths::config_path() {
         Ok(path) => path,
         Err(err) => fail(err),
     };
@@ -26,9 +25,16 @@ fn main() {
     if let Some(warning) = &loaded.warning {
         eprintln!("{warning}");
     }
-    let input = match input_path() {
+    let input = match paths::input_path() {
         Ok(path) => match Input::load_or_create(&path) {
             Ok(input) => input,
+            Err(err) => fail(err),
+        },
+        Err(err) => fail(err),
+    };
+    let tuning = match paths::tuning_path() {
+        Ok(path) => match rinne::parkour::TuningFile::load_or_create(&path) {
+            Ok(tuning) => tuning,
             Err(err) => fail(err),
         },
         Err(err) => fail(err),
@@ -45,6 +51,7 @@ fn main() {
         cube: None,
         player: None,
         input: Some(input),
+        tuning: Some(tuning),
     };
     if let Err(err) = rinne::run(loaded.config, game) {
         fail(err);
@@ -60,6 +67,7 @@ struct TestGame {
     cube: Option<Entity>,
     player: Option<Entity>,
     input: Option<Input>,
+    tuning: Option<rinne::parkour::TuningFile>,
 }
 
 enum Smoke {
@@ -259,6 +267,9 @@ impl rinne::Game for TestGame {
         if let Some(input) = self.input.take() {
             ctx.input = input;
         }
+        if let Some(tuning) = self.tuning.take() {
+            ctx.tuning = tuning;
+        }
         if matches!(self.mode, Smoke::Walk) {
             walk::hold_sprint(&mut ctx.input);
         }
@@ -422,34 +433,6 @@ fn spawn_capsule(
 
 fn affine(transform: Transform) -> Affine3A {
     Affine3A::from_scale_rotation_translation(transform.scale, transform.rot, transform.pos)
-}
-
-/// `rinne.ron` beside the executable, so `cargo run` and a double-click read the same file.
-/// `RINNE_CONFIG`, when set and non-empty, names another file; the tests use it.
-fn config_path() -> Result<PathBuf, String> {
-    if let Ok(path) = std::env::var("RINNE_CONFIG")
-        && !path.is_empty()
-    {
-        return Ok(PathBuf::from(path));
-    }
-    beside_exe("rinne.ron")
-}
-
-fn input_path() -> Result<PathBuf, String> {
-    if let Ok(path) = std::env::var("RINNE_INPUT")
-        && !path.is_empty()
-    {
-        return Ok(PathBuf::from(path));
-    }
-    beside_exe("input.ron")
-}
-
-fn beside_exe(file: &str) -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
-    match exe.parent() {
-        Some(dir) => Ok(dir.join(file)),
-        None => Err(format!("no parent directory for {}", exe.display())),
-    }
 }
 
 /// Prints `err` and exits 1. Used before the subscriber exists.

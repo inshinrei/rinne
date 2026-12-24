@@ -159,7 +159,27 @@ fn tessellate<G: Game>(
     }
     raw.events.append(&mut host.events);
     let output = host.context.run_pass(raw, |egui| {
-        ui.draw(egui, &ctx.world, &mut ctx.time, &mut ctx.diag, stepper);
+        #[cfg(feature = "parkour")]
+        ui.draw(
+            egui,
+            &ctx.world,
+            &mut ctx.time,
+            &mut ctx.diag,
+            stepper,
+            &mut ctx.tuning,
+        );
+        #[cfg(not(feature = "parkour"))]
+        {
+            let mut tuning = crate::ui::NoTune;
+            ui.draw(
+                egui,
+                &ctx.world,
+                &mut ctx.time,
+                &mut ctx.diag,
+                stepper,
+                &mut tuning,
+            );
+        }
         game.ui(ctx, egui);
     });
     let pixels = if output.pixels_per_point.is_finite() && output.pixels_per_point > 0.0 {

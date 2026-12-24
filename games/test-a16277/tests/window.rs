@@ -59,6 +59,7 @@ fn run_until(
     }
     cmd.env("RINNE_CONFIG", dir.join("rinne.ron"));
     cmd.env("RINNE_INPUT", dir.join("input.ron"));
+    cmd.env("RINNE_TUNING", dir.join("tuning.ron"));
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
     if let Some(body) = config_body {

@@ -1,3 +1,6 @@
+#[cfg(not(feature = "parkour"))]
+use super::tune::NoTune;
+use super::tune::{TunField, TunableFields, TuneFile};
 use super::{DebugUi, PanelFlags};
 use crate::character::Character;
 use crate::diag::{AllocTag, Diagnostics, alloc_scope, testing, thread_stats};
@@ -6,17 +9,23 @@ use crate::time::{FixedStepper, Time};
 use crate::world::World;
 use glam::Vec3;
 
-struct Harness {
+struct Harness<T: TuneFile + TunableFields> {
     ui: DebugUi,
     egui: egui::Context,
     world: World,
     time: Time,
     diag: Diagnostics,
     stepper: FixedStepper,
+    tuning: T,
 }
 
-impl Harness {
-    fn new() -> Self {
+#[cfg(feature = "parkour")]
+type LiveTune = crate::parkour::TuningFile;
+#[cfg(not(feature = "parkour"))]
+type LiveTune = NoTune;
+
+impl<T: TuneFile + TunableFields> Harness<T> {
+    fn with(tuning: T) -> Self {
         Self {
             ui: DebugUi::default(),
             egui: egui::Context::default(),
@@ -27,6 +36,7 @@ impl Harness {
             time: Time::new(120),
             diag: Diagnostics::new(),
             stepper: FixedStepper::new(8),
+            tuning,
         }
     }
 
@@ -38,6 +48,7 @@ impl Harness {
             time,
             diag,
             stepper,
+            tuning,
         } = self;
         let mut output = alloc_scope(AllocTag::Ui, || {
             let raw = egui::RawInput {
@@ -48,10 +59,20 @@ impl Harness {
                 events,
                 ..Default::default()
             };
-            egui.run_pass(raw, |ctx| ui.draw(ctx, world, time, diag, stepper))
+            egui.run_pass(raw, |ctx| ui.draw(ctx, world, time, diag, stepper, tuning))
         });
         output.textures_delta.clear();
         output
+    }
+}
+
+impl Harness<LiveTune> {
+    fn new() -> Self {
+        #[cfg(feature = "parkour")]
+        let tuning = crate::parkour::TuningFile::memory(crate::parkour::Tunables::default());
+        #[cfg(not(feature = "parkour"))]
+        let tuning = NoTune;
+        Self::with(tuning)
     }
 }
 
@@ -95,7 +116,7 @@ fn median(samples: &[u64]) -> u64 {
     sorted[sorted.len() / 2]
 }
 
-fn click(harness: &mut Harness, pos: egui::Pos2) {
+fn click<T: TuneFile + TunableFields>(harness: &mut Harness<T>, pos: egui::Pos2) {
     harness.draw(vec![egui::Event::PointerMoved(pos)]);
     harness.draw(vec![egui::Event::PointerButton {
         pos,
@@ -112,13 +133,13 @@ fn click(harness: &mut Harness, pos: egui::Pos2) {
 }
 
 #[test]
-fn the_overlay_starts_hidden_with_the_three_panels() {
+fn the_overlay_starts_hidden_with_the_default_panels() {
     let ui = DebugUi::default();
     assert!(!ui.visible);
     assert!(ui.panels.contains(PanelFlags::STATS));
     assert!(ui.panels.contains(PanelFlags::CHARACTER));
     assert!(ui.panels.contains(PanelFlags::TIME));
-    assert!(!ui.panels.contains(PanelFlags::TUNING));
+    assert!(ui.panels.contains(PanelFlags::TUNING));
     assert!(!ui.panels.contains(PanelFlags::LEVEL));
     assert!(!ui.panels.contains(PanelFlags::REPLAY));
 }
@@ -133,9 +154,10 @@ fn a_hidden_draw_allocates_nothing() {
         time,
         diag,
         stepper,
+        tuning,
     } = &mut harness;
     testing::assert_zero_alloc("hidden ui", 1, 4, || {
-        ui.draw(egui, world, time, diag, stepper);
+        ui.draw(egui, world, time, diag, stepper, tuning);
     });
 }
 
@@ -232,4 +254,109 @@ fn open_draw_median_stays_within_the_frame_budget() {
     let median = (samples[49] + samples[50]) * 0.5;
     eprintln!("ui draw median {median:.3} ms");
     assert!(median <= 0.60, "median {median:.3} ms");
+}
+
+#[cfg(feature = "parkour")]
+#[test]
+fn fields_lists_the_seven_ground_names() {
+    use arrayvec::ArrayVec;
+
+    let expect = [
+        ("walk_speed", 4.0_f32),
+        ("sprint_speed", 7.5),
+        ("accel", 10.0),
+        ("friction", 8.0),
+        ("stop_speed", 1.5),
+        ("turn_rate", 720.0),
+        ("sprint_cone", 50.0),
+    ];
+    {
+        let mut values = crate::parkour::Tunables::default();
+        let mut out: ArrayVec<TunField<'_>, 128> = ArrayVec::new();
+        {
+            let _guard = crate::diag::NoAllocGuard::new("fields");
+            values.fields(&mut out);
+        }
+        assert_eq!(out.len(), expect.len());
+        for (field, (name, value)) in out.iter().zip(expect) {
+            assert_eq!(field.name, name);
+            assert_eq!(*field.value, value);
+        }
+    }
+    let mut file = crate::parkour::TuningFile::memory(crate::parkour::Tunables::default());
+    let mut listed: ArrayVec<TunField<'_>, 128> = ArrayVec::new();
+    {
+        let _guard = crate::diag::NoAllocGuard::new("file fields");
+        file.fields(&mut listed);
+    }
+    assert_eq!(listed.len(), expect.len());
+    for (field, (name, _)) in listed.iter().zip(expect) {
+        assert_eq!(field.name, name);
+    }
+}
+
+#[cfg(feature = "parkour")]
+#[test]
+fn the_tuning_panel_drives_save_revert_and_reset() {
+    let path = tuning_scratch();
+    let loaded = crate::parkour::TuningFile::load_or_create(&path).unwrap();
+    let mut harness = Harness::with(loaded);
+    harness.ui.visible = true;
+    let high = press_slider(&mut harness, "walk_speed", 140.0);
+    let edited = harness.tuning.values.ground.walk_speed;
+    assert_ne!(edited, 4.0, "slider did not move walk_speed");
+    assert!(shows(&high.shapes, "unsaved"));
+    let save = text_pos(&high.shapes, "Save").expect("save");
+    click(&mut harness, save);
+    let stored = crate::parkour::TuningFile::load_or_create(&path).unwrap();
+    assert_eq!(stored.values.ground.walk_speed, edited);
+    assert!(!shows(&harness.draw(Vec::new()).shapes, "unsaved"));
+    let low = press_slider(&mut harness, "walk_speed", 230.0);
+    assert_ne!(harness.tuning.values.ground.walk_speed, edited);
+    assert!(shows(&low.shapes, "unsaved"));
+    let revert = text_pos(&low.shapes, "Revert").expect("revert");
+    click(&mut harness, revert);
+    assert_eq!(harness.tuning.values.ground.walk_speed, edited);
+    let clean = harness.draw(Vec::new());
+    assert!(!shows(&clean.shapes, "unsaved"));
+    let reset = text_pos(&clean.shapes, "Reset").expect("reset");
+    click(&mut harness, reset);
+    assert_eq!(harness.tuning.values.ground.walk_speed, 4.0);
+    assert!(shows(&harness.draw(Vec::new()).shapes, "unsaved"));
+}
+
+#[cfg(feature = "parkour")]
+fn tuning_scratch() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rinne-r032-ui-{n}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join("tuning.ron")
+}
+
+#[cfg(feature = "parkour")]
+fn shows(shapes: &[egui::epaint::ClippedShape], needle: &str) -> bool {
+    text_pos(shapes, needle).is_some()
+}
+
+#[cfg(feature = "parkour")]
+fn press_slider(harness: &mut Harness<LiveTune>, name: &str, left: f32) -> egui::FullOutput {
+    let _ = harness.draw(Vec::new());
+    let placed = harness.draw(Vec::new());
+    let label = text_pos(&placed.shapes, name).unwrap_or_else(|| panic!("missing {name}"));
+    let at = label - egui::vec2(left, 0.0);
+    harness.draw(vec![egui::Event::PointerMoved(at)]);
+    harness.draw(vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    }]);
+    harness.draw(vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    }])
 }
