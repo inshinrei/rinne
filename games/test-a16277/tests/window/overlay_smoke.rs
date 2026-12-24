@@ -25,7 +25,9 @@ fn overlay_smoke_paints_until_it_closes() {
             "{err}"
         );
         assert!(
-            err.lines().any(|line| line.ends_with("overlay_click 0")),
+            after_open
+                .lines()
+                .any(|line| line.ends_with("overlay_click 0")),
             "{err}"
         );
         assert!(

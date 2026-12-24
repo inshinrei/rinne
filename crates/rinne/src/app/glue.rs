@@ -73,6 +73,9 @@ pub(super) fn click_for_overlay(ctx: &mut Ctx, captured: &mut bool, ui_visible: 
         }),
         ui_visible,
     );
+    if ui_visible {
+        tracing::info!("overlay_click {}", u8::from(*captured));
+    }
 }
 
 #[cfg(debug_assertions)]

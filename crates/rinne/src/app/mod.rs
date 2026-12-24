@@ -425,8 +425,7 @@ impl<G: Game> Loop<G> {
         }
         #[cfg(debug_assertions)]
         if fed == 10 && ui.visible {
-            glue::click_for_overlay(ctx, captured, true);
-            tracing::info!("overlay_click {}", u8::from(*captured));
+            glue::click_for_overlay(ctx, captured, ui.visible);
             *feed_step = 0;
         }
         ctx.render_api.debug.begin_frame(real_dt as f32);
