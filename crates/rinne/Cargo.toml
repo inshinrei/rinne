@@ -20,6 +20,7 @@ arrayvec = { workspace = true }
 bumpalo = { workspace = true }
 bytemuck = { workspace = true }
 egui = { workspace = true }
+egui-wgpu = { workspace = true }
 glam = { workspace = true }
 hecs = { workspace = true }
 ron = { workspace = true }

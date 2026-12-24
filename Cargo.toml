@@ -23,6 +23,9 @@ winit = "=0.30.13"
 arrayvec = "=0.7.8"
 bytemuck = "=1.25.2"
 egui = "=0.38.1"
+egui-wgpu = { version = "=0.38.1", default-features = false, features = [
+    "macos-window-resize-jitter-fix",
+] }
 glam = { version = "=0.34.3", default-features = false, features = ["std"] }
 hecs = "=0.11.2"
 bumpalo = { version = "=3.20.4", default-features = false, features = [

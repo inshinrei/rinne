@@ -19,6 +19,7 @@ use crate::time::{FixedStepper, Time};
 use crate::world::{World, propagate_transforms, store_prev};
 
 mod glue;
+mod overlay;
 #[cfg(test)]
 mod tests;
 
@@ -75,6 +76,10 @@ pub trait Game: 'static {
         let _ = ctx;
     }
 
+    fn ui(&mut self, ctx: &mut Ctx, egui: &egui::Context) {
+        let _ = (ctx, egui);
+    }
+
     fn shutdown(&mut self, ctx: &mut Ctx) {
         let _ = ctx;
     }
@@ -122,6 +127,8 @@ pub fn run<G: Game>(config: EngineConfig, game: G) -> Result<(), RinneError> {
         stepper: FixedStepper::new(8),
         frame_start: None,
         captured: false,
+        ui: crate::ui::DebugUi::default(),
+        egui: overlay::Host::new(),
         #[cfg(debug_assertions)]
         feed_step: glue::initial_feed(),
     };
@@ -148,6 +155,14 @@ fn captured_after_focus(captured: bool, focused: bool) -> bool {
     focused && captured
 }
 
+fn capture_request(ui_visible: bool, captured: bool, event: &RawInput) -> Option<bool> {
+    if ui_visible {
+        None
+    } else {
+        cursor_request(captured, event)
+    }
+}
+
 fn cursor_request(captured: bool, event: &RawInput) -> Option<bool> {
     match *event {
         RawInput::MouseButton {
@@ -172,6 +187,8 @@ struct Loop<G: Game> {
     stepper: FixedStepper,
     frame_start: Option<Instant>,
     captured: bool,
+    ui: crate::ui::DebugUi,
+    egui: overlay::Host,
     #[cfg(debug_assertions)]
     feed_step: u8,
 }
@@ -247,13 +264,21 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         }
         let redraw = {
             let allow_focus = self.allow_focus();
-            let Loop { ctx, captured, .. } = self;
+            let visible = self.ui.visible;
+            let Loop {
+                ctx,
+                captured,
+                egui,
+                ..
+            } = self;
             let Some(ctx) = ctx.as_mut() else {
                 return;
             };
+            let scale = ctx.window.scale_factor() as f32;
             if let Some(event) = platform::translate(&event) {
-                glue::dispatch(ctx, captured, allow_focus, event);
+                glue::dispatch(ctx, captured, allow_focus, event, visible);
             }
+            egui.on_window(&event, visible, *captured, scale);
             matches!(event, WindowEvent::RedrawRequested)
         };
         if !redraw {
@@ -267,6 +292,19 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         if self.ctx.as_ref().is_some_and(|ctx| ctx.close) {
             self.shutdown_once(event_loop);
             return;
+        }
+        {
+            let Loop {
+                game,
+                ctx,
+                ui,
+                egui,
+                stepper,
+                ..
+            } = self;
+            if let Some(ctx) = ctx.as_mut() {
+                overlay::paint(egui, ui, game, ctx, stepper);
+            }
         }
         let redraw_error = {
             let Some(ctx) = self.ctx.as_mut() else {
@@ -350,6 +388,7 @@ impl<G: Game> Loop<G> {
             stepper,
             frame_start,
             captured,
+            ui,
             #[cfg(debug_assertions)]
             feed_step,
             ..
@@ -367,6 +406,13 @@ impl<G: Game> Loop<G> {
             Some(start) => now.saturating_duration_since(start).as_secs_f64(),
             None => 0.0,
         };
+        ctx.diag.record_frame(real_dt as f32);
+        let show = ui.visible;
+        overlay::apply_debug(&mut ctx.input, ui, &mut ctx.time, stepper);
+        if ui.visible && !show {
+            ctx.window.set_cursor_captured(false);
+            *captured = false;
+        }
         ctx.render_api.debug.begin_frame(real_dt as f32);
         let look = ctx.input.frame_view().look_delta;
         let (yaw, pitch) = aim(&mut ctx.world, *captured, look);

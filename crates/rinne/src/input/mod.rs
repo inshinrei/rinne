@@ -485,6 +485,14 @@ impl Input {
         }
         axis * ((len - deadzone) / ((1.0 - deadzone) * len))
     }
+
+    pub fn take_pressed(&mut self, action: Action) -> bool {
+        let hit = self.pressed.contains(action);
+        if hit {
+            self.pressed.0 &= !(1_u32 << (action as u32));
+        }
+        hit
+    }
 }
 
 #[cfg(test)]
