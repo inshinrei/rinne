@@ -62,7 +62,7 @@ pub(super) fn initial_feed() -> u8 {
 }
 
 #[cfg(debug_assertions)]
-pub(super) fn capture_for_overlay(ctx: &mut Ctx, captured: &mut bool) {
+pub(super) fn click_for_overlay(ctx: &mut Ctx, captured: &mut bool, ui_visible: bool) {
     dispatch(
         ctx,
         captured,
@@ -71,7 +71,7 @@ pub(super) fn capture_for_overlay(ctx: &mut Ctx, captured: &mut bool) {
             button: MouseButton::Left,
             pressed: true,
         }),
-        false,
+        ui_visible,
     );
 }
 

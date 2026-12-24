@@ -17,8 +17,19 @@ fn overlay_smoke_paints_until_it_closes() {
     #[cfg(debug_assertions)]
     {
         assert!(err.contains("overlay_pointer"), "{err}");
+        let (armed, after_open) = err
+            .split_once("overlay_opened")
+            .unwrap_or_else(|| panic!("{err}"));
         assert!(
-            err.contains("cursor Locked") || err.contains("cursor Confined"),
+            armed.contains("cursor Locked") || armed.contains("cursor Confined"),
+            "{err}"
+        );
+        assert!(
+            err.lines().any(|line| line.ends_with("overlay_click 0")),
+            "{err}"
+        );
+        assert!(
+            !after_open.contains("cursor Locked") && !after_open.contains("cursor Confined"),
             "{err}"
         );
     }
