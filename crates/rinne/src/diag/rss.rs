@@ -50,8 +50,9 @@ fn linux() -> u64 {
     static PAGE: AtomicU64 = AtomicU64::new(0);
     static FD: AtomicI32 = AtomicI32::new(-1);
     unsafe extern "C" {
-        fn open(path: *const i8, flags: i32) -> i32;
-        fn read(fd: i32, buf: *mut u8, count: usize) -> isize;
+        // These names are runtime symbols. The signatures have to match std.
+        fn open(path: *const std::ffi::c_char, flags: i32, ...) -> i32;
+        fn read(fd: i32, buf: *mut std::ffi::c_void, count: usize) -> isize;
         fn close(fd: i32) -> i32;
         fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
         fn sysconf(name: i32) -> i64;
@@ -93,7 +94,7 @@ fn linux() -> u64 {
         if lseek(fd, 0, 0) < 0 {
             return 0;
         }
-        read(fd, buf.as_mut_ptr(), buf.len())
+        read(fd, buf.as_mut_ptr().cast(), buf.len())
     };
     if read_len <= 0 {
         return 0;
