@@ -1,6 +1,6 @@
 use glam::{Affine3A, Quat, Vec3};
 use rapier3d::parry::math::{Pose, Rotation, Vector};
-use rapier3d::parry::shape::{Ball, Capsule, Cuboid};
+use rapier3d::parry::shape::{Ball, Capsule, Cuboid, Shape, ShapeType};
 use rapier3d::prelude::{Collider, ColliderBuilder};
 
 use super::types::{ColliderShape, QueryShape};
@@ -27,6 +27,13 @@ pub(crate) fn vec3_to_vector(v: Vec3) -> Vector {
 
 pub(crate) fn vector_to_vec3(v: Vector) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
+}
+
+pub(crate) fn pose_is_baked(shape: &dyn Shape) -> bool {
+    matches!(
+        shape.shape_type(),
+        ShapeType::TriMesh | ShapeType::ConvexPolyhedron
+    )
 }
 
 pub(crate) fn pose_from(pos: Vec3, rot: Quat) -> Pose {

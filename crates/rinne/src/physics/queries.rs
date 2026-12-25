@@ -244,7 +244,7 @@ impl Queries<'_> {
         prediction: f32,
     ) -> Option<Contact> {
         let meta = self.meta.get(index as usize)?;
-        if !meta.live {
+        if !meta.live() {
             return None;
         }
         let handle = ColliderHandle::from_raw_parts(index, meta.generation);
@@ -271,7 +271,7 @@ impl Queries<'_> {
         pose: &Pose,
     ) -> Option<(ColliderId, SensorKind)> {
         let meta = self.meta.get(index as usize)?;
-        if !meta.live {
+        if !meta.live() {
             return None;
         }
         let kind = meta.sensor?;
@@ -289,7 +289,7 @@ pub(crate) fn tag_of(meta: &[Meta], id: ColliderId) -> SurfaceTag {
     let Some(slot) = meta.get(id.index() as usize) else {
         return SurfaceTag::default();
     };
-    if !slot.live || slot.generation != id.generation() {
+    if !slot.live() || slot.generation != id.generation() {
         return SurfaceTag::default();
     }
     slot.tag
@@ -298,7 +298,7 @@ pub(crate) fn tag_of(meta: &[Meta], id: ColliderId) -> SurfaceTag {
 fn id_of(meta: &[Meta], handle: ColliderHandle) -> Option<ColliderId> {
     let (index, generation) = handle.into_raw_parts();
     let slot = meta.get(index as usize)?;
-    if !slot.live || slot.generation != generation {
+    if !slot.live() || slot.generation != generation {
         return None;
     }
     Some(ColliderId::new(index, generation))
@@ -312,7 +312,7 @@ fn tag_matches(meta: &[Meta], handle: ColliderHandle, want: Option<SurfaceTag>) 
     let Some(slot) = meta.get(index as usize) else {
         return false;
     };
-    slot.live && slot.generation == generation && slot.tag == want
+    slot.live() && slot.generation == generation && slot.tag == want
 }
 
 fn unit_dir(origin: Vec3, dir: Vec3, max: f32) -> Option<Vec3> {
