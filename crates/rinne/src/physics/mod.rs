@@ -3,6 +3,8 @@ mod queries;
 mod types;
 
 #[cfg(test)]
+mod alloc;
+#[cfg(test)]
 mod tests;
 
 use std::mem::{size_of, take};
@@ -15,6 +17,8 @@ use rapier3d::prelude::{
 };
 
 use crate::mem::MemBudgets;
+
+use types::{finite_quat, finite_vec};
 
 pub use queries::Queries;
 pub use types::{
@@ -109,6 +113,29 @@ impl PhysicsWorld {
             false,
         );
         self.meta[id.index() as usize] = Meta::vacant();
+    }
+
+    pub fn set_pose(&mut self, id: ColliderId, pose: Affine3A) {
+        let Some(slot) = self.meta.get(id.index() as usize) else {
+            return;
+        };
+        if !slot.live || slot.generation != id.generation() {
+            return;
+        }
+        let (_, rot, pos) = pose.to_scale_rotation_translation();
+        if !finite_vec(pos) || !finite_quat(rot) {
+            return;
+        }
+        let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
+        let params = IntegrationParameters::default();
+        let aabb = {
+            let Some(collider) = self.colliders.get_mut(handle) else {
+                return;
+            };
+            collider.set_position(convert::pose_from(pos, rot));
+            collider.compute_broad_phase_aabb(&params, &self.bodies)
+        };
+        self.broad_phase.set_aabb(&params, handle, aabb);
     }
 
     pub fn clear(&mut self) {
