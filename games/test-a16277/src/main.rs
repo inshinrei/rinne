@@ -6,6 +6,7 @@ use rinne::input::Input;
 use rinne::render::{MeshRenderer, primitives};
 use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
 
+mod budget;
 mod paths;
 mod walk;
 
@@ -161,7 +162,6 @@ impl TestGame {
         }
         tracing::info!("ours_allocs {ours_allocs}");
         tracing::info!("wgpu_allocs {wgpu_allocs}");
-        ctx.request_close();
         Ok(())
     }
 
@@ -331,7 +331,8 @@ impl rinne::Game for TestGame {
             Smoke::Stay => ctx.window.request_redraw(),
             Smoke::Close => ctx.request_close(),
             Smoke::Resize => self.resize_frame(ctx),
-            Smoke::Surface | Smoke::Alloc => {}
+            Smoke::Surface => {}
+            Smoke::Alloc => budget::frame(self, ctx),
             Smoke::Cursor => self.cursor_frame(ctx),
             Smoke::Look => self.look_frame(ctx),
             Smoke::Glue => self.glue_frame(ctx),

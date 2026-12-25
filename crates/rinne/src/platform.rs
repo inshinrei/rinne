@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,16 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::CursorGrabMode;
 
 use crate::config::WindowConfig;
+
+static REDRAW: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn take_redraw() -> bool {
+    REDRAW.swap(false, Ordering::Relaxed)
+}
+
+pub(crate) fn redraw_pending() -> bool {
+    REDRAW.load(Ordering::Relaxed)
+}
 
 pub struct Window {
     inner: Arc<winit::window::Window>,
@@ -44,7 +55,8 @@ impl Window {
     }
 
     pub fn request_redraw(&self) {
-        self.inner.request_redraw();
+        // winit macOS `mem::take`s the redraw list, so each request allocates.
+        REDRAW.store(true, Ordering::Relaxed);
     }
 
     pub fn set_cursor_captured(&mut self, on: bool) -> CursorMode {

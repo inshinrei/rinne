@@ -50,12 +50,25 @@ pub struct FrameRing {
     cursor: u64,
     slot: u32,
     drops: u32,
+    begun: bool,
 }
 
 impl FrameRing {
     pub fn begin_frame(&mut self, slot: u32) {
         self.slot = slot;
         self.cursor = 0;
+        self.begun = true;
+    }
+
+    fn clear_begun(&mut self) {
+        self.begun = false;
+    }
+
+    fn fill_pct(&self) -> Option<f64> {
+        if !self.begun || self.slot_size == 0 {
+            return None;
+        }
+        Some(self.cursor as f64 / self.slot_size as f64 * 100.0)
     }
 
     pub fn push<T: bytemuck::Pod>(
@@ -113,6 +126,7 @@ impl FrameRing {
             cursor: 0,
             slot: 0,
             drops: 0,
+            begun: false,
         }
     }
 }
@@ -147,6 +161,9 @@ pub struct LitGpu {
     lines: lines::DebugLines,
     slot: u32,
     installed: bool,
+    draw_calls: u32,
+    instances: u32,
+    ring_pct: f64,
 }
 
 impl LitGpu {
@@ -305,7 +322,7 @@ impl LitGpu {
     }
 
     fn draw_scene(
-        &self,
+        &mut self,
         pass: &mut wgpu::RenderPass<'_>,
         slot: u32,
         instances: usize,
@@ -350,6 +367,10 @@ impl LitGpu {
             let end = u32::try_from(cursor + run)
                 .map_err(|_| RenderError::Scene("draw index does not fit"))?;
             wgpu_call(|| pass.draw_indexed(0..index_count, 0, start..end));
+            self.draw_calls = self.draw_calls.saturating_add(1);
+            self.instances = self
+                .instances
+                .saturating_add(u32::try_from(run).unwrap_or(u32::MAX));
             cursor += run;
         }
         Ok(())
@@ -443,5 +464,8 @@ fn build(
         lines: lines::DebugLines::new(factory, device, &frame_layout, format, max_debug_lines),
         slot: 0,
         installed: false,
+        draw_calls: 0,
+        instances: 0,
+        ring_pct: 0.0,
     })
 }

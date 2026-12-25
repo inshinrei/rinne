@@ -192,6 +192,7 @@ impl Diagnostics {
     pub fn latch(&mut self) {
         let now = super::scope::now_ns();
         self.publish_allocs();
+        self.set(Counter::Rss, super::rss::bytes() as f64);
         self.set(Counter::TickAllocs, self.sample.tick_sum as f64);
         self.sample.tick_sum = 0;
         self.fill_rows();
@@ -411,6 +412,16 @@ mod tests {
         drop(held);
         diag.latch();
         assert_eq!(counter(&diag, Counter::FrameAllocsOurs), 0.0);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn rss_reads_a_resident_size() {
+        let mut diag = Diagnostics::new();
+        diag.latch();
+        let rss = counter(&diag, Counter::Rss);
+        assert!(rss > 1024.0 * 1024.0, "{rss}");
+        assert!(rss < 64.0 * 1024.0 * 1024.0 * 1024.0, "{rss}");
     }
 
     #[test]

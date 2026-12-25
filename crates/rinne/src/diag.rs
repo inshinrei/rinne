@@ -5,6 +5,7 @@
 
 mod alloc;
 mod budget;
+mod rss;
 mod scope;
 
 pub use alloc::{

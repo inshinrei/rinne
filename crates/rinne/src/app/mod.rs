@@ -298,8 +298,89 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             egui.on_window(&event, visible, *captured, scale);
             matches!(event, WindowEvent::RedrawRequested)
         };
-        if !redraw {
+        if redraw {
+            self.present_frame(event_loop);
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: DeviceId,
+        event: DeviceEvent,
+    ) {
+        let Some(ctx) = self.ctx.as_mut() else {
             return;
+        };
+        if let Some(PlatformEvent::Input(raw)) = platform::translate_device(&event) {
+            scope!("frame.events");
+            ctx.input.handle(&raw);
+            #[cfg(debug_assertions)]
+            if PHASES_DEVICE.load(Ordering::Relaxed) {
+                tracing::info!("device_ns {}", crate::diag::now_ns());
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.shut_down {
+            return;
+        }
+        if platform::take_redraw() {
+            self.present_frame(event_loop);
+        }
+        if self.shut_down {
+            return;
+        }
+        if self.ctx.as_ref().is_some_and(|ctx| ctx.close) {
+            self.shutdown_once(event_loop);
+            return;
+        }
+        if platform::redraw_pending() {
+            event_loop.set_control_flow(ControlFlow::Poll);
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+static PHASES_DEVICE: AtomicBool = AtomicBool::new(false);
+
+#[cfg(debug_assertions)]
+fn phases_device_once<G: Game>(app: &mut Loop<G>, event_loop: &ActiveEventLoop) -> bool {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(Ordering::Relaxed) || app.ctx.is_none() {
+        return false;
+    }
+    let phases = std::env::var("RINNE_SMOKE").ok().as_deref() == Some("phases");
+    DONE.store(true, Ordering::Relaxed);
+    if !phases {
+        return false;
+    }
+    PHASES_DEVICE.store(true, Ordering::Relaxed);
+    app.device_event(
+        event_loop,
+        DeviceId::dummy(),
+        DeviceEvent::MouseMotion { delta: (3.0, -4.0) },
+    );
+    PHASES_DEVICE.store(false, Ordering::Relaxed);
+    true
+}
+
+fn frame_camera(world: &mut World, time: &Time, camera: &mut CameraView) {
+    propagate_transforms(world);
+    update_camera(world, time.alpha, camera);
+}
+
+impl<G: Game> Loop<G> {
+    fn present_frame(&mut self, event_loop: &ActiveEventLoop) {
+        {
+            let visible = self.ui.visible;
+            let captured = self.captured;
+            let Loop { ctx, egui, .. } = self;
+            if let Some(ctx) = ctx.as_mut() {
+                let scale = ctx.window.scale_factor() as f32;
+                egui.on_window(&WindowEvent::RedrawRequested, visible, captured, scale);
+            }
         }
         if self.ctx.as_ref().is_some_and(|ctx| ctx.close) {
             self.shutdown_once(event_loop);
@@ -349,6 +430,16 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                             gpu_drops.saturating_add(cpu_drops) as f64,
                         );
                         ctx.diag.set(Counter::DebugLines, line_count as f64);
+                        ctx.diag
+                            .set(Counter::ArenaTickHigh, ctx.mem.tick.high_water() as f64);
+                        ctx.diag
+                            .set(Counter::ArenaFrameHigh, ctx.mem.frame.high_water() as f64);
+                        ctx.diag
+                            .set(Counter::DrawCalls, ctx.renderer.draw_calls() as f64);
+                        ctx.diag
+                            .set(Counter::Instances, ctx.renderer.instances() as f64);
+                        ctx.diag
+                            .set(Counter::RingUsedPct, ctx.renderer.ring_used_pct());
                     }
                     if present == Present::Timeout || present == Present::Outdated {
                         ctx.window.request_redraw();
@@ -364,65 +455,6 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         }
     }
 
-    fn device_event(
-        &mut self,
-        _event_loop: &ActiveEventLoop,
-        _device_id: DeviceId,
-        event: DeviceEvent,
-    ) {
-        let Some(ctx) = self.ctx.as_mut() else {
-            return;
-        };
-        if let Some(PlatformEvent::Input(raw)) = platform::translate_device(&event) {
-            scope!("frame.events");
-            ctx.input.handle(&raw);
-            #[cfg(debug_assertions)]
-            if PHASES_DEVICE.load(Ordering::Relaxed) {
-                tracing::info!("device_ns {}", crate::diag::now_ns());
-            }
-        }
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.shut_down {
-            return;
-        }
-        if self.ctx.as_ref().is_some_and(|ctx| ctx.close) {
-            self.shutdown_once(event_loop);
-        }
-    }
-}
-
-#[cfg(debug_assertions)]
-static PHASES_DEVICE: AtomicBool = AtomicBool::new(false);
-
-#[cfg(debug_assertions)]
-fn phases_device_once<G: Game>(app: &mut Loop<G>, event_loop: &ActiveEventLoop) -> bool {
-    static DONE: AtomicBool = AtomicBool::new(false);
-    if DONE.load(Ordering::Relaxed) || app.ctx.is_none() {
-        return false;
-    }
-    let phases = std::env::var("RINNE_SMOKE").ok().as_deref() == Some("phases");
-    DONE.store(true, Ordering::Relaxed);
-    if !phases {
-        return false;
-    }
-    PHASES_DEVICE.store(true, Ordering::Relaxed);
-    app.device_event(
-        event_loop,
-        DeviceId::dummy(),
-        DeviceEvent::MouseMotion { delta: (3.0, -4.0) },
-    );
-    PHASES_DEVICE.store(false, Ordering::Relaxed);
-    true
-}
-
-fn frame_camera(world: &mut World, time: &Time, camera: &mut CameraView) {
-    propagate_transforms(world);
-    update_camera(world, time.alpha, camera);
-}
-
-impl<G: Game> Loop<G> {
     fn allow_focus(&self) -> bool {
         #[cfg(debug_assertions)]
         {

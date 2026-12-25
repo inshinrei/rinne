@@ -11,6 +11,10 @@ impl LitGpu {
             aspect,
             timestamps,
         } = job;
+        self.draw_calls = 0;
+        self.instances = 0;
+        self.rings.transforms.clear_begun();
+        self.lines.clear_fill();
         let slot = self.slot;
         let has_lines = self.lines.ready();
         let prepared = if frame.draws.as_slice().is_empty() && !has_lines {
@@ -58,6 +62,15 @@ impl LitGpu {
         } else {
             false
         };
+        if drew_lines {
+            self.draw_calls = self.draw_calls.saturating_add(1);
+        }
+        let transform = self.rings.transforms.fill_pct().unwrap_or(0.0);
+        self.ring_pct = match self.lines.fill_pct() {
+            Some(lines) => transform.max(lines),
+            None => transform,
+        }
+        .clamp(0.0, 100.0);
         wgpu_call(|| drop(pass));
         if instances > 0 || drew_lines {
             self.slot = (self.slot + 1) % SLOTS;
