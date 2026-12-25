@@ -29,7 +29,7 @@ Status: APPROVED 2026-12-14 (see decisions.md); **0.4 adds P11–P16 (D22/D23). 
 | P19 Game UI layer (D36) | R-172…R-175 (4) | HUD, title, pause, settings, confirm; gamepad focus; world markers on the dummy; after R-142 |
 | P18 Combat and AI (D37) | R-165…R-170 (6) | lock-on, NPC controllers, enemy FSMs + tokens, flow field, perches, projectiles, combat arena budget gate; milestone 2, after R-142 |
 
-**Totals (0.37): 121 tasks = 107 (through 0.19) + 9 combat (P18, R-162–R-170, D37) + 1 Rapier allocation check (R-171, D37) + 4 game UI (P19, R-172–R-175, D36).** Of the 107: 99 core (incl. R-096, R-144, R-156, R-157), 6 STRETCH (P16: 4 approved stretch, 2 deferred), 2 hair (P17: R-160 after R-142, R-161 deferred). Done: 25 (R-001–R-014, R-020–R-025, R-030, R-031, R-032, R-033, and R-034).
+**Totals (0.37): 121 tasks = 107 (through 0.19) + 9 combat (P18, R-162–R-170, D37) + 1 Rapier allocation check (R-171, D37) + 4 game UI (P19, R-172–R-175, D36).** Of the 107: 99 core (incl. R-096, R-144, R-156, R-157), 6 STRETCH (P16: 4 approved stretch, 2 deferred), 2 hair (P17: R-160 after R-142, R-161 deferred). Done: 26 (R-001–R-014, R-020–R-025, R-030, R-031, R-032, R-033, R-034, and R-040).
 
 R-176 (P9, hero skinning and shadow GPU cost on the M1) is **proposed, awaiting Ivan** and not counted in the 121.
 
@@ -260,11 +260,13 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 ## P4 — Physics and controller core
 
 ### R-040 Physics world + queries · M
+- Status: completed 2026-12-25 (pull request 36)
 - Goal: Rapier static colliders, sensors, ray/shape/overlap/contacts wrapper
 - API: physics.md all
 - Deps: R-021
 - Accept: Unit tests: ray/shape cast against a box return correct toi/normal; only the physics module imports `rapier3d`, and `parry` / `na` are that crate's re-exports
 - Perf: `QueryScratch` reused; replace the µs targets in performance.md §2.2 and §7.2 with measured values (ray ≤ 1, capsule cast ≤ 5, overlap ≤ 3, contacts ≤ 8 µs on the range). Allocs per query are measured and fixed in R-171 (split out 2026-12-16, D37)
+- Note: `PhysicsWorld` stores a `BroadPhaseBvh`, an empty `RigidBodySet`, and standalone colliders. `queries` returns `Queries` over that world. A hole is `live: false`. Rapier issues generation 0 for a live collider and uses `u32::MAX` as its invalid handle. `rapier3d` is `=0.36.1` with `dim3`, `f32`, and `std`. `cargo tree -e features -i rapier3d` also shows `alloc`, pulled by `std`. `parry` and `na` are that crate's re-exports. `crates/rinne/tests/physics_deps.rs` fails when another Rust file names those crates. `convert.rs` copies glam 0.34 components into parry 0.31's glamx math. Ray and cuboid casts against a unit box match the prototype: toi 1.5 and 1.25, normal +Y. Contacts store `normal2` and depth `-dist`. Full buffers keep the lowest collider ids. The 129th query panics in debug. The bench is 700 cuboids, half-extent 0.5, spacing 4 m, `update_queries` once outside the loop. Apple M1 Pro, 10 cores, bench profile, 100 samples. Five batches stayed within about 1%. The confirmation run after the `live` flag, load 6.80 / 13.29 / 15.04, medians were ray 101.661 ns (95% CI 101.378 to 101.812), capsule cast 630.176 ns (627.871 to 633.543), overlap 61.664 ns (61.578 to 61.893), and contacts 142.173 ns (141.709 to 143.178). performance.md records 0.102 / 0.630 / 0.062 / 0.142 µs. Sixty-four capsule casts are about 40 µs, inside the 0.25 ms T4 row. CI does not assert the times. `QueryScratch` is cleared and kept. Per-query allocations stay with R-171. `step_frame` does not call the world, and `Counter::QueriesPerTick` stays unwired. `RayHit` is at most 40 bytes and `Contact` at most 32. `perf/baseline.ron` is unchanged. `sizes.rs` lists `physics/mod.rs`. Desktop `modules/physics.md` matched before the shipped paragraph. Desktop `performance.md` lacks the R-034 `ui_allocs` sentence, which repo `performance.md` keeps. `docs/tasks.md` was not copied. The overview banner stays `Totals (0.37)`. Done is 26. Desktop was not edited. Review of pull request 36: `clear` removes each collider so an earlier id does not name the next one, `contacts` skips sensors, `max_colliders` only reserves, and `remove` reuses one island manager and one soft-body set. The full contact buffer and a stale remove after slot reuse are pinned by tests. `clear` of a collider whose generation is already above 0 is pinned too. `Meta` stays 36 bytes. `PhysicsWorld` is 2208 bytes. The extra glam copies come from rapier3d. `ColliderSet::take_removed` drops the removed-handle buffer, so `remove` still allocates 32 bytes and clearing 700 colliders allocates inside Rapier. Per-query allocs on that scene were 0. Those Rapier allocs stay with R-171.
 
 ### R-171 Rapier query allocation check and fix · S
 - Status: approved 2026-12-16 (D37, Q10); split out of R-040 as its own early task, right after R-040 and before R-042
@@ -273,6 +275,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-040, R-006
 - Accept: a counting-allocator test runs 10,000 of each query kind after warm-up and asserts 0 allocations per query; the per-query allocation counts before the fix are written into performance.md §11 item 1 (review-box spike reference: capsule `cast_shape` about 4 allocations per call, moving 18 sensor capsules + `detect_collisions` 16 per call, rays and overlaps 0, rapier3d 0.36.1); query results are unchanged (R-040 unit tests still pass)
 - Perf: 0 allocations per query and per tick (S11); no query slower than before the fix by more than the R-007 gate (+10 %)
+- Note: R-040 measured 0 allocations per query on 700 cuboids (ray, capsule cast, overlap, contacts, sensors). `remove` still allocates 32 bytes, and the first `clear` of 700 colliders at the default budget was 2 allocs, 16 reallocs, 24528 bytes. Both come from `ColliderSet::take_removed` (`mem::take` drops the buffer). They are Rapier's, and this task records them.
 
 ### R-041 Level v0 + hot reload · M
 - Goal: LevelDesc (Box, Ramp, Stairs, Cylinder, Group, Repeat), load→meshes+colliders, file watch reload

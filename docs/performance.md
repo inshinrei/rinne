@@ -34,7 +34,7 @@ At 120 Hz one frame = one tick = 8.33 ms. At a 60 Hz display, two ticks per fram
 | T1 | Input latch (input) | per tick | 0.02 ms | 0.2 % | scope `input.latch` |
 | T2 | `store_prev` + `game.fixed_update` (world, gameplay) | per tick | 0.04 ms | 0.5 % | scope `tick.pre` |
 | T3 | Character move runtime + moveset + momentum rules + motor, excluding queries (character, parkour) | per tick | 0.12 ms | 1.4 % | scope `parkour.tick` minus `physics.queries`; bench `parkour_tick` |
-| T4 | Physics queries (physics): ≤ 64 per tick at ≤ 4 µs average | per tick | 0.25 ms | 3.0 % | scope `physics.queries`, counter `QueriesPerTick` |
+| T4 | Physics queries (physics): ≤ 64 per tick. Medians: ray 0.102 µs, capsule cast 0.630 µs, overlap 0.062 µs, contacts 0.142 µs | per tick | 0.25 ms | 3.0 % | scope `physics.queries`, counter `QueriesPerTick` |
 | T5 | Sensors (pads, later rails), event buffer (physics, character) | per tick | 0.02 ms | 0.2 % | scope `tick.post` |
 | | **Tick total** | per tick | **0.45 ms** (cap 0.5) | 5.4 % (cap 6 %) | scope `tick` |
 | F1 | Platform event pump, frame input view (platform, input) | per frame | 0.05 ms | 0.6 % | scope `frame.events` |
@@ -272,11 +272,13 @@ Criterion (https://github.com/bheisler/criterion.rs) in `crates/rinne/benches/` 
 | `move_and_slide` | open floor, wall slide, crease, stairs | ≤ 20 µs; ≤ 6 queries |
 | `probe_ground` | flat, slope, edge | ≤ 8 µs |
 | `parkour_tick` | walk, sprint, vault detect, wall run, ledge | ≤ 50 µs; vault detect ≤ 80 µs |
-| `queries` | raycast, capsule cast, overlap, contacts on the range | ≤ 1 / 5 / 3 / 8 µs |
+| `queries` | raycast, capsule cast, overlap, contacts on the range | 0.102 / 0.630 / 0.062 / 0.142 µs |
 | `extract_600`, `extract_2000` | extract + sort + merge | ≤ 0.20 ms; ≤ 0.35 ms |
 | `anim_advance_64` | up to 128 joints (D34; bench name kept), 2 clips, palette | ≤ 0.05 ms |
 | `hair_step_40` | 40 hair bones, 5 colliders, 0.10 D34 (R-160) | ≤ 20 µs |
 | `events_to_sounds` | 32 events through the bank | ≤ 5 µs |
+
+R-040 measured `queries` on 700 static cuboids (half-extent 0.5, spacing 4 m), one hitting query per iteration, `update_queries` outside the loop. Apple M1 Pro, 10 cores, 32 GiB, bench profile, 100 samples. Five batches stayed within about 1%. The confirmation run, after the `live` flag, was load 6.80 / 13.29 / 15.04: ray 101.661 ns (95% CI 101.378 to 101.812), capsule cast 630.176 ns (627.871 to 633.543), overlap 61.664 ns (61.578 to 61.893), contacts 142.173 ns (141.709 to 143.178). The table uses those medians in µs. The old ceilings were 1 / 5 / 3 / 8 µs. CI does not assert the times. Allocations per query stay with R-171.
 
 The other rows above arrive with their modules.
 
