@@ -269,6 +269,11 @@ impl Diagnostics {
         }
         self.sample.cursor = cursor;
     }
+
+    #[cfg(test)]
+    pub(super) fn push_span(&mut self, span: SpanRec) {
+        self.spans.get_mut().records.push(span);
+    }
 }
 
 impl Drop for Diagnostics {

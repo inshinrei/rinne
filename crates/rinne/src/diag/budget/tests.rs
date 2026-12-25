@@ -1,4 +1,4 @@
-use super::super::scope::now_ns;
+use super::super::scope::{SpanRec, now_ns};
 use super::Diagnostics;
 use crate::diag::Counter;
 use crate::diag::latch_scope as scope;
@@ -148,6 +148,36 @@ fn per_tick_rows_keep_the_worst_tick_and_parkour_drops_queries() {
     assert!(queries > 1.5, "{queries}");
     assert!(parkour >= 0.0, "{parkour}");
     assert!(parkour + 1.0 < queries, "{parkour} {queries}");
+}
+
+#[test]
+fn queries_outside_parkour_stay_out_of_that_row() {
+    let mut diag = Diagnostics::new();
+    diag.push_span(span("physics.queries", 0, 2_000_000));
+    diag.push_span(span("parkour.tick", 3_000_000, 3_250_000));
+    diag.latch();
+    assert_eq!(row_ms(&diag, "physics.queries"), 2.0);
+    assert_eq!(row_ms(&diag, "parkour.tick"), 0.25);
+}
+
+#[test]
+fn overlapping_queries_inside_parkour_clamp_at_zero() {
+    let mut diag = Diagnostics::new();
+    diag.push_span(span("physics.queries", 0, 8_000_000));
+    diag.push_span(span("physics.queries", 1_000_000, 9_000_000));
+    diag.push_span(span("parkour.tick", 0, 10_000_000));
+    diag.push_span(span("parkour.tick", 20_000_000, 27_000_000));
+    diag.latch();
+    assert_eq!(row_ms(&diag, "parkour.tick"), 7.0);
+}
+
+fn span(name: &'static str, start_ns: u64, end_ns: u64) -> SpanRec {
+    SpanRec {
+        name,
+        start_ns,
+        end_ns,
+        depth: 0,
+    }
 }
 
 fn row_ms(diag: &Diagnostics, name: &str) -> f32 {
