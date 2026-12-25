@@ -6,7 +6,7 @@ Game-ready protagonist 3D character asset (`char-tsubame`, separate character id
 
 | File | Size (bytes) | MD5 | Format |
 |---|---:|---|---|
-| `char-tsubame.glb` | 5,748,664 | `c8f0b163dd665072a9e5502434c67e36` | glTF 2.0 binary (LFS) |
+| `char-tsubame.glb` | 5,748,564 | `930177c566dff49601bf51117ca6a7a9` | glTF 2.0 binary (LFS) |
 | `char-tsubame_blade.glb` | 31,488 | `1ffd9f76dfc801f15b42f54c75a69106` | glTF 2.0 binary (LFS) |
 
 ## Geometry & Memory Stats
@@ -56,6 +56,6 @@ Game-ready protagonist 3D character asset (`char-tsubame`, separate character id
 
 - **Animations pending:** Static bind-pose GLB only; locomotion and combat animation clips are authored in subsequent tasks.
 - **Normal map pending:** Base colour PNGs are included; tangent-space normal maps are not yet baked (`TANGENT` vec4 attributes are already present on all primitives).
-- **Separate weapon prop & reverse-grip mount offset:** Twin curved reverse-grip short blades are exported in `char-tsubame_blade.glb` and mount onto `weapon_l` / `weapon_r` (positioned at the palms so grips stay seated in the hands). In open-palm A-pose, angling each blade ~20° outward around the socket head with a +15 mm lateral offset clears the steel bracers (the socket rest transforms themselves remain palm-centred).
-- **Body-only orthographic silhouette IoU (scarf hidden):** `front` **0.7371**, `side` **0.8243**, `back` **0.7627** (conservative comparison; `Tabard_L/R` hip panels sit +24 mm outward to eliminate side-view thigh poke-through, which widens the hip silhouette slightly relative to the 2D sheet).
-- **Minor visual caveats:** Faint horizontal hem line at the waist and two very faint crease lines under the lower lip remain in close-up face views; hair and face are stylized/lower-detail than the 2D sheet and can be polished in a later pass if needed.
+- **Separate weapon prop & socket orientation:** Twin curved reverse-grip short blades are exported in `char-tsubame_blade.glb` and mount onto `weapon_l` / `weapon_r` (positioned at the palms so grips stay seated in the hands). Socket heads stay at the palm grip. Each socket axis is rotated 22° outward from the previous palm-centred reverse-grip axis, so mounting the blade with an identity local transform clears the steel bracer (nearest blade-to-bracer distance 10.7 mm left, 10.4 mm right) while the grips stay in the hands. Equipped and pose previews use that identity mount.
+- **Body-only orthographic silhouette IoU (scarf hidden):** `front` **0.7554**, `side` **0.8196**, `back` **0.7762**. `Tabard_L/R` follow the outer hip/thigh contour with about 5–9 mm radial clearance around the thigh bulge, instead of the previous uniform +24 mm outward offset. Side and back views show no thigh poke-through.
+- **Minor visual caveats:** The waist hem line and the two lines under the lower lip are softer than in the previous pass, but both are still faintly visible in close-up views. Hair and face remain stylized/lower-detail than the 2D sheet.
