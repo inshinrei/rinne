@@ -1,13 +1,11 @@
 use super::scope::{Diagnostics, Ring};
 use super::{AllocTag, Counter, thread_stats};
 
-/// One budget row. An absent scope stores `NaN` in `ms` and `over` stays false,
-/// so the panel can print `n/a` without matching names.
 #[derive(Copy, Clone, Debug)]
 pub struct BudgetRow {
     pub name: &'static str,
     pub budget_ms: f32,
-    pub ms: f32,
+    pub ms: Option<f32>,
     pub over: bool,
 }
 
@@ -169,7 +167,7 @@ const fn initial_rows() -> [BudgetRow; SPECS.len()] {
     let mut rows = [BudgetRow {
         name: "",
         budget_ms: 0.0,
-        ms: 0.0,
+        ms: None,
         over: false,
     }; SPECS.len()];
     let mut index = 0;
@@ -178,8 +176,8 @@ const fn initial_rows() -> [BudgetRow; SPECS.len()] {
             name: SPECS[index].name,
             budget_ms: SPECS[index].budget_ms,
             ms: match SPECS[index].source {
-                Source::Absent => f32::NAN,
-                _ => 0.0,
+                Source::Absent => None,
+                _ => Some(0.0),
             },
             over: false,
         };
@@ -278,17 +276,17 @@ impl Diagnostics {
         self.set(Counter::CpuTickMs, tick as f64);
         for (index, spec) in SPECS.iter().enumerate() {
             let ms = match spec.source {
-                Source::Sum => sum[index],
-                Source::Max => max_ms[index],
-                Source::Subtract { minus } => sum[index] - named(&sum, minus),
-                Source::FramePlusTick => frame + tick,
-                Source::Absent => f32::NAN,
+                Source::Sum => Some(sum[index]),
+                Source::Max => Some(max_ms[index]),
+                Source::Subtract { minus } => Some(sum[index] - named(&sum, minus)),
+                Source::FramePlusTick => Some(frame + tick),
+                Source::Absent => None,
             };
             self.sample.rows[index] = BudgetRow {
                 name: spec.name,
                 budget_ms: spec.budget_ms,
                 ms,
-                over: !ms.is_nan() && ms > spec.budget_ms,
+                over: ms.is_some_and(|value| value > spec.budget_ms),
             };
         }
     }
@@ -362,21 +360,25 @@ mod tests {
             .iter()
             .find(|row| row.name == "frame.diag")
             .unwrap();
-        assert!(frame_diag.ms > 0.05, "{}", frame_diag.ms);
+        assert!(
+            frame_diag.ms.is_some_and(|ms| ms > 0.05),
+            "{:?}",
+            frame_diag.ms
+        );
         assert!(frame_diag.over);
         let input = diag
             .rows()
             .iter()
             .find(|row| row.name == "input.latch")
             .unwrap();
-        assert_eq!(input.ms, 0.0);
+        assert_eq!(input.ms, Some(0.0));
         assert!(!input.over);
         let animation = diag
             .rows()
             .iter()
             .find(|row| row.name == "animation")
             .unwrap();
-        assert!(animation.ms.is_nan());
+        assert!(animation.ms.is_none());
         assert!(!animation.over);
     }
 

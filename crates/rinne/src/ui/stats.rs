@@ -127,10 +127,9 @@ fn graph_point(
 
 fn row_line(row: &BudgetRow) -> ArrayString<64> {
     let mut buf = ArrayString::new();
-    let written = if row.ms.is_nan() {
-        write!(buf, "{} n/a / {:.3}", row.name, row.budget_ms)
-    } else {
-        write!(buf, "{} {:.3} / {:.3}", row.name, row.ms, row.budget_ms)
+    let written = match row.ms {
+        None => write!(buf, "{} n/a / {:.3}", row.name, row.budget_ms),
+        Some(ms) => write!(buf, "{} {:.3} / {:.3}", row.name, ms, row.budget_ms),
     };
     if written.is_err() {
         buf.clear();
