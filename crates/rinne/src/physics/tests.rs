@@ -380,6 +380,34 @@ fn clear_does_not_reuse_a_collider_id() {
 }
 
 #[test]
+fn clear_drops_a_reused_generation() {
+    let mut world = fresh();
+    let first = add_box(&mut world, Vec3::ZERO, SurfaceTag::default());
+    world.remove(first);
+    let reused = add_box(&mut world, Vec3::ZERO, SurfaceTag::default());
+    assert_eq!(reused.index(), first.index());
+    assert_ne!(reused.generation(), first.generation());
+    world.update_queries();
+    world.clear();
+    assert!(!world.queries().overlap_any(
+        QueryShape::Sphere { r: 0.4 },
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        QueryFilter::default(),
+    ));
+    let next = add_box(&mut world, Vec3::ZERO, SurfaceTag::default());
+    assert_eq!(next.index(), reused.index());
+    assert_ne!(next, reused);
+    world.update_queries();
+    assert_eq!(
+        down(&mut world, Vec3::new(0.0, 2.0, 0.0), QueryFilter::default())
+            .unwrap()
+            .collider,
+        next
+    );
+}
+
+#[test]
 fn stale_remove_after_reuse_keeps_the_new_collider() {
     let mut world = fresh();
     let old = add_box(&mut world, Vec3::ZERO, SurfaceTag::default());
