@@ -2,6 +2,7 @@
 
 Layer L2. Depends on: rapier3d, world, mem, glam. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
 
+R-040 ships `PhysicsWorld` for static colliders and sensors. Queries are `raycast`, `shape_cast`, `overlap_any`, `contacts`, and `sensors_at`. There is no `step()`. `parry` math in rapier3d 0.36.1 is glamx, so `convert.rs` copies components. A hole is `live: false`. Medians on 700 cuboids, Apple M1 Pro, bench profile: ray 0.102 µs, capsule cast 0.630 µs, overlap 0.062 µs, contacts 0.142 µs. Allocations per query stay with R-171. Desktop `modules/physics.md` matched before this paragraph. Desktop was not edited.
 
 ## Types
 ~~~rust
