@@ -19,15 +19,15 @@ Game-ready protagonist 3D character asset (`char-tsubame`, separate character id
   - **Attributes:** `POSITION`, `NORMAL`, `TANGENT` (vec4), `TEXCOORD_0`, `JOINTS_0`, `WEIGHTS_0`
   - **Extensions:** none (`extensionsUsed` omitted; no Draco, meshopt, quantization, KTX2, or morph targets)
 - **`char-tsubame_blade.glb`:**
-  - **Triangles:** 708 · **Vertices:** 393 · **Estimated GPU memory:** ~0.016 MiB
-  - **Dimensions:** 0.420 m total length (0.295 m curved blade with 0.024 m sagitta, 0.010 m guard, 0.115 m grip), origin at grip centre (+0.068 m from pommel) for reverse-grip mounting on `weapon_l` / `weapon_r`.
+  - **Triangles:** 708 · **Vertices:** 393 · **Indices:** 2,124 · **Estimated GPU memory:** ~0.020 MiB (21,072 B: 393 × 32 B vertex + 2,124 × 4 B `u32` indices)
+  - **Dimensions:** 0.420 m total length (0.295 m curved blade: 24.1 mm chord tip offset from grip axis, 3.9 mm true sagitta; 0.010 m guard, 0.115 m grip), origin at grip centre (+0.068 m from pommel) for reverse-grip mounting on `weapon_l` / `weapon_r`.
 
 ## Conventions & Scale
 
 - **Axes & units:** Y-up, right-handed, **−Z forward**, metres.
-- **Origin & pivot:** Feet resting flat at `Y = 0.0`, XZ centred at `[0, 0]`, `root` joint translation exact `[0, 0, 0]`, unit scale on all nodes.
+- **Origin & pivot:** Feet resting flat at `Y = 0.0`, XZ centred at `[0, 0]`, `root` joint translation exact `[0, 0, 0]`, near-unit scale on all nodes (6 nodes — `thigh_l/r`, `tabard_l/r_01`, `col_shoulder_L/R` — deviate by ≤ `2.8e-5`, well inside `1 ± 0.001`).
 - **Bind-pose height:** 1.7016 m (target 1.700 m ±5%, 7.36 heads tall).
-- **Bind pose:** Symmetric A-pose (~35.4° from vertical; +9.6° shoulder bend reaches canonical 45°).
+- **Bind pose:** Symmetric A-pose (32.9° upper-arm bone, 33.2° shoulder-to-hand from vertical; +12.1° shoulder bend reaches 45°).
 
 ## Materials & Textures
 
@@ -55,7 +55,11 @@ Game-ready protagonist 3D character asset (`char-tsubame`, separate character id
 ## Known Issues / Pending Work
 
 - **Animations pending:** Static bind-pose GLB only; locomotion and combat animation clips are authored in subsequent tasks.
-- **Normal map pending:** Base colour PNGs are included; tangent-space normal maps are not yet baked (`TANGENT` vec4 attributes are already present on all primitives).
-- **Separate weapon prop & socket orientation:** Twin curved reverse-grip short blades are exported in `char-tsubame_blade.glb` and mount onto `weapon_l` / `weapon_r` (positioned at the palms so grips stay seated in the hands). Socket heads stay at the palm grip. Each socket axis is rotated 22° outward from the previous palm-centred reverse-grip axis, so mounting the blade with an identity local transform clears the steel bracer (nearest blade-to-bracer distance 10.7 mm left, 10.4 mm right) while the grips stay in the hands. Equipped and pose previews use that identity mount.
-- **Body-only orthographic silhouette IoU (scarf hidden):** `front` **0.7554**, `side` **0.8196**, `back` **0.7762**. `Tabard_L/R` follow the outer hip/thigh contour with about 5–9 mm radial clearance around the thigh bulge, instead of the previous uniform +24 mm outward offset. Side and back views show no thigh poke-through.
+- **Normal map & UV/tangent prep pending:** Base colour PNGs are included; tangent-space normal maps are not yet baked. Before adding normal maps, unwrap zero-UV-area triangles and regenerate tangents:
+  - `char-tsubame.glb` `body`: `849 / 110,816` tris (`0.8%`, `1.03%` surface area) have zero UV area; `137` verts have `|dot(T, N)| > 0.01` (`103 > 0.1`, `57 > 0.5`, max `0.933`; `120` touching zero-UV-area tris).
+  - `char-tsubame.glb` `hair_cards`: `1 / 15,120` tri zero UV area (`0.00%` area); tangents clean (max `|dot(T, N)| = 0.0001`).
+  - `char-tsubame_blade.glb`: `132 / 708` tris (`18.6%`, `10.91%` surface area, grip/pommel) have zero UV area; tangents clean (max `|dot(T, N)| = 0.0001`).
+- **Shoulder collider placement:** `col_shoulder_L/R` (at `[±0.2976, 1.1593, -0.1803]`) sit `66.3 mm` off the body surface near the elbow (`0` verts inside). Harmless while hair ends at `Y ≥ 1.499`, but reposition onto the shoulders before enabling spring-bone hair simulation.
+- **Separate weapon prop & socket orientation:** Twin curved reverse-grip short blades are exported in `char-tsubame_blade.glb` and mount onto `weapon_l` / `weapon_r` (positioned at the palms so grips stay seated in the hands). Each socket axis is rotated 22° outward from the previous palm-centred reverse-grip axis, so an identity local mount clears the steel bracer shell by **58.84 mm** minimum surface clearance on both sides (`58.87 mm` vertex-to-vertex against `lowerarm_l/r`: guard `58.87 mm`, blade `61.19 mm`, grip `70.17 mm`). Equipped and pose previews use that identity mount.
+- **Body-only orthographic silhouette IoU (scarf hidden):** `front` **0.7554**, `side` **0.8196**, `back` **0.7762**. `Tabard_L/R` follow the outer hip/thigh contour (`10.6 mm` min vertex-to-vertex to thigh verts, `p5 13.5–13.9 mm`, median `19.8–20.0 mm`, zero poke-through in bind pose), instead of the previous uniform +24 mm outward offset.
 - **Minor visual caveats:** The waist hem line and the two lines under the lower lip are softer than in the previous pass, but both are still faintly visible in close-up views. Hair and face remain stylized/lower-detail than the 2D sheet.
