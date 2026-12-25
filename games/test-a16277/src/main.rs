@@ -86,6 +86,7 @@ enum Smoke {
     Reload,
     Debug,
     Overlay,
+    Phases,
 }
 
 fn smoke_mode() -> Smoke {
@@ -104,6 +105,7 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "reload" => Smoke::Reload,
         Ok(value) if value == "debug" => Smoke::Debug,
         Ok(value) if value == "overlay" => Smoke::Overlay,
+        Ok(value) if value == "phases" => Smoke::Phases,
         _ => Smoke::Stay,
     }
 }
@@ -339,6 +341,7 @@ impl rinne::Game for TestGame {
             Smoke::Reload => walk::reload_frame(ctx, &mut self.frames),
             Smoke::Debug => walk::overlay_probe(ctx, &mut self.frames),
             Smoke::Overlay => walk::overlay_frames(ctx, &mut self.frames),
+            Smoke::Phases => walk::phases_frame(ctx, &mut self.frames),
         }
     }
 
