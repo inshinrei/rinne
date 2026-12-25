@@ -1,6 +1,8 @@
 #[cfg(not(feature = "parkour"))]
 use super::tune::NoTune;
-use super::tune::{TunField, TunableFields, TuneFile};
+#[cfg(feature = "parkour")]
+use super::tune::TunField;
+use super::tune::{TunableFields, TuneFile};
 use super::{DebugUi, PanelFlags};
 use crate::character::Character;
 use crate::diag::{AllocTag, Diagnostics, alloc_scope, testing, thread_stats};
@@ -323,6 +325,39 @@ fn the_tuning_panel_drives_save_revert_and_reset() {
     click(&mut harness, reset);
     assert_eq!(harness.tuning.values.ground.walk_speed, 4.0);
     assert!(shows(&harness.draw(Vec::new()).shapes, "unsaved"));
+}
+
+#[cfg(feature = "parkour")]
+#[test]
+fn a_hot_reload_clears_unsaved() {
+    let path = tuning_scratch();
+    let loaded = crate::parkour::TuningFile::load_or_create(&path).unwrap();
+    let mut harness = Harness::with(loaded);
+    harness.ui.visible = true;
+    let high = press_slider(&mut harness, "walk_speed", 140.0);
+    let edited = harness.tuning.values.ground.walk_speed;
+    assert_ne!(edited, 4.0, "slider did not move walk_speed");
+    assert_ne!(edited, 8.0, "slider landed on the reloaded value");
+    assert!(shows(&high.shapes, "unsaved"));
+    let mut reloaded = crate::parkour::Tunables::default();
+    reloaded.ground.walk_speed = 8.0;
+    bump_save(&path, &reloaded);
+    harness.ui.poll_tuning(&mut harness.tuning);
+    assert_eq!(harness.tuning.values.ground.walk_speed, 8.0);
+    assert!(!shows(&harness.draw(Vec::new()).shapes, "unsaved"));
+}
+
+#[cfg(feature = "parkour")]
+fn bump_save(path: &std::path::Path, values: &crate::parkour::Tunables) {
+    let before = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    crate::config::save(path, values).unwrap();
+    let after = std::fs::metadata(path).unwrap().modified().unwrap();
+    if before == Some(after) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        crate::config::save(path, values).unwrap();
+    }
 }
 
 #[cfg(feature = "parkour")]

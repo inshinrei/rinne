@@ -100,8 +100,10 @@ impl Default for DebugUi {
 
 impl DebugUi {
     #[cfg(feature = "parkour")]
-    pub(crate) fn clear_tuning_dirty(&mut self) {
-        self.tuning_dirty = false;
+    pub(crate) fn poll_tuning(&mut self, tuning: &mut crate::parkour::TuningFile) {
+        if tuning.poll() {
+            self.tuning_dirty = false;
+        }
     }
 
     pub fn draw<T: tune::TuneFile + tune::TunableFields>(

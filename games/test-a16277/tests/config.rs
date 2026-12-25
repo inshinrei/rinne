@@ -73,6 +73,8 @@ fn config_is_beside_the_executable_not_the_working_directory() {
     assert_ok(&out);
     assert!(!cwd.join("rinne.ron").exists());
     assert!(exe_dir.join("rinne.ron").is_file());
+    assert!(root.join("tuning.ron").is_file());
+    assert!(!exe_dir.join("tuning.ron").exists());
 }
 
 #[test]

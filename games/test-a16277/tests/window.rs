@@ -26,12 +26,16 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 fn run(smoke: &str, config_body: Option<&str>) -> Output {
-    run_until(smoke, config_body, None, |_| {})
+    run_until(smoke, config_body, None, None, |_| {})
+}
+
+fn run_tuned(smoke: &str, tuning_body: &str) -> Output {
+    run_until(smoke, None, Some(tuning_body), None, |_| {})
 }
 
 #[cfg(debug_assertions)]
 fn run_fed(smoke: &str) -> Output {
-    run_until(smoke, None, Some("glue"), |_| {})
+    run_until(smoke, None, None, Some("glue"), |_| {})
 }
 
 fn window_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -42,6 +46,7 @@ fn window_lock() -> std::sync::MutexGuard<'static, ()> {
 fn run_until(
     smoke: &str,
     config_body: Option<&str>,
+    tuning_body: Option<&str>,
     feed: Option<&str>,
     on_ready: impl FnOnce(u32),
 ) -> Output {
@@ -62,8 +67,10 @@ fn run_until(
     cmd.env("RINNE_TUNING", dir.join("tuning.ron"));
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
-    if let Some(body) = config_body {
-        std::fs::write(dir.join("rinne.ron"), body).expect("write config");
+    for (name, body) in [("rinne.ron", config_body), ("tuning.ron", tuning_body)] {
+        if let Some(text) = body {
+            std::fs::write(dir.join(name), text).expect("write smoke file");
+        }
     }
     let mut child = Reap(Some(cmd.spawn().expect("run test-a16277")));
     let stdout = child
@@ -351,52 +358,31 @@ fn close_logs_scale_and_size() {
     assert!(!err.contains("glue "), "{err}");
 }
 
-#[test]
-fn resize_reaches_800_by_600() {
-    let out = run(
-        "resize",
-        Some("(version: 1, window: (size: (1280, 720), vsync: true,))"),
-    );
+fn assert_resize(body: &str, present: &str) {
+    let out = run("resize", Some(body));
     let err = stderr(&out);
     assert!(out.status.success(), "{err}");
     assert!(out.stdout.is_empty(), "logs must not go to stdout");
     assert!(err.contains("resized 800x600"), "{err}");
-    assert!(
-        err.lines().any(|line| line.ends_with("drawn 800x600")),
-        "{err}"
-    );
-    assert!(
-        err.lines().any(|line| line.ends_with("present_mode Fifo")),
-        "{err}"
-    );
-    assert!(
-        err.lines().any(|line| line.ends_with("gpu_creations 0")),
-        "{err}"
+    let ends = |suffix: &str| err.lines().any(|line| line.ends_with(suffix));
+    assert!(ends("drawn 800x600"), "{err}");
+    assert!(ends(present), "{err}");
+    assert!(ends("gpu_creations 0"), "{err}");
+}
+
+#[test]
+fn resize_reaches_800_by_600() {
+    assert_resize(
+        "(version: 1, window: (size: (1280, 720), vsync: true,))",
+        "present_mode Fifo",
     );
 }
 
 #[test]
 fn resize_without_vsync_reports_auto_no_vsync() {
-    let out = run(
-        "resize",
-        Some("(version: 1, window: (size: (1280, 720), vsync: false,))"),
-    );
-    let err = stderr(&out);
-    assert!(out.status.success(), "{err}");
-    assert!(out.stdout.is_empty(), "logs must not go to stdout");
-    assert!(err.contains("resized 800x600"), "{err}");
-    assert!(
-        err.lines().any(|line| line.ends_with("drawn 800x600")),
-        "{err}"
-    );
-    assert!(
-        err.lines()
-            .any(|line| line.ends_with("present_mode AutoNoVsync")),
-        "{err}"
-    );
-    assert!(
-        err.lines().any(|line| line.ends_with("gpu_creations 0")),
-        "{err}"
+    assert_resize(
+        "(version: 1, window: (size: (1280, 720), vsync: false,))",
+        "present_mode AutoNoVsync",
     );
 }
 
@@ -473,7 +459,7 @@ fn size_after(err: &str, marker: &str) -> (u32, u32) {
 fn window_manager_close_runs_shutdown_once() {
     let title = format!("rinne-close-{}-{}", std::process::id(), line!());
     let body = format!("(version: 1, window: (title: {title:?}, size: (800, 600)),)");
-    let out = run_until("stay", Some(&body), None, |pid| {
+    let out = run_until("stay", Some(&body), None, None, |pid| {
         request_platform_close(pid, &title)
     });
     let err = stderr(&out);

@@ -16,7 +16,29 @@ fn walk_smoke_logs_the_sprint_feet() {
     );
 }
 
+#[test]
+fn pace_smoke_logs_the_tuned_walk_speed() {
+    let out = super::run_tuned("pace", "(version: 1, ground: (walk_speed: 8.0,))\n");
+    let err = super::stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
+    let (pos, speed) = feet_after(&err);
+    let (expect, expect_speed) = expected_feet(false, 8.0);
+    let (_, walk_speed) = expected_feet(false, 4.0);
+    assert!(expect_speed > walk_speed, "{expect_speed} {walk_speed}");
+    let miss = pos - expect;
+    assert!(miss.length() < 1.0e-3, "{pos:?} {expect:?} {err}");
+    assert!(
+        (speed - expect_speed).abs() < 1.0e-3,
+        "{speed} {expect_speed} {err}"
+    );
+}
+
 fn expected_walk() -> (Vec3, f32) {
+    expected_feet(true, 4.0)
+}
+
+fn expected_feet(sprint: bool, walk_speed: f32) -> (Vec3, f32) {
     use rinne::camera::CameraRig;
     use rinne::character::Character;
     use rinne::parkour::{GroundTun, MoveIntent, tick};
@@ -28,14 +50,19 @@ fn expected_walk() -> (Vec3, f32) {
         code: KeyCode::KeyW,
         pressed: true,
     });
-    input.handle(&RawInput::Key {
-        code: KeyCode::ShiftLeft,
-        pressed: true,
-    });
+    if sprint {
+        input.handle(&RawInput::Key {
+            code: KeyCode::ShiftLeft,
+            pressed: true,
+        });
+    }
     let yaw = CameraRig::from_rotation(CameraView::default().rot).yaw;
     let frame = input.latch(yaw, 0.0);
     let intent = MoveIntent::from_input(&frame);
-    let ground = GroundTun::default();
+    let ground = GroundTun {
+        walk_speed,
+        ..GroundTun::default()
+    };
     let mut character = Character::default();
     let dt = 1.0 / 120.0;
     for _ in 0..120 {

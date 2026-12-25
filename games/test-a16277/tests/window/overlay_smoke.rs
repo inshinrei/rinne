@@ -1,6 +1,6 @@
 #[test]
 fn overlay_smoke_paints_until_it_closes() {
-    let out = super::run_until("overlay", None, Some("overlay"), |_| {});
+    let out = super::run_until("overlay", None, None, Some("overlay"), |_| {});
     let err = super::stderr(&out);
     assert!(out.status.success(), "{err}");
     assert!(out.stdout.is_empty(), "logs must not go to stdout");
@@ -40,7 +40,7 @@ fn overlay_smoke_paints_until_it_closes() {
 #[cfg(feature = "alloc-count")]
 #[test]
 fn alloc_frames_charge_ui_not_ours() {
-    let out = super::run_until("overlay", None, Some("overlay"), |_| {});
+    let out = super::run_until("overlay", None, None, Some("overlay"), |_| {});
     let err = super::stderr(&out);
     assert!(out.status.success(), "{err}");
     assert_eq!(logged(&err, "overlay_ours "), 0, "{err}");

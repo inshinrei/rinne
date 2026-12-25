@@ -437,9 +437,7 @@ impl<G: Game> Loop<G> {
         let (yaw, pitch) = aim(&mut ctx.world, *captured, look);
         let ticks = stepper.advance(&mut ctx.time, real_dt);
         #[cfg(feature = "parkour")]
-        if ctx.tuning.poll() {
-            ui.clear_tuning_dirty();
-        }
+        ui.poll_tuning(&mut ctx.tuning);
         for _ in 0..ticks {
             ctx.mem.tick.begin();
             ctx.input_frame = ctx.input.latch(yaw, pitch);

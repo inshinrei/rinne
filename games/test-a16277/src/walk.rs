@@ -15,6 +15,14 @@ pub(super) fn driving(frame: &rinne::input::InputFrame) -> bool {
 }
 
 pub(super) fn sample(frame: &rinne::input::InputFrame, walked: u32) -> WalkTick {
+    counted(walked, driving(frame))
+}
+
+pub(super) fn sample_forward(frame: &rinne::input::InputFrame, walked: u32) -> WalkTick {
+    counted(walked, frame.move_axis.y > 0.0)
+}
+
+fn counted(walked: u32, driving_now: bool) -> WalkTick {
     if walked >= 120 {
         return WalkTick {
             step: false,
@@ -23,7 +31,7 @@ pub(super) fn sample(frame: &rinne::input::InputFrame, walked: u32) -> WalkTick 
     }
     WalkTick {
         step: true,
-        walked: if driving(frame) {
+        walked: if driving_now {
             walked.saturating_add(1)
         } else {
             walked
@@ -41,6 +49,38 @@ pub(super) fn hold_sprint(input: &mut rinne::input::Input) {
         code: KeyCode::ShiftLeft,
         pressed: true,
     });
+}
+
+pub(super) fn hold_forward(input: &mut rinne::input::Input) {
+    input.set_focused(true);
+    input.handle(&RawInput::Key {
+        code: KeyCode::KeyW,
+        pressed: true,
+    });
+}
+
+pub(super) fn driven_step(
+    ctx: &mut rinne::Ctx,
+    player: Entity,
+    center_y: f32,
+    walked: u32,
+    sprint: bool,
+) -> u32 {
+    let decision = if sprint {
+        sample(&ctx.input_frame, walked)
+    } else {
+        sample_forward(&ctx.input_frame, walked)
+    };
+    if !decision.step {
+        return decision.walked;
+    }
+    if sprint {
+        hold_sprint(&mut ctx.input);
+    } else {
+        hold_forward(&mut ctx.input);
+    }
+    step(ctx, player, center_y);
+    decision.walked
 }
 
 pub(super) fn step(ctx: &mut rinne::Ctx, player: Entity, center_y: f32) {

@@ -368,6 +368,15 @@ mod tests {
     }
 
     #[test]
+    fn a_later_version_with_known_fields_is_version() {
+        let path = scratch("version-known");
+        std::fs::write(&path, "(version: 2, ground: (walk_speed: 6.0))\n").unwrap();
+        let err = TuningFile::load_or_create(&path).unwrap_err();
+        assert_eq!(err.kind, ConfigErrorKind::Version);
+        assert_eq!(err.msg, "expected version 1, found 2");
+    }
+
+    #[test]
     fn an_unknown_field_on_version_1_is_parse() {
         let path = scratch("unknown");
         std::fs::write(&path, "(version: 1, surprise: 1)\n").unwrap();
@@ -377,6 +386,7 @@ mod tests {
 
     #[test]
     fn range_and_nan_keep_the_previous_walk_speed() {
+        let _guard = warn_lock();
         let path = scratch("range");
         let mut file = TuningFile::load_or_create(&path).unwrap();
         let mut high = Tunables::default();
@@ -400,5 +410,71 @@ mod tests {
         let err = TuningFile::load_or_create(&path).unwrap_err();
         assert_eq!(err.kind, ConfigErrorKind::Range);
         assert_eq!(err.msg, "walk_speed: NaN out of range");
+    }
+
+    #[test]
+    fn a_bad_file_warns_once_for_that_mtime() {
+        let _guard = warn_lock();
+        let path = scratch("warn-once");
+        let mut file = TuningFile::load_or_create(&path).unwrap();
+        replace(&path, "(version: 2, ground: (walk_speed: 6.0))\n");
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let warns = Warns(std::sync::Arc::clone(&count));
+        tracing::subscriber::with_default(warns, || {
+            tracing::callsite::rebuild_interest_cache();
+            assert!(!file.poll());
+            assert!(!file.poll());
+            assert_eq!(count.load(Ordering::SeqCst), 1);
+        });
+        assert_eq!(file.values.ground.walk_speed, 4.0);
+    }
+
+    fn replace(path: &Path, body: &str) {
+        let before = std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .ok();
+        std::fs::write(path, body).unwrap();
+        let after = std::fs::metadata(path).unwrap().modified().unwrap();
+        if before == Some(after) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::fs::write(path, body).unwrap();
+        }
+    }
+
+    /// The warn callsite is process-global, so bad polls run one test at a time.
+    fn warn_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    struct Warns(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+    impl tracing::Subscriber for Warns {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+
+        fn max_level_hint(&self) -> Option<tracing::level_filters::LevelFilter> {
+            Some(tracing::level_filters::LevelFilter::TRACE)
+        }
+
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+        fn event(&self, event: &tracing::Event<'_>) {
+            let meta = event.metadata();
+            if *meta.level() == tracing::Level::WARN && meta.target() == "rinne::parkour::tuning" {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        fn enter(&self, _: &tracing::span::Id) {}
+
+        fn exit(&self, _: &tracing::span::Id) {}
     }
 }
