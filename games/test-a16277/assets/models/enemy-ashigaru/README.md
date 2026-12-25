@@ -3,7 +3,7 @@
 Ashigaru (foot soldier) enemy character model, variant v1, for `games/test-a16277` (Rinne, N-E17 enemy budget).
 
 ## Files
-- `games/test-a16277/assets/models/enemy-ashigaru/enemy-ashigaru.glb` (Git LFS, `473,296` bytes, MD5 `a868fbf566c2b6eb7fe462b42c8b4cf5`) — body with the conical `jingasa` hat on.
+- `games/test-a16277/assets/models/enemy-ashigaru/enemy-ashigaru.glb` (Git LFS, `473,296` bytes, MD5 `806ff9846d18f8ef9f3bba64b154dac2`) — body with the conical `jingasa` hat on.
 - `games/test-a16277/assets/models/enemy-ashigaru/enemy-ashigaru_spear.glb` (Git LFS, `47,228` bytes, MD5 `fd0cbad0e6c334b40609e601b00ca078`) — separate `yari` spear prop, attached at runtime to the `weapon_r` socket.
 
 ## Technical Specs (N-E17 & `docs/character-model.md` §2 / §4)
