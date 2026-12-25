@@ -49,13 +49,14 @@ impl Meta {
 pub struct PhysicsWorld {
     colliders: ColliderSet,
     bodies: RigidBodySet,
+    islands: IslandManager,
+    soft_bodies: SoftBodySet,
     broad_phase: BroadPhaseBvh,
     dispatcher: DefaultQueryDispatcher,
     meta: Vec<Meta>,
     scratch: QueryScratch,
     stats: QueryStats,
     events: Vec<BroadPhasePairEvent>,
-    capacity: usize,
 }
 
 impl PhysicsWorld {
@@ -64,13 +65,14 @@ impl PhysicsWorld {
         Self {
             colliders: ColliderSet::with_capacity(capacity),
             bodies: RigidBodySet::new(),
+            islands: IslandManager::new(),
+            soft_bodies: SoftBodySet::new(),
             broad_phase: BroadPhaseBvh::new(),
             dispatcher: DefaultQueryDispatcher,
             meta: Vec::with_capacity(capacity),
             scratch: QueryScratch::with_capacity(capacity),
             stats: QueryStats::default(),
             events: Vec::new(),
-            capacity,
         }
     }
 
@@ -99,18 +101,26 @@ impl PhysicsWorld {
             return;
         }
         let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
-        let mut islands = IslandManager::new();
-        let mut soft = SoftBodySet::new();
-        self.colliders
-            .remove(handle, &mut islands, &mut self.bodies, &mut soft, false);
+        self.colliders.remove(
+            handle,
+            &mut self.islands,
+            &mut self.bodies,
+            &mut self.soft_bodies,
+            false,
+        );
         self.meta[id.index() as usize] = Meta::vacant();
     }
 
     pub fn clear(&mut self) {
-        let capacity = self.capacity;
-        self.colliders = ColliderSet::with_capacity(capacity);
-        self.bodies = RigidBodySet::new();
-        self.broad_phase = BroadPhaseBvh::new();
+        let mut index = 0;
+        while index < self.meta.len() {
+            if self.meta[index].live {
+                let id = ColliderId::new(index as u32, self.meta[index].generation);
+                self.remove(id);
+            }
+            index += 1;
+        }
+        self.update_queries();
         self.meta.clear();
         self.stats = QueryStats::default();
         self.events.clear();

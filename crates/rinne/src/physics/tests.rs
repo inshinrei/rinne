@@ -1,3 +1,4 @@
+#[cfg(debug_assertions)]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use glam::{Affine3A, Quat, Vec3};
@@ -246,6 +247,56 @@ fn overlap_contacts_and_sensors() {
 }
 
 #[test]
+fn contacts_skip_sensors() {
+    let mut world = fresh();
+    world.add_sensor(Sensor {
+        kind: SensorKind::KillVolume,
+        shape: ColliderShape::Cuboid {
+            half: Vec3::splat(0.5),
+        },
+        pose: Affine3A::IDENTITY,
+    });
+    world.update_queries();
+    let mut contacts = ContactBuf::new();
+    let sphere = QueryShape::Sphere { r: 0.5 };
+    world
+        .queries()
+        .contacts(sphere, Vec3::ZERO, Quat::IDENTITY, 0.2, &mut contacts);
+    assert!(contacts.is_empty());
+
+    let solid = add_box(&mut world, Vec3::ZERO, SurfaceTag::default());
+    world.update_queries();
+    world
+        .queries()
+        .contacts(sphere, Vec3::ZERO, Quat::IDENTITY, 0.2, &mut contacts);
+    assert_eq!(contacts.len(), 1);
+    assert_eq!(contacts[0].collider, solid);
+}
+
+#[test]
+fn full_contact_buffer_keeps_the_lowest_ids() {
+    let mut out = ContactBuf::new();
+    for index in (1..=16).rev() {
+        super::queries::keep_contact(&mut out, contact(index));
+    }
+    super::queries::keep_contact(&mut out, contact(0));
+    assert_eq!(out.len(), 16);
+    assert_eq!(out[0].collider, ColliderId::new(0, 1));
+    assert!(out.iter().all(|hit| hit.collider != ColliderId::new(16, 1)));
+    super::queries::keep_contact(&mut out, contact(17));
+    assert_eq!(out[0].collider, ColliderId::new(0, 1));
+    assert!(out.iter().all(|hit| hit.collider != ColliderId::new(17, 1)));
+}
+
+fn contact(index: u32) -> super::Contact {
+    super::Contact {
+        normal: Vec3::Y,
+        depth: 0.0,
+        collider: ColliderId::new(index, 1),
+    }
+}
+
+#[test]
 fn remove_clear_and_stats_drop_stale_results() {
     let mut world = fresh();
     let id = add_box(&mut world, Vec3::ZERO, SurfaceTag::default());
@@ -300,6 +351,49 @@ fn remove_clear_and_stats_drop_stale_results() {
     assert_eq!(stats.rays, 1);
     assert_eq!(stats.total, 1);
     assert_eq!(world.take_stats(), QueryStats::default());
+}
+
+#[test]
+fn clear_does_not_reuse_a_collider_id() {
+    let mut world = fresh();
+    let old = add_box(
+        &mut world,
+        Vec3::ZERO,
+        SurfaceTag {
+            climbable: true,
+            ..SurfaceTag::default()
+        },
+    );
+    world.clear();
+    let new_id = add_box(&mut world, Vec3::new(4.0, 0.0, 0.0), SurfaceTag::default());
+    assert_ne!(old, new_id);
+    assert_eq!(world.tag(old), SurfaceTag::default());
+    world.remove(old);
+    world.update_queries();
+    assert_eq!(
+        down(&mut world, Vec3::new(4.0, 2.0, 0.0), QueryFilter::default())
+            .unwrap()
+            .collider,
+        new_id
+    );
+    assert!(down(&mut world, Vec3::new(0.0, 2.0, 0.0), QueryFilter::default()).is_none());
+}
+
+#[test]
+fn stale_remove_after_reuse_keeps_the_new_collider() {
+    let mut world = fresh();
+    let old = add_box(&mut world, Vec3::ZERO, SurfaceTag::default());
+    world.remove(old);
+    let new_id = add_box(&mut world, Vec3::new(4.0, 0.0, 0.0), SurfaceTag::default());
+    assert_ne!(old, new_id);
+    world.remove(old);
+    world.update_queries();
+    assert_eq!(
+        down(&mut world, Vec3::new(4.0, 2.0, 0.0), QueryFilter::default())
+            .unwrap()
+            .collider,
+        new_id
+    );
 }
 
 #[test]

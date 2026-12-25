@@ -158,7 +158,10 @@ impl Queries<'_> {
             stack.as_shape(),
             pose,
             prediction,
-            QueryFilter::default(),
+            QueryFilter {
+                exclude_sensors: true,
+                only_tags: None,
+            },
             false,
         );
         let count = self.scratch.candidates.len();
@@ -346,7 +349,7 @@ fn scene_filter<'a>(
     }
 }
 
-fn keep_contact(out: &mut ContactBuf, hit: Contact) {
+pub(crate) fn keep_contact(out: &mut ContactBuf, hit: Contact) {
     let full = out.len() == out.capacity();
     if full && hit.collider >= out[out.len() - 1].collider {
         return;
