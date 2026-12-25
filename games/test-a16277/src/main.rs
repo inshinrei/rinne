@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use glam::{Affine3A, Quat, Vec3};
 use rinne::camera::CameraRig;
 use rinne::character::Character;
@@ -8,6 +6,7 @@ use rinne::input::Input;
 use rinne::render::{MeshRenderer, primitives};
 use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
 
+mod paths;
 mod walk;
 
 #[cfg(feature = "alloc-count")]
@@ -15,7 +14,7 @@ mod walk;
 static ALLOC: rinne::diag::CountingAlloc = rinne::diag::CountingAlloc;
 
 fn main() {
-    let path = match config_path() {
+    let path = match paths::config_path() {
         Ok(path) => path,
         Err(err) => fail(err),
     };
@@ -26,9 +25,16 @@ fn main() {
     if let Some(warning) = &loaded.warning {
         eprintln!("{warning}");
     }
-    let input = match input_path() {
+    let input = match paths::input_path() {
         Ok(path) => match Input::load_or_create(&path) {
             Ok(input) => input,
+            Err(err) => fail(err),
+        },
+        Err(err) => fail(err),
+    };
+    let tuning = match paths::tuning_path() {
+        Ok(path) => match rinne::parkour::TuningFile::load_or_create(&path) {
+            Ok(tuning) => tuning,
             Err(err) => fail(err),
         },
         Err(err) => fail(err),
@@ -45,6 +51,7 @@ fn main() {
         cube: None,
         player: None,
         input: Some(input),
+        tuning: Some(tuning),
     };
     if let Err(err) = rinne::run(loaded.config, game) {
         fail(err);
@@ -60,6 +67,7 @@ struct TestGame {
     cube: Option<Entity>,
     player: Option<Entity>,
     input: Option<Input>,
+    tuning: Option<rinne::parkour::TuningFile>,
 }
 
 enum Smoke {
@@ -74,6 +82,8 @@ enum Smoke {
     Orbit,
     Bare,
     Walk,
+    Pace,
+    Reload,
     Debug,
     Overlay,
 }
@@ -90,6 +100,8 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "orbit" => Smoke::Orbit,
         Ok(value) if value == "bare" => Smoke::Bare,
         Ok(value) if value == "walk" => Smoke::Walk,
+        Ok(value) if value == "pace" => Smoke::Pace,
+        Ok(value) if value == "reload" => Smoke::Reload,
         Ok(value) if value == "debug" => Smoke::Debug,
         Ok(value) if value == "overlay" => Smoke::Overlay,
         _ => Smoke::Stay,
@@ -232,7 +244,11 @@ impl TestGame {
 
     fn walk_frame(&mut self, ctx: &mut rinne::Ctx) {
         self.frames = self.frames.saturating_add(1);
-        walk::hold_sprint(&mut ctx.input);
+        if matches!(self.mode, Smoke::Pace) {
+            walk::hold_forward(&mut ctx.input);
+        } else {
+            walk::hold_sprint(&mut ctx.input);
+        }
         if self.walked < 120 && self.frames < 600 {
             ctx.window.request_redraw();
             return;
@@ -259,8 +275,13 @@ impl rinne::Game for TestGame {
         if let Some(input) = self.input.take() {
             ctx.input = input;
         }
+        if let Some(tuning) = self.tuning.take() {
+            ctx.tuning = tuning;
+        }
         if matches!(self.mode, Smoke::Walk) {
             walk::hold_sprint(&mut ctx.input);
+        } else if matches!(self.mode, Smoke::Pace) {
+            walk::hold_forward(&mut ctx.input);
         }
         let scale = ctx.window.scale_factor();
         tracing::info!("scale_factor {scale}");
@@ -288,14 +309,9 @@ impl rinne::Game for TestGame {
             transform.rot = Quat::from_rotation_y(yaw) * transform.rot;
         }
         if let Some(player) = self.player {
-            if matches!(self.mode, Smoke::Walk) {
-                let decision = walk::sample(&ctx.input_frame, self.walked);
-                if !decision.step {
-                    return;
-                }
-                walk::hold_sprint(&mut ctx.input);
-                walk::step(ctx, player, CAPSULE_CENTER_Y);
-                self.walked = decision.walked;
+            if matches!(self.mode, Smoke::Walk | Smoke::Pace) {
+                let sprint = matches!(self.mode, Smoke::Walk);
+                self.walked = walk::driven_step(ctx, player, CAPSULE_CENTER_Y, self.walked, sprint);
             } else {
                 walk::step(ctx, player, CAPSULE_CENTER_Y);
             }
@@ -319,7 +335,8 @@ impl rinne::Game for TestGame {
             Smoke::Glue => self.glue_frame(ctx),
             Smoke::Orbit => self.orbit_frame(ctx),
             Smoke::Bare => self.bare_frame(ctx),
-            Smoke::Walk => self.walk_frame(ctx),
+            Smoke::Walk | Smoke::Pace => self.walk_frame(ctx),
+            Smoke::Reload => walk::reload_frame(ctx, &mut self.frames),
             Smoke::Debug => walk::overlay_probe(ctx, &mut self.frames),
             Smoke::Overlay => walk::overlay_frames(ctx, &mut self.frames),
         }
@@ -422,34 +439,6 @@ fn spawn_capsule(
 
 fn affine(transform: Transform) -> Affine3A {
     Affine3A::from_scale_rotation_translation(transform.scale, transform.rot, transform.pos)
-}
-
-/// `rinne.ron` beside the executable, so `cargo run` and a double-click read the same file.
-/// `RINNE_CONFIG`, when set and non-empty, names another file; the tests use it.
-fn config_path() -> Result<PathBuf, String> {
-    if let Ok(path) = std::env::var("RINNE_CONFIG")
-        && !path.is_empty()
-    {
-        return Ok(PathBuf::from(path));
-    }
-    beside_exe("rinne.ron")
-}
-
-fn input_path() -> Result<PathBuf, String> {
-    if let Ok(path) = std::env::var("RINNE_INPUT")
-        && !path.is_empty()
-    {
-        return Ok(PathBuf::from(path));
-    }
-    beside_exe("input.ron")
-}
-
-fn beside_exe(file: &str) -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
-    match exe.parent() {
-        Some(dir) => Ok(dir.join(file)),
-        None => Err(format!("no parent directory for {}", exe.display())),
-    }
 }
 
 /// Prints `err` and exits 1. Used before the subscriber exists.

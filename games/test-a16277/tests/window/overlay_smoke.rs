@@ -1,6 +1,31 @@
+#[cfg(debug_assertions)]
+#[test]
+fn reload_smoke_clears_unsaved_through_the_loop() {
+    let out = super::run_until("reload", None, None, Some("reload"), |_| {});
+    let err = super::stderr(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(out.stdout.is_empty(), "logs must not go to stdout");
+    let (before, after) = err
+        .split_once("tuning_hot ")
+        .unwrap_or_else(|| panic!("{err}"));
+    assert!(before.contains("tuning_dirty 1"), "{err}");
+    let speed: f32 = after
+        .split_whitespace()
+        .next()
+        .unwrap_or_else(|| panic!("{err}"))
+        .parse()
+        .unwrap_or_else(|_| panic!("{err}"));
+    assert_eq!(speed, 8.0, "{err}");
+    let rest = after
+        .split_once("tuning_dirty ")
+        .unwrap_or_else(|| panic!("{err}"))
+        .1;
+    assert!(rest.starts_with('0'), "{err}");
+}
+
 #[test]
 fn overlay_smoke_paints_until_it_closes() {
-    let out = super::run_until("overlay", None, Some("overlay"), |_| {});
+    let out = super::run_until("overlay", None, None, Some("overlay"), |_| {});
     let err = super::stderr(&out);
     assert!(out.status.success(), "{err}");
     assert!(out.stdout.is_empty(), "logs must not go to stdout");
@@ -40,7 +65,7 @@ fn overlay_smoke_paints_until_it_closes() {
 #[cfg(feature = "alloc-count")]
 #[test]
 fn alloc_frames_charge_ui_not_ours() {
-    let out = super::run_until("overlay", None, Some("overlay"), |_| {});
+    let out = super::run_until("overlay", None, None, Some("overlay"), |_| {});
     let err = super::stderr(&out);
     assert!(out.status.success(), "{err}");
     assert_eq!(logged(&err, "overlay_ours "), 0, "{err}");

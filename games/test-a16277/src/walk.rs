@@ -1,6 +1,6 @@
 use glam::{Quat, Vec3};
 use rinne::character::Character;
-use rinne::parkour::{GroundTun, MoveIntent, tick};
+use rinne::parkour::{MoveIntent, tick};
 use rinne::platform::{KeyCode, RawInput};
 use rinne::render::{Color, DebugDraw, DebugLine};
 use rinne::world::{Entity, PrevTransform, Transform, World, interpolated};
@@ -15,6 +15,14 @@ pub(super) fn driving(frame: &rinne::input::InputFrame) -> bool {
 }
 
 pub(super) fn sample(frame: &rinne::input::InputFrame, walked: u32) -> WalkTick {
+    counted(walked, driving(frame))
+}
+
+pub(super) fn sample_forward(frame: &rinne::input::InputFrame, walked: u32) -> WalkTick {
+    counted(walked, frame.move_axis.y > 0.0)
+}
+
+fn counted(walked: u32, driving_now: bool) -> WalkTick {
     if walked >= 120 {
         return WalkTick {
             step: false,
@@ -23,7 +31,7 @@ pub(super) fn sample(frame: &rinne::input::InputFrame, walked: u32) -> WalkTick 
     }
     WalkTick {
         step: true,
-        walked: if driving(frame) {
+        walked: if driving_now {
             walked.saturating_add(1)
         } else {
             walked
@@ -43,6 +51,38 @@ pub(super) fn hold_sprint(input: &mut rinne::input::Input) {
     });
 }
 
+pub(super) fn hold_forward(input: &mut rinne::input::Input) {
+    input.set_focused(true);
+    input.handle(&RawInput::Key {
+        code: KeyCode::KeyW,
+        pressed: true,
+    });
+}
+
+pub(super) fn driven_step(
+    ctx: &mut rinne::Ctx,
+    player: Entity,
+    center_y: f32,
+    walked: u32,
+    sprint: bool,
+) -> u32 {
+    let decision = if sprint {
+        sample(&ctx.input_frame, walked)
+    } else {
+        sample_forward(&ctx.input_frame, walked)
+    };
+    if !decision.step {
+        return decision.walked;
+    }
+    if sprint {
+        hold_sprint(&mut ctx.input);
+    } else {
+        hold_forward(&mut ctx.input);
+    }
+    step(ctx, player, center_y);
+    decision.walked
+}
+
 pub(super) fn step(ctx: &mut rinne::Ctx, player: Entity, center_y: f32) {
     let (pos, facing) = {
         let Ok(mut character) = ctx.world.ecs.get::<&mut Character>(player) else {
@@ -52,7 +92,7 @@ pub(super) fn step(ctx: &mut rinne::Ctx, player: Entity, center_y: f32) {
         tick(
             &mut character,
             &intent,
-            &GroundTun::default(),
+            &ctx.tuning.values.ground,
             ctx.time.tick_dt,
         );
         (character.pos, character.facing)
@@ -175,6 +215,56 @@ pub(super) fn overlay_probe(ctx: &mut rinne::Ctx, stage: &mut u32) {
             tracing::info!("debug_overlay {drops}");
             ctx.request_close();
         }
+    }
+}
+
+pub(super) fn reload_frame(ctx: &mut rinne::Ctx, frames: &mut u32) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WROTE: AtomicBool = AtomicBool::new(false);
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+
+    *frames = frames.saturating_add(1);
+    ctx.input.set_focused(true);
+    if *frames == 2 {
+        toggle_ui(ctx, true);
+    }
+    if *frames == 3 {
+        toggle_ui(ctx, false);
+    }
+    if *frames == 24 && !WROTE.swap(true, Ordering::Relaxed) {
+        let path = super::paths::tuning_path().expect("tuning path");
+        let values = rinne::parkour::Tunables {
+            ground: rinne::parkour::GroundTun {
+                walk_speed: 8.0,
+                ..rinne::parkour::GroundTun::default()
+            },
+            ..rinne::parkour::Tunables::default()
+        };
+        rewrite_tuning(&path, &values);
+    }
+    let speed = ctx.tuning.values.ground.walk_speed;
+    if (speed - 8.0).abs() <= 0.01 {
+        if !LOGGED.swap(true, Ordering::Relaxed) {
+            tracing::info!("tuning_hot {speed}");
+        } else {
+            ctx.request_close();
+        }
+    } else if *frames > 180 && !LOGGED.load(Ordering::Relaxed) {
+        tracing::info!("tuning_stuck {speed}");
+        ctx.request_close();
+    }
+    ctx.window.request_redraw();
+}
+
+fn rewrite_tuning(path: &std::path::Path, values: &rinne::parkour::Tunables) {
+    let before = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    rinne::config::save(path, values).expect("rewrite tuning");
+    let after = std::fs::metadata(path).expect("tuning metadata").modified();
+    if before == after.ok() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        rinne::config::save(path, values).expect("rewrite tuning");
     }
 }
 

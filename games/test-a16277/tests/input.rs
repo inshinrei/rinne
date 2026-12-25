@@ -18,6 +18,7 @@ fn a_newer_bindings_version_exits_before_the_window() {
         .env_remove("RUST_LOG")
         .env("RINNE_CONFIG", dir.join("rinne.ron"))
         .env("RINNE_INPUT", &input)
+        .env("RINNE_TUNING", dir.join("tuning.ron"))
         .output()
         .expect("run test-a16277");
     assert_eq!(out.status.code(), Some(1));

@@ -122,6 +122,8 @@ pub(super) fn paint<G: Game>(
         return;
     }
     #[cfg(debug_assertions)]
+    queue_reset_click(host);
+    #[cfg(debug_assertions)]
     let before = paint_before();
     alloc_scope(AllocTag::Ui, || {
         let paint = tessellate(host, ui, game, ctx, stepper);
@@ -130,6 +132,34 @@ pub(super) fn paint<G: Game>(
     #[cfg(debug_assertions)]
     paint_after(before);
     ctx.window.request_redraw();
+}
+
+#[cfg(debug_assertions)]
+fn queue_reset_click(host: &mut Host) {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static STAGE: AtomicU8 = AtomicU8::new(0);
+    let Some(at) = crate::ui::reset_click() else {
+        return;
+    };
+    let stage = STAGE.load(Ordering::Relaxed);
+    if stage == 0 {
+        STAGE.store(1, Ordering::Relaxed);
+        return;
+    }
+    if stage > 3 {
+        return;
+    }
+    STAGE.store(stage + 1, Ordering::Relaxed);
+    if stage == 1 {
+        host.events.push(egui::Event::PointerMoved(at));
+        return;
+    }
+    host.events.push(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: stage == 2,
+        modifiers: egui::Modifiers::default(),
+    });
 }
 
 fn tessellate<G: Game>(
@@ -159,9 +189,31 @@ fn tessellate<G: Game>(
     }
     raw.events.append(&mut host.events);
     let output = host.context.run_pass(raw, |egui| {
-        ui.draw(egui, &ctx.world, &mut ctx.time, &mut ctx.diag, stepper);
+        #[cfg(feature = "parkour")]
+        ui.draw(
+            egui,
+            &ctx.world,
+            &mut ctx.time,
+            &mut ctx.diag,
+            stepper,
+            &mut ctx.tuning,
+        );
+        #[cfg(not(feature = "parkour"))]
+        {
+            let mut tuning = crate::ui::NoTune;
+            ui.draw(
+                egui,
+                &ctx.world,
+                &mut ctx.time,
+                &mut ctx.diag,
+                stepper,
+                &mut tuning,
+            );
+        }
         game.ui(ctx, egui);
     });
+    #[cfg(debug_assertions)]
+    crate::ui::note_reset_shapes(&output.shapes);
     let pixels = if output.pixels_per_point.is_finite() && output.pixels_per_point > 0.0 {
         output.pixels_per_point
     } else {

@@ -81,6 +81,7 @@ pub struct DebugUi {
     pub visible: bool,
     pub panels: PanelFlags,
     pub overlays: OverlayFlags,
+    tuning_dirty: bool,
 }
 
 impl Default for DebugUi {
@@ -89,20 +90,30 @@ impl Default for DebugUi {
             visible: false,
             panels: PanelFlags::STATS
                 .with(PanelFlags::CHARACTER)
-                .with(PanelFlags::TIME),
+                .with(PanelFlags::TIME)
+                .with(PanelFlags::TUNING),
             overlays: OverlayFlags::empty(),
+            tuning_dirty: false,
         }
     }
 }
 
 impl DebugUi {
-    pub fn draw(
+    #[cfg(feature = "parkour")]
+    pub(crate) fn poll_tuning(&mut self, tuning: &mut crate::parkour::TuningFile) {
+        if tuning.poll() {
+            self.tuning_dirty = false;
+        }
+    }
+
+    pub fn draw<T: tune::TuneFile + tune::TunableFields>(
         &mut self,
         egui: &egui::Context,
         world: &World,
         time: &mut Time,
         diag: &mut Diagnostics,
         stepper: &mut FixedStepper,
+        tuning: &mut T,
     ) {
         if !self.visible {
             return;
@@ -120,6 +131,7 @@ impl DebugUi {
         if show_time {
             clock(egui, time, stepper);
         }
+        tune::panel(self, egui, tuning);
     }
 }
 
@@ -262,6 +274,63 @@ fn text(prefix: &str, value: f32, decimals: u8) -> ArrayString<32> {
         buf.clear();
     }
     buf
+}
+
+mod tune;
+
+pub use tune::{NoTune, TunField, TunableFields, TuneFile, tunables_editor};
+
+#[cfg(debug_assertions)]
+pub(crate) fn reset_click_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RINNE_FEED").ok().as_deref() == Some("reload"))
+}
+
+#[cfg(debug_assertions)]
+fn reset_at() -> &'static std::sync::Mutex<Option<egui::Pos2>> {
+    static AT: std::sync::Mutex<Option<egui::Pos2>> = std::sync::Mutex::new(None);
+    &AT
+}
+
+#[cfg(debug_assertions)]
+fn note_reset(at: egui::Pos2) {
+    if !reset_click_on() {
+        return;
+    }
+    *reset_at().lock().unwrap_or_else(|err| err.into_inner()) = Some(at);
+}
+
+#[cfg(debug_assertions)]
+pub(crate) fn reset_click() -> Option<egui::Pos2> {
+    if !reset_click_on() {
+        return None;
+    }
+    *reset_at().lock().unwrap_or_else(|err| err.into_inner())
+}
+
+#[cfg(debug_assertions)]
+pub(crate) fn note_reset_shapes(shapes: &[egui::epaint::ClippedShape]) {
+    if !reset_click_on() {
+        return;
+    }
+    let Some(at) = shapes
+        .iter()
+        .find_map(|clipped| reset_center(&clipped.shape))
+    else {
+        return;
+    };
+    note_reset(at);
+}
+
+#[cfg(debug_assertions)]
+fn reset_center(shape: &egui::Shape) -> Option<egui::Pos2> {
+    match shape {
+        egui::Shape::Text(text) if text.galley.text() == "Reset" => {
+            Some(text.pos + text.galley.rect.center().to_vec2())
+        }
+        egui::Shape::Vec(list) => list.iter().find_map(reset_center),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
