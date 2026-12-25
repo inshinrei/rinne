@@ -29,5 +29,5 @@ Colossal shield-bearer enemy model (Tate, v1) for `games/test-a16277`, with sepa
 - Normal map pending; UVs and tangents are clean, so a baked normal map (`≤ 1024²`) can be added without re-unwrapping.
 - Shield and club are exported as separate files and attach to `shield_l` / `weapon_r`.
 - Orthographic silhouette IoU against the model sheet: front `0.833`, side `0.825`, back `0.815` (remaining mismatch is mostly the outward foot splay and the gap between the legs).
-- The six highest points of the ragged mantle hem were lowered to `1.596 m` (from up to `1.626 m` outside / `1.630 m` inside) so the hem quads no longer fold into bowties.
+- The eight highest distinct points of the ragged mantle hem (24 vertex records in 4 inner/outer pairs) were lowered to `1.596 m` (from `1.609–1.630 m`) so the hem quads no longer fold into bowties.
 - Animation note: `shield_l` inherits forearm roll, so guard/sweep poses need a counter-rotation on `shield_l` to keep the slab upright and facing forward (the bind/equipped pose is upright with an identity local transform).
