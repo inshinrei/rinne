@@ -1,0 +1,371 @@
+use glam::{Quat, Vec3};
+use rapier3d::parry::math::Pose;
+use rapier3d::parry::query::{
+    DefaultQueryDispatcher, ShapeCastOptions, ShapeCastStatus, contact, intersection_test,
+};
+use rapier3d::parry::shape::Shape;
+use rapier3d::prelude::{
+    BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, QueryFilter as RapierFilter,
+    QueryFilterFlags, Ray, RigidBodySet,
+};
+
+use super::Meta;
+use super::convert::{pose_from, query_shape, vec3_to_vector, vector_to_vec3};
+use super::types::{
+    ColliderId, Contact, ContactBuf, QueryFilter, QueryScratch, QueryShape, QueryStats, RayHit,
+    SensorBuf, SensorKind, ShapeHit, SurfaceTag, finite_quat, finite_vec,
+};
+
+const HARD_LIMIT: u32 = 128;
+
+enum Kind {
+    Ray,
+    Shape,
+    Overlap,
+    Contact,
+    Sensor,
+}
+
+pub struct Queries<'a> {
+    pub(crate) colliders: &'a ColliderSet,
+    pub(crate) bodies: &'a RigidBodySet,
+    pub(crate) broad_phase: &'a BroadPhaseBvh,
+    pub(crate) dispatcher: &'a DefaultQueryDispatcher,
+    pub(crate) meta: &'a [Meta],
+    pub(crate) scratch: &'a mut QueryScratch,
+    pub(crate) stats: &'a mut QueryStats,
+}
+
+impl Queries<'_> {
+    pub fn raycast(
+        &mut self,
+        origin: Vec3,
+        dir: Vec3,
+        max: f32,
+        filter: QueryFilter,
+    ) -> Option<RayHit> {
+        self.bump(Kind::Ray);
+        let dir = unit_dir(origin, dir, max)?;
+        let meta = self.meta;
+        let colliders = self.colliders;
+        let bodies = self.bodies;
+        let broad_phase = self.broad_phase;
+        let dispatcher = self.dispatcher;
+        let want = filter.only_tags;
+        let pred = move |handle: ColliderHandle, _: &Collider| tag_matches(meta, handle, want);
+        let scene = scene_filter(flags_for(&filter, false), want.is_some(), &pred);
+        let pipeline = broad_phase.as_query_pipeline(dispatcher, bodies, colliders, scene);
+        let ray = Ray::new(vec3_to_vector(origin), vec3_to_vector(dir));
+        let (handle, hit) = pipeline.cast_ray_and_get_normal(&ray, max, true)?;
+        let collider = id_of(meta, handle)?;
+        Some(RayHit {
+            point: origin + dir * hit.time_of_impact,
+            normal: vector_to_vec3(hit.normal),
+            toi: hit.time_of_impact,
+            collider,
+        })
+    }
+
+    pub fn shape_cast(
+        &mut self,
+        shape: QueryShape,
+        from: Vec3,
+        rot: Quat,
+        dir: Vec3,
+        max: f32,
+        filter: QueryFilter,
+    ) -> Option<ShapeHit> {
+        self.bump(Kind::Shape);
+        if !finite_vec(from) || !finite_quat(rot) {
+            return None;
+        }
+        let dir = unit_dir(from, dir, max)?;
+        let stack = query_shape(shape);
+        let meta = self.meta;
+        let colliders = self.colliders;
+        let bodies = self.bodies;
+        let broad_phase = self.broad_phase;
+        let dispatcher = self.dispatcher;
+        let want = filter.only_tags;
+        let pred = move |handle: ColliderHandle, _: &Collider| tag_matches(meta, handle, want);
+        let scene = scene_filter(flags_for(&filter, false), want.is_some(), &pred);
+        let pipeline = broad_phase.as_query_pipeline(dispatcher, bodies, colliders, scene);
+        let options = ShapeCastOptions {
+            max_time_of_impact: max,
+            target_distance: 0.0,
+            stop_at_penetration: true,
+            compute_impact_geometry_on_penetration: true,
+        };
+        let (handle, hit) = pipeline.cast_shape(
+            &pose_from(from, rot),
+            vec3_to_vector(dir),
+            stack.as_shape(),
+            options,
+        )?;
+        let collider = id_of(meta, handle)?;
+        Some(ShapeHit {
+            toi: hit.time_of_impact,
+            point: vector_to_vec3(hit.witness1),
+            normal: vector_to_vec3(hit.normal1),
+            collider,
+            started_penetrating: hit.status == ShapeCastStatus::PenetratingOrWithinTargetDist,
+        })
+    }
+
+    pub fn overlap_any(
+        &mut self,
+        shape: QueryShape,
+        at: Vec3,
+        rot: Quat,
+        filter: QueryFilter,
+    ) -> bool {
+        self.bump(Kind::Overlap);
+        if !finite_vec(at) || !finite_quat(rot) {
+            return false;
+        }
+        let stack = query_shape(shape);
+        let meta = self.meta;
+        let colliders = self.colliders;
+        let bodies = self.bodies;
+        let broad_phase = self.broad_phase;
+        let dispatcher = self.dispatcher;
+        let want = filter.only_tags;
+        let pred = move |handle: ColliderHandle, _: &Collider| tag_matches(meta, handle, want);
+        let scene = scene_filter(flags_for(&filter, false), want.is_some(), &pred);
+        let pipeline = broad_phase.as_query_pipeline(dispatcher, bodies, colliders, scene);
+        pipeline
+            .intersect_shape(pose_from(at, rot), stack.as_shape())
+            .next()
+            .is_some()
+    }
+
+    pub fn contacts(
+        &mut self,
+        shape: QueryShape,
+        at: Vec3,
+        rot: Quat,
+        prediction: f32,
+        out: &mut ContactBuf,
+    ) {
+        self.bump(Kind::Contact);
+        out.clear();
+        if !finite_vec(at) || !finite_quat(rot) || !prediction.is_finite() {
+            return;
+        }
+        let stack = query_shape(shape);
+        let pose = pose_from(at, rot);
+        self.collect(
+            stack.as_shape(),
+            pose,
+            prediction,
+            QueryFilter::default(),
+            false,
+        );
+        let count = self.scratch.candidates.len();
+        for slot in 0..count {
+            let index = self.scratch.candidates[slot];
+            let Some(hit) = self.contact_at(index, stack.as_shape(), &pose, prediction) else {
+                continue;
+            };
+            keep_contact(out, hit);
+        }
+    }
+
+    pub fn sensors_at(&mut self, shape: QueryShape, at: Vec3, out: &mut SensorBuf) {
+        self.bump(Kind::Sensor);
+        out.clear();
+        if !finite_vec(at) {
+            return;
+        }
+        let stack = query_shape(shape);
+        let pose = pose_from(at, Quat::IDENTITY);
+        self.collect(stack.as_shape(), pose, 0.0, QueryFilter::default(), true);
+        let count = self.scratch.candidates.len();
+        for slot in 0..count {
+            let index = self.scratch.candidates[slot];
+            let Some(hit) = self.sensor_at(index, stack.as_shape(), &pose) else {
+                continue;
+            };
+            keep_sensor(out, hit);
+        }
+    }
+
+    pub fn tag(&self, id: ColliderId) -> SurfaceTag {
+        tag_of(self.meta, id)
+    }
+
+    fn bump(&mut self, kind: Kind) {
+        debug_assert!(self.stats.total < HARD_LIMIT);
+        self.stats.total += 1;
+        match kind {
+            Kind::Ray => self.stats.rays += 1,
+            Kind::Shape => self.stats.shape_casts += 1,
+            Kind::Overlap => self.stats.overlaps += 1,
+            Kind::Contact => self.stats.contacts += 1,
+            Kind::Sensor => {}
+        }
+    }
+
+    fn collect(
+        &mut self,
+        shape: &dyn Shape,
+        pose: Pose,
+        prediction: f32,
+        filter: QueryFilter,
+        sensors_only: bool,
+    ) {
+        let mut aabb = shape.compute_aabb(&pose);
+        let pad = vec3_to_vector(Vec3::splat(prediction.max(0.0)));
+        aabb.mins -= pad;
+        aabb.maxs += pad;
+        let meta = self.meta;
+        let colliders = self.colliders;
+        let bodies = self.bodies;
+        let broad_phase = self.broad_phase;
+        let dispatcher = self.dispatcher;
+        let want = filter.only_tags;
+        let pred = move |handle: ColliderHandle, _: &Collider| tag_matches(meta, handle, want);
+        let scene = scene_filter(flags_for(&filter, sensors_only), want.is_some(), &pred);
+        let pipeline = broad_phase.as_query_pipeline(dispatcher, bodies, colliders, scene);
+        self.scratch.clear();
+        for (handle, _) in pipeline.intersect_aabb_conservative(aabb) {
+            self.scratch.candidates.push(handle.into_raw_parts().0);
+        }
+    }
+
+    fn contact_at(
+        &self,
+        index: u32,
+        shape: &dyn Shape,
+        pose: &Pose,
+        prediction: f32,
+    ) -> Option<Contact> {
+        let meta = self.meta.get(index as usize)?;
+        if !meta.live {
+            return None;
+        }
+        let handle = ColliderHandle::from_raw_parts(index, meta.generation);
+        let collider = self.colliders.get(handle)?;
+        let hit = contact(
+            pose,
+            shape,
+            collider.position(),
+            collider.shape(),
+            prediction,
+        )
+        .ok()??;
+        Some(Contact {
+            normal: vector_to_vec3(hit.normal2),
+            depth: -hit.dist,
+            collider: ColliderId::new(index, meta.generation),
+        })
+    }
+
+    fn sensor_at(
+        &self,
+        index: u32,
+        shape: &dyn Shape,
+        pose: &Pose,
+    ) -> Option<(ColliderId, SensorKind)> {
+        let meta = self.meta.get(index as usize)?;
+        if !meta.live {
+            return None;
+        }
+        let kind = meta.sensor?;
+        let handle = ColliderHandle::from_raw_parts(index, meta.generation);
+        let collider = self.colliders.get(handle)?;
+        let hit = intersection_test(pose, shape, collider.position(), collider.shape()).ok()?;
+        if !hit.intersecting {
+            return None;
+        }
+        Some((ColliderId::new(index, meta.generation), kind))
+    }
+}
+
+pub(crate) fn tag_of(meta: &[Meta], id: ColliderId) -> SurfaceTag {
+    let Some(slot) = meta.get(id.index() as usize) else {
+        return SurfaceTag::default();
+    };
+    if !slot.live || slot.generation != id.generation() {
+        return SurfaceTag::default();
+    }
+    slot.tag
+}
+
+fn id_of(meta: &[Meta], handle: ColliderHandle) -> Option<ColliderId> {
+    let (index, generation) = handle.into_raw_parts();
+    let slot = meta.get(index as usize)?;
+    if !slot.live || slot.generation != generation {
+        return None;
+    }
+    Some(ColliderId::new(index, generation))
+}
+
+fn tag_matches(meta: &[Meta], handle: ColliderHandle, want: Option<SurfaceTag>) -> bool {
+    let Some(want) = want else {
+        return true;
+    };
+    let (index, generation) = handle.into_raw_parts();
+    let Some(slot) = meta.get(index as usize) else {
+        return false;
+    };
+    slot.live && slot.generation == generation && slot.tag == want
+}
+
+fn unit_dir(origin: Vec3, dir: Vec3, max: f32) -> Option<Vec3> {
+    if !finite_vec(origin) || !finite_vec(dir) || !max.is_finite() || max < 0.0 {
+        return None;
+    }
+    let len_sq = dir.length_squared();
+    if len_sq == 0.0 {
+        return None;
+    }
+    let unit = dir / len_sq.sqrt();
+    if unit.is_finite() { Some(unit) } else { None }
+}
+
+fn flags_for(filter: &QueryFilter, sensors_only: bool) -> QueryFilterFlags {
+    if sensors_only {
+        QueryFilterFlags::EXCLUDE_SOLIDS
+    } else if filter.exclude_sensors {
+        QueryFilterFlags::EXCLUDE_SENSORS
+    } else {
+        QueryFilterFlags::empty()
+    }
+}
+
+fn scene_filter<'a>(
+    flags: QueryFilterFlags,
+    use_pred: bool,
+    pred: &'a dyn Fn(ColliderHandle, &Collider) -> bool,
+) -> RapierFilter<'a> {
+    RapierFilter {
+        flags,
+        predicate: use_pred.then_some(pred),
+        ..RapierFilter::default()
+    }
+}
+
+fn keep_contact(out: &mut ContactBuf, hit: Contact) {
+    let full = out.len() == out.capacity();
+    if full && hit.collider >= out[out.len() - 1].collider {
+        return;
+    }
+    if full {
+        out.pop();
+    }
+    out.push(hit);
+    out.sort_unstable_by_key(|item| item.collider);
+}
+
+fn keep_sensor(out: &mut SensorBuf, hit: (ColliderId, SensorKind)) {
+    let full = out.len() == out.capacity();
+    if full && hit.0 >= out[out.len() - 1].0 {
+        return;
+    }
+    if full {
+        out.pop();
+    }
+    out.push(hit);
+    out.sort_unstable_by_key(|item| item.0);
+}

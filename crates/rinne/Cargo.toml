@@ -23,6 +23,7 @@ egui = { workspace = true }
 egui-wgpu = { workspace = true }
 glam = { workspace = true }
 hecs = { workspace = true }
+rapier3d = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
 smallvec = { workspace = true }
