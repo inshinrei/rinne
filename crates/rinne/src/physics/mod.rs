@@ -30,23 +30,36 @@ use queries::tag_of;
 
 const _: () = assert!(size_of::<RayHit>() <= 40);
 const _: () = assert!(size_of::<Contact>() <= 32);
+const _: () = assert!(size_of::<Meta>() == 36);
 
 #[derive(Copy, Clone)]
 pub(crate) struct Meta {
     pub(crate) tag: SurfaceTag,
     pub(crate) sensor: Option<SensorKind>,
     pub(crate) generation: u32,
-    pub(crate) live: bool,
+    presence: u8,
 }
 
 impl Meta {
+    const VACANT: u8 = 0;
+    const PENDING: u8 = 1;
+    const PLACED: u8 = 2;
+
     fn vacant() -> Self {
         Self {
             tag: SurfaceTag::default(),
             sensor: None,
             generation: 0,
-            live: false,
+            presence: Self::VACANT,
         }
+    }
+
+    pub(crate) fn live(self) -> bool {
+        self.presence != Self::VACANT
+    }
+
+    fn placed(self) -> bool {
+        self.presence == Self::PLACED
     }
 }
 
@@ -101,7 +114,7 @@ impl PhysicsWorld {
         let Some(slot) = self.meta.get(id.index() as usize) else {
             return;
         };
-        if !slot.live || slot.generation != id.generation() {
+        if !slot.live() || slot.generation != id.generation() {
             return;
         }
         let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
@@ -119,9 +132,10 @@ impl PhysicsWorld {
         let Some(slot) = self.meta.get(id.index() as usize) else {
             return;
         };
-        if !slot.live || slot.generation != id.generation() {
+        if !slot.live() || slot.generation != id.generation() {
             return;
         }
+        let placed = slot.placed();
         let (_, rot, pos) = pose.to_scale_rotation_translation();
         if !finite_vec(pos) || !finite_quat(rot) {
             return;
@@ -132,16 +146,21 @@ impl PhysicsWorld {
             let Some(collider) = self.colliders.get_mut(handle) else {
                 return;
             };
+            if convert::pose_is_baked(collider.shape()) {
+                return;
+            }
             collider.set_position(convert::pose_from(pos, rot));
-            collider.compute_broad_phase_aabb(&params, &self.bodies)
+            placed.then(|| collider.compute_broad_phase_aabb(&params, &self.bodies))
         };
-        self.broad_phase.set_aabb(&params, handle, aabb);
+        if let Some(aabb) = aabb {
+            self.broad_phase.set_aabb(&params, handle, aabb);
+        }
     }
 
     pub fn clear(&mut self) {
         let mut index = 0;
         while index < self.meta.len() {
-            if self.meta[index].live {
+            if self.meta[index].live() {
                 let id = ColliderId::new(index as u32, self.meta[index].generation);
                 self.remove(id);
             }
@@ -167,6 +186,15 @@ impl PhysicsWorld {
             &removed,
             &mut self.events,
         );
+        for handle in modified.iter() {
+            let index = handle.into_raw_parts().0 as usize;
+            let Some(slot) = self.meta.get_mut(index) else {
+                continue;
+            };
+            if slot.live() {
+                slot.presence = Meta::PLACED;
+            }
+        }
     }
 
     pub fn queries(&mut self) -> Queries<'_> {
@@ -204,7 +232,7 @@ impl PhysicsWorld {
             tag,
             sensor,
             generation,
-            live: true,
+            presence: Meta::PENDING,
         };
         ColliderId::new(index, generation)
     }

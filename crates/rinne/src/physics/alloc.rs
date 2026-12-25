@@ -42,6 +42,18 @@ fn range(sensors: u16) -> (PhysicsWorld, Vec<ColliderId>) {
     (world, ids)
 }
 
+fn ray_hits(world: &mut PhysicsWorld, x: f32) -> bool {
+    world
+        .queries()
+        .raycast(
+            Vec3::new(x, 30.0, 0.0),
+            Vec3::new(0.0, -1.0, 0.0),
+            60.0,
+            QueryFilter::default(),
+        )
+        .is_some()
+}
+
 fn overlaps(world: &mut PhysicsWorld, at: Vec3) -> bool {
     world.queries().overlap_any(
         QueryShape::Sphere { r: 0.4 },
@@ -204,4 +216,128 @@ fn sensor_pose_changes_allocate_nothing() {
         }
         world.update_queries();
     });
+}
+
+#[test]
+fn set_pose_rotates_a_cuboid() {
+    let mut world = PhysicsWorld::with_capacity(&MemBudgets::default());
+    let id = world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::new(0.25, 2.0, 0.25),
+        },
+        Affine3A::from_translation(Vec3::new(0.0, 10.0, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    assert!(!ray_hits(&mut world, 1.5));
+    world.set_pose(
+        id,
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+            Vec3::new(0.0, 10.0, 0.0),
+        ),
+    );
+    assert!(ray_hits(&mut world, 1.5));
+}
+
+#[test]
+fn set_pose_moves_a_reused_generation() {
+    let (mut world, ids) = range(1);
+    let old = ids[0];
+    world.remove(old);
+    world.update_queries();
+    let new = world.add_sensor(Sensor {
+        kind: SensorKind::Zone(7),
+        shape: ColliderShape::Capsule {
+            radius: 0.35,
+            half_height: 0.55,
+        },
+        pose: Affine3A::from_translation(Vec3::new(0.0, 4.0, -8.0)),
+    });
+    world.update_queries();
+    assert_eq!(new.index(), old.index());
+    assert_ne!(new.generation(), old.generation());
+    let old_at = Vec3::new(0.0, 4.0, -8.0);
+    let far = Vec3::new(0.0, 40.0, -8.0);
+    world.set_pose(new, Affine3A::from_translation(far));
+    assert!(overlaps(&mut world, far));
+    assert!(!overlaps(&mut world, old_at));
+    world.set_pose(old, Affine3A::from_translation(old_at));
+    assert!(overlaps(&mut world, far));
+    assert!(!overlaps(&mut world, old_at));
+}
+
+#[test]
+fn set_pose_leaves_a_baked_hull_and_trimesh() {
+    let hull = vec![
+        Vec3::new(-1.0, 0.0, -1.0),
+        Vec3::new(1.0, 0.0, -1.0),
+        Vec3::new(1.0, 0.0, 1.0),
+        Vec3::new(-1.0, 0.0, 1.0),
+        Vec3::new(-1.0, 1.0, -1.0),
+        Vec3::new(1.0, 1.0, -1.0),
+        Vec3::new(1.0, 1.0, 1.0),
+        Vec3::new(-1.0, 1.0, 1.0),
+    ];
+    let mut world = PhysicsWorld::with_capacity(&MemBudgets::default());
+    let id = world.add_static(
+        ColliderShape::ConvexHull(hull),
+        Affine3A::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    assert!(ray_hits(&mut world, 10.0));
+    world.set_pose(id, Affine3A::from_translation(Vec3::new(20.0, 0.0, 0.0)));
+    world.update_queries();
+    assert!(ray_hits(&mut world, 10.0));
+    assert!(!ray_hits(&mut world, 20.0));
+    assert!(!ray_hits(&mut world, 30.0));
+
+    let mut world = PhysicsWorld::with_capacity(&MemBudgets::default());
+    let id = world.add_static(
+        ColliderShape::TriMesh {
+            verts: vec![
+                Vec3::new(-1.0, 0.0, -1.0),
+                Vec3::new(1.0, 0.0, -1.0),
+                Vec3::new(1.0, 0.0, 1.0),
+                Vec3::new(-1.0, 0.0, 1.0),
+            ],
+            idx: vec![[0, 2, 1], [0, 3, 2]],
+        },
+        Affine3A::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    world.set_pose(id, Affine3A::from_translation(Vec3::new(20.0, 0.0, 0.0)));
+    world.update_queries();
+    assert!(ray_hits(&mut world, 10.0));
+    assert!(!ray_hits(&mut world, 20.0));
+    assert!(!ray_hits(&mut world, 30.0));
+}
+
+#[test]
+fn set_pose_before_the_first_update_does_not_insert_a_leaf() {
+    let mut world = PhysicsWorld::with_capacity(&MemBudgets::default());
+    let first = world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::splat(0.5),
+        },
+        Affine3A::from_translation(Vec3::ZERO),
+        SurfaceTag::default(),
+    );
+    let _ = world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::splat(0.5),
+        },
+        Affine3A::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.set_pose(first, Affine3A::from_translation(Vec3::new(4.0, 0.0, 0.0)));
+    assert!(!ray_hits(&mut world, 0.0));
+    assert!(!ray_hits(&mut world, 4.0));
+    assert!(!ray_hits(&mut world, 10.0));
+    world.update_queries();
+    assert!(!ray_hits(&mut world, 0.0));
+    assert!(ray_hits(&mut world, 4.0));
+    assert!(ray_hits(&mut world, 10.0));
 }
