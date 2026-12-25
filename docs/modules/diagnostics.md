@@ -2,6 +2,7 @@
 
 Layer L0. Depends on: tracing, rust_tracy_client (feature tracy), mem. Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies). Allocation accounting implemented by R-006 (main `6102588`, PR #8) and profiling scopes by R-008 (main `c6b7dd2`, PR #10); those parts of the sketch are the shipped API. The game binary, not this crate, depends on tracing-subscriber and installs it before `rinne::run`.
 
+R-034 adds `latch`, `rows`, and the cached percentile reads. `latch` folds spans closed since the last call, publishes alloc deltas by tag, reads RSS, and refreshes p50 and p99 at 4 Hz from one copy of each ring. An absent budget row stores `None` in `ms`, and `over` stays false. `GpuTimings.valid` stays false. Desktop `modules/diagnostics.md` matched before this paragraph. Desktop was not edited.
 
 ## Types
 ~~~rust

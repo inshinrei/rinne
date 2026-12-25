@@ -297,7 +297,7 @@ Shipped in R-007 (main `2f4fab4`, PR #9), plus `scope_overhead` with `scope!` in
 - Output per bench: `<id> median <n> ns, 95% CI <lo> ns to <hi> ns (ok|fail), base median <n> ns`. Local mode fails when the head median is > +10 % above base and the 95 % CIs do not overlap. `--ci` fails when the head median is > +30 % above base, and prints `warning: <id> ratio <r> exceeds warn at +10 %` plus a GitHub annotation `::warning::<id> ratio …` when it is above +10 %. A bench present on base but missing on head fails; a bench only on head is printed and passes.
 - The critcmp table is printed only when `critcmp` is on `PATH`; CI does not install it.
 - `perf-tier2` CI job: pull requests only, `ubuntu-latest`, `timeout-minutes: 20`, full history, runs `scripts/perf.sh <PR base sha> --ci`.
-- `perf/baseline.ron` holds `queries` and `sizes` maps, both empty for now, parsed with `#[serde(deny_unknown_fields)]` by `crates/rinne/tests/baseline.rs`.
+- `perf/baseline.ron` holds `queries` and `sizes` maps, both empty for now, plus `ui_allocs` from R-034, parsed with `#[serde(deny_unknown_fields)]` by `crates/rinne/tests/baseline.rs` and `crates/rinne/tests/sizes.rs`.
 - Only the ratio within one session means anything: the same base code measured 1083 ns in one session and 1459 ns in the next on the review box (+35 %). Compare base and head from the same run, never absolute numbers across sessions.
 
 ### 7.3 In-game overlay (R-034)
