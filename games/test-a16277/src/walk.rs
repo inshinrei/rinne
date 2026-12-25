@@ -218,6 +218,56 @@ pub(super) fn overlay_probe(ctx: &mut rinne::Ctx, stage: &mut u32) {
     }
 }
 
+pub(super) fn reload_frame(ctx: &mut rinne::Ctx, frames: &mut u32) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WROTE: AtomicBool = AtomicBool::new(false);
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+
+    *frames = frames.saturating_add(1);
+    ctx.input.set_focused(true);
+    if *frames == 2 {
+        toggle_ui(ctx, true);
+    }
+    if *frames == 3 {
+        toggle_ui(ctx, false);
+    }
+    if *frames == 24 && !WROTE.swap(true, Ordering::Relaxed) {
+        let path = super::paths::tuning_path().expect("tuning path");
+        let values = rinne::parkour::Tunables {
+            ground: rinne::parkour::GroundTun {
+                walk_speed: 8.0,
+                ..rinne::parkour::GroundTun::default()
+            },
+            ..rinne::parkour::Tunables::default()
+        };
+        rewrite_tuning(&path, &values);
+    }
+    let speed = ctx.tuning.values.ground.walk_speed;
+    if (speed - 8.0).abs() <= 0.01 {
+        if !LOGGED.swap(true, Ordering::Relaxed) {
+            tracing::info!("tuning_hot {speed}");
+        } else {
+            ctx.request_close();
+        }
+    } else if *frames > 180 && !LOGGED.load(Ordering::Relaxed) {
+        tracing::info!("tuning_stuck {speed}");
+        ctx.request_close();
+    }
+    ctx.window.request_redraw();
+}
+
+fn rewrite_tuning(path: &std::path::Path, values: &rinne::parkour::Tunables) {
+    let before = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    rinne::config::save(path, values).expect("rewrite tuning");
+    let after = std::fs::metadata(path).expect("tuning metadata").modified();
+    if before == after.ok() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        rinne::config::save(path, values).expect("rewrite tuning");
+    }
+}
+
 pub(super) fn overlay_frames(ctx: &mut rinne::Ctx, frames: &mut u32) {
     *frames = frames.saturating_add(1);
     let frame = *frames;

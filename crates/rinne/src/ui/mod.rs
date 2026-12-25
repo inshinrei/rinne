@@ -280,5 +280,52 @@ mod tune;
 
 pub use tune::{NoTune, TunField, TunableFields, TuneFile, tunables_editor};
 
+pub(crate) fn reload_feed() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RINNE_FEED").ok().as_deref() == Some("reload"))
+}
+
+fn slider_at() -> &'static std::sync::Mutex<Option<egui::Pos2>> {
+    static AT: std::sync::Mutex<Option<egui::Pos2>> = std::sync::Mutex::new(None);
+    &AT
+}
+
+fn note_reload_slider(at: egui::Pos2) {
+    if !reload_feed() {
+        return;
+    }
+    *slider_at().lock().unwrap_or_else(|err| err.into_inner()) = Some(at);
+}
+
+pub(crate) fn reload_slider() -> Option<egui::Pos2> {
+    if !reload_feed() {
+        return None;
+    }
+    *slider_at().lock().unwrap_or_else(|err| err.into_inner())
+}
+
+pub(crate) fn note_reload_shapes(shapes: &[egui::epaint::ClippedShape]) {
+    if !reload_feed() {
+        return;
+    }
+    let Some(at) = shapes
+        .iter()
+        .find_map(|clipped| label_click(&clipped.shape))
+    else {
+        return;
+    };
+    note_reload_slider(at);
+}
+
+fn label_click(shape: &egui::Shape) -> Option<egui::Pos2> {
+    match shape {
+        egui::Shape::Text(text) if text.galley.text() == "Reset" => {
+            Some(text.pos + text.galley.rect.center().to_vec2())
+        }
+        egui::Shape::Vec(list) => list.iter().find_map(label_click),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests;

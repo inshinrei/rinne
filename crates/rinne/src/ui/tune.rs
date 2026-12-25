@@ -99,6 +99,10 @@ pub(super) fn panel<T: TuneFile + TunableFields>(
             if let Some(err) = tuning.error() {
                 ui.label(err);
             }
+            if super::reload_feed() {
+                let dirty = u8::from(debug.tuning_dirty);
+                tracing::info!("tuning_dirty {dirty}");
+            }
         });
 }
 
