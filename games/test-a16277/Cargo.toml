@@ -15,6 +15,7 @@ tracing-subscriber = { workspace = true }
 
 [features]
 alloc-count = ["rinne/alloc-count"]
+tracy = ["rinne/tracy"]
 
 [lints]
 workspace = true

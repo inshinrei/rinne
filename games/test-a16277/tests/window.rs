@@ -4,6 +4,8 @@ mod debug_smoke;
 mod orbit_smoke;
 #[path = "window/overlay_smoke.rs"]
 mod overlay_smoke;
+#[path = "window/phases_smoke.rs"]
+mod phases_smoke;
 #[path = "window/walk_smoke.rs"]
 mod walk_smoke;
 

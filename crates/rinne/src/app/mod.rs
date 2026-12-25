@@ -8,18 +8,20 @@ use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
-use crate::camera::{aim, ensure, update_camera};
+use crate::camera::{ensure, update_camera};
 use crate::config::{ConfigError, EngineConfig};
+use crate::diag::latch_scope as scope;
 use crate::diag::{Counter, Diagnostics};
 use crate::input::{Input, InputFrame};
 use crate::mem::Arenas;
 use crate::platform::{self, KeyCode, MouseButton, PlatformEvent, RawInput, Window};
-use crate::render::{CameraView, Present, RenderApi, RenderError, RenderFrame, Renderer, extract};
+use crate::render::{CameraView, Present, RenderApi, RenderError, RenderFrame, Renderer};
 use crate::time::{FixedStepper, Time};
-use crate::world::{World, propagate_transforms, store_prev};
+use crate::world::{World, propagate_transforms};
 
 mod glue;
 mod overlay;
+mod phases;
 #[cfg(test)]
 mod tests;
 
@@ -279,8 +281,11 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                 return;
             };
             let scale = ctx.window.scale_factor() as f32;
-            if let Some(event) = platform::translate(&event) {
-                glue::dispatch(ctx, captured, allow_focus, event, visible);
+            {
+                scope!("frame.events");
+                if let Some(event) = platform::translate(&event) {
+                    glue::dispatch(ctx, captured, allow_focus, event, visible);
+                }
             }
             egui.on_window(&event, visible, *captured, scale);
             matches!(event, WindowEvent::RedrawRequested)
@@ -297,38 +302,46 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             self.shutdown_once(event_loop);
             return;
         }
-        {
-            let Loop {
-                game,
-                ctx,
-                ui,
-                egui,
-                stepper,
-                ..
-            } = self;
-            if let Some(ctx) = ctx.as_mut() {
-                overlay::paint(egui, ui, game, ctx, stepper);
-            }
-        }
         let redraw_error = {
+            scope!("frame");
+            {
+                let Loop {
+                    game,
+                    ctx,
+                    ui,
+                    egui,
+                    stepper,
+                    ..
+                } = self;
+                if let Some(ctx) = ctx.as_mut() {
+                    overlay::paint(egui, ui, game, ctx, stepper);
+                }
+            }
             let Some(ctx) = self.ctx.as_mut() else {
                 return;
             };
-            match ctx.renderer.draw(&ctx.frame) {
+            let drawn = {
+                scope!("render.encode");
+                ctx.renderer.draw(&ctx.frame)
+            };
+            match drawn {
                 Ok(present) => {
                     if present == Present::Outdated {
                         ctx.renderer.reconfigure(ctx.window.physical_size());
                     }
-                    let creations = ctx.renderer.take_creations();
-                    ctx.diag.set(Counter::GpuCreations, creations as f64);
-                    let gpu_drops = ctx.renderer.take_overflow_drops();
-                    let cpu_drops = ctx.render_api.debug.take_drops();
-                    let line_count = ctx.renderer.debug_line_count();
-                    ctx.diag.set(
-                        Counter::OverflowDrops,
-                        gpu_drops.saturating_add(cpu_drops) as f64,
-                    );
-                    ctx.diag.set(Counter::DebugLines, line_count as f64);
+                    {
+                        scope!("frame.diag");
+                        let creations = ctx.renderer.take_creations();
+                        ctx.diag.set(Counter::GpuCreations, creations as f64);
+                        let gpu_drops = ctx.renderer.take_overflow_drops();
+                        let cpu_drops = ctx.render_api.debug.take_drops();
+                        let line_count = ctx.renderer.debug_line_count();
+                        ctx.diag.set(
+                            Counter::OverflowDrops,
+                            gpu_drops.saturating_add(cpu_drops) as f64,
+                        );
+                        ctx.diag.set(Counter::DebugLines, line_count as f64);
+                    }
                     if present == Present::Timeout || present == Present::Outdated {
                         ctx.window.request_redraw();
                     }
@@ -353,6 +366,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             return;
         };
         if let Some(PlatformEvent::Input(raw)) = platform::translate_device(&event) {
+            scope!("frame.events");
             ctx.input.handle(&raw);
         }
     }
@@ -382,86 +396,6 @@ impl<G: Game> Loop<G> {
         {
             true
         }
-    }
-
-    fn step_frame(&mut self) {
-        let now = Instant::now();
-        let Loop {
-            game,
-            ctx,
-            stepper,
-            frame_start,
-            captured,
-            ui,
-            #[cfg(debug_assertions)]
-            feed_step,
-            ..
-        } = self;
-        let Some(ctx) = ctx.as_mut() else {
-            return;
-        };
-        #[cfg(debug_assertions)]
-        let fed = *feed_step;
-        #[cfg(debug_assertions)]
-        if (1..=7).contains(&fed) {
-            *feed_step = glue::take_feed(fed, ctx, captured);
-        }
-        #[cfg(debug_assertions)]
-        if fed == 8 {
-            *feed_step = 9;
-        }
-        #[cfg(debug_assertions)]
-        if fed == 9 {
-            glue::click_for_overlay(ctx, captured, false);
-            *feed_step = 10;
-        }
-        let real_dt = match frame_start.replace(now) {
-            Some(start) => now.saturating_duration_since(start).as_secs_f64(),
-            None => 0.0,
-        };
-        ctx.diag.record_frame(real_dt as f32);
-        let show = ui.visible;
-        overlay::apply_debug(&mut ctx.input, ui, &mut ctx.time, stepper);
-        if ui.visible && !show {
-            ctx.window.set_cursor_captured(false);
-            *captured = false;
-            tracing::info!("overlay_opened {}", u8::from(*captured));
-        }
-        #[cfg(debug_assertions)]
-        if fed == 10 && ui.visible {
-            glue::click_for_overlay(ctx, captured, ui.visible);
-            *feed_step = 0;
-        }
-        ctx.render_api.debug.begin_frame(real_dt as f32);
-        let look = ctx.input.frame_view().look_delta;
-        let (yaw, pitch) = aim(&mut ctx.world, *captured, look);
-        let ticks = stepper.advance(&mut ctx.time, real_dt);
-        #[cfg(feature = "parkour")]
-        ui.poll_tuning(&mut ctx.tuning);
-        for _ in 0..ticks {
-            ctx.mem.tick.begin();
-            ctx.input_frame = ctx.input.latch(yaw, pitch);
-            store_prev(&mut ctx.world);
-            game.fixed_update(ctx);
-            ctx.world.flush();
-        }
-        ctx.mem.frame.begin();
-        game.update(ctx);
-        ctx.input.finish_frame();
-        frame_camera(&mut ctx.world, &ctx.time, &mut ctx.render_api.camera);
-        #[cfg(debug_assertions)]
-        if (1..=7).contains(&fed) {
-            glue::log_sample(fed, yaw, ctx);
-        }
-        extract(
-            &ctx.world,
-            &ctx.render_api,
-            ctx.time.alpha,
-            &ctx.mem.frame,
-            &mut ctx.frame,
-        );
-        crate::render::Renderer::load_lines(&mut ctx.renderer, ctx.render_api.debug.lines());
-        ctx.world.flush();
     }
 
     fn shutdown_once(&mut self, event_loop: &ActiveEventLoop) {

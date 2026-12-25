@@ -84,6 +84,7 @@ pub(super) fn driven_step(
 }
 
 pub(super) fn step(ctx: &mut rinne::Ctx, player: Entity, center_y: f32) {
+    rinne::scope!("parkour.tick");
     let (pos, facing) = {
         let Ok(mut character) = ctx.world.ecs.get::<&mut Character>(player) else {
             return;
@@ -300,6 +301,47 @@ fn toggle_ui(ctx: &mut rinne::Ctx, down: bool) {
         code: KeyCode::F1,
         pressed: down,
     });
+}
+
+pub(super) fn phases_frame(ctx: &mut rinne::Ctx, frames: &mut u32) {
+    *frames = frames.saturating_add(1);
+    if spans_have_tick_and_encode(ctx) {
+        log_phases(ctx);
+        ctx.request_close();
+        return;
+    }
+    if *frames >= 30 {
+        tracing::info!("phase missing");
+        ctx.request_close();
+        return;
+    }
+    ctx.window.request_redraw();
+}
+
+fn spans_have_tick_and_encode(ctx: &rinne::Ctx) -> bool {
+    let mut tick = false;
+    let mut encode = false;
+    for index in 0..ctx.diag.span_len() {
+        let Some(span) = ctx.diag.span(index) else {
+            continue;
+        };
+        if span.name == "tick" {
+            tick = true;
+        }
+        if span.name == "render.encode" {
+            encode = true;
+        }
+    }
+    tick && encode
+}
+
+fn log_phases(ctx: &rinne::Ctx) {
+    for index in 0..ctx.diag.span_len() {
+        let Some(span) = ctx.diag.span(index) else {
+            continue;
+        };
+        tracing::info!("phase {} {}", span.name, span.depth);
+    }
 }
 
 pub(super) fn feet(ctx: &rinne::Ctx, player: Option<Entity>) -> (Vec3, f32) {
