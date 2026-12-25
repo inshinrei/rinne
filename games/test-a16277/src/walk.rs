@@ -340,7 +340,13 @@ fn log_phases(ctx: &rinne::Ctx) {
         let Some(span) = ctx.diag.span(index) else {
             continue;
         };
-        tracing::info!("phase {} {}", span.name, span.depth);
+        tracing::info!(
+            "phase {} {} {} {}",
+            span.name,
+            span.depth,
+            span.start_ns,
+            span.end_ns
+        );
     }
 }
 

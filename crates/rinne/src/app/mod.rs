@@ -1,6 +1,8 @@
 //! Opens one window and calls the game.
 
 use std::fmt;
+#[cfg(debug_assertions)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use winit::application::ApplicationHandler;
@@ -268,6 +270,8 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             self.shutdown_once(event_loop);
             return;
         }
+        #[cfg(debug_assertions)]
+        phases_device_once(self, event_loop);
         let redraw = {
             let allow_focus = self.allow_focus();
             let visible = self.ui.visible;
@@ -368,6 +372,10 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         if let Some(PlatformEvent::Input(raw)) = platform::translate_device(&event) {
             scope!("frame.events");
             ctx.input.handle(&raw);
+            #[cfg(debug_assertions)]
+            if PHASES_DEVICE.load(Ordering::Relaxed) {
+                tracing::info!("device_ns {}", crate::diag::now_ns());
+            }
         }
     }
 
@@ -379,6 +387,29 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             self.shutdown_once(event_loop);
         }
     }
+}
+
+#[cfg(debug_assertions)]
+static PHASES_DEVICE: AtomicBool = AtomicBool::new(false);
+
+#[cfg(debug_assertions)]
+fn phases_device_once<G: Game>(app: &mut Loop<G>, event_loop: &ActiveEventLoop) {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(Ordering::Relaxed) || app.ctx.is_none() {
+        return;
+    }
+    let phases = std::env::var("RINNE_SMOKE").ok().as_deref() == Some("phases");
+    DONE.store(true, Ordering::Relaxed);
+    if !phases {
+        return;
+    }
+    PHASES_DEVICE.store(true, Ordering::Relaxed);
+    app.device_event(
+        event_loop,
+        DeviceId::dummy(),
+        DeviceEvent::MouseMotion { delta: (3.0, -4.0) },
+    );
+    PHASES_DEVICE.store(false, Ordering::Relaxed);
 }
 
 fn frame_camera(world: &mut World, time: &Time, camera: &mut CameraView) {

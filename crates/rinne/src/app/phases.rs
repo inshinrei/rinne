@@ -5,6 +5,7 @@ use crate::diag::latch_scope as scope;
 use crate::render::{Renderer, extract};
 use crate::world::store_prev;
 
+#[cfg(debug_assertions)]
 use super::glue;
 use super::overlay;
 use super::{Game, Loop};

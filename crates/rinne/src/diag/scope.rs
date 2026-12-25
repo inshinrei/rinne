@@ -382,7 +382,7 @@ fn close_scope() {
 }
 
 #[inline]
-fn now_ns() -> u64 {
+pub(crate) fn now_ns() -> u64 {
     #[cfg(all(target_arch = "aarch64", not(miri)))]
     {
         use std::sync::atomic::{AtomicU64, Ordering};

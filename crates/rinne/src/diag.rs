@@ -9,6 +9,8 @@ mod scope;
 pub use alloc::{
     AllocStats, AllocTag, CountingAlloc, NoAllocGuard, alloc_scope, testing, thread_stats,
 };
+#[cfg(debug_assertions)]
+pub(crate) use scope::now_ns;
 pub(crate) use scope::scope as latch_scope;
 pub use scope::{Diagnostics, GpuTimings, Ring, ScopeGuard, SpanRec, SpanRing};
 
