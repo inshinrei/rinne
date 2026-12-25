@@ -162,8 +162,8 @@ fn number(prefix: &str, value: f32, decimals: u8) -> ArrayString<64> {
 #[cfg(test)]
 mod tests {
     use crate::diag::Diagnostics;
+    use crate::diag::latch_scope as scope;
     use crate::mem::MemBudgets;
-    use crate::scope;
     use crate::time::{FixedStepper, Time};
     use crate::ui::DebugUi;
     use crate::world::World;

@@ -338,7 +338,7 @@ mod tests {
     use super::super::scope::now_ns;
     use super::Diagnostics;
     use crate::diag::Counter;
-    use crate::scope;
+    use crate::diag::latch_scope as scope;
 
     fn counter(diag: &Diagnostics, which: Counter) -> f64 {
         diag.counters[which as usize]
