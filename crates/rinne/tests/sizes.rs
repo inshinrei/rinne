@@ -42,6 +42,7 @@ const HOT_FILES: &[&str] = &["character.rs", "parkour/mod.rs", "physics.rs", "re
 struct Baseline {
     queries: BTreeMap<String, u32>,
     sizes: BTreeMap<String, u32>,
+    ui_allocs: u32,
 }
 
 fn repo_root() -> PathBuf {
@@ -60,6 +61,7 @@ fn section_4_1_sizes() {
     let parsed: Baseline =
         ron::from_str(&text).unwrap_or_else(|err| panic!("parse {}: {err}", path.display()));
     assert!(parsed.queries.is_empty());
+    let _ = parsed.ui_allocs;
 
     let expected: BTreeMap<&str, u32> = SIZES.iter().copied().collect();
     assert_eq!(expected.len(), SIZES.len(), "duplicate size name");

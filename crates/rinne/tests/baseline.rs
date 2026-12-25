@@ -8,6 +8,7 @@ use serde::Deserialize;
 struct Baseline {
     queries: BTreeMap<String, u32>,
     sizes: BTreeMap<String, u32>,
+    ui_allocs: u32,
 }
 
 fn repo_root() -> PathBuf {
@@ -21,5 +22,5 @@ fn baseline_file_parses() {
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let parsed: Baseline =
         ron::from_str(&text).unwrap_or_else(|err| panic!("parse {}: {err}", path.display()));
-    let _ = (parsed.queries.len(), parsed.sizes.len());
+    let _ = (parsed.queries.len(), parsed.sizes.len(), parsed.ui_allocs);
 }

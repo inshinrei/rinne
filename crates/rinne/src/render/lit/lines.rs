@@ -95,6 +95,14 @@ impl DebugLines {
         !self.verts.is_empty()
     }
 
+    pub(super) fn clear_fill(&mut self) {
+        self.ring.clear_begun();
+    }
+
+    pub(super) fn fill_pct(&self) -> Option<f64> {
+        self.ring.fill_pct()
+    }
+
     pub(super) fn copied(&self) -> u32 {
         u32::try_from(self.verts.len() / 2).unwrap_or(0)
     }
@@ -241,5 +249,17 @@ impl super::super::Renderer {
 
     pub(crate) fn debug_line_count(&self) -> u32 {
         self.lit.copied_lines()
+    }
+
+    pub(crate) fn draw_calls(&self) -> u32 {
+        self.lit.draw_calls
+    }
+
+    pub(crate) fn instances(&self) -> u32 {
+        self.lit.instances
+    }
+
+    pub(crate) fn ring_used_pct(&self) -> f64 {
+        self.lit.ring_pct
     }
 }

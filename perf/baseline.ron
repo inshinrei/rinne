@@ -28,4 +28,5 @@
         "RayHit": 40,
         "DebugLine": 32,
     },
+    ui_allocs: 484,
 )

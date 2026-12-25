@@ -18,6 +18,7 @@ pub struct Ring<T, const N: usize> {
 struct RingBody<T, const N: usize> {
     head: usize,
     len: usize,
+    written: u64,
     buf: Box<[T; N]>,
 }
 
@@ -38,6 +39,7 @@ impl<T: Copy, const N: usize> Ring<T, N> {
         let body = Box::new(RingBody {
             head: 0,
             len: 0,
+            written: 0,
             buf: boxed_array(fill),
         });
         Self {
@@ -76,7 +78,7 @@ impl<T: Copy, const N: usize> Ring<T, N> {
         self.body_mut().push(value);
     }
 
-    fn oldest_start(&self) -> usize {
+    pub(super) fn oldest_start(&self) -> usize {
         if self.body().len == N {
             self.body().head
         } else {
@@ -84,8 +86,23 @@ impl<T: Copy, const N: usize> Ring<T, N> {
         }
     }
 
-    fn sample(&self, start: usize, offset: usize) -> T {
+    pub(super) fn sample(&self, start: usize, offset: usize) -> T {
         self.body().buf[(start + offset) % N]
+    }
+
+    fn fold_written(&self, cursor: &mut u64, mut each: impl FnMut(T)) {
+        let body = self.body();
+        let written = body.written;
+        let seen = *cursor;
+        *cursor = written;
+        if written <= seen || body.len == 0 {
+            return;
+        }
+        let count = (written - seen).min(body.len as u64) as usize;
+        let newest = body.head.wrapping_sub(1) % N;
+        for age in (0..count).rev() {
+            each(body.buf[(newest + N - age) % N]);
+        }
     }
 }
 
@@ -100,6 +117,7 @@ impl<T: Copy, const N: usize> RingBody<T, N> {
         if self.len < N {
             self.len += 1;
         }
+        self.written += 1;
     }
 }
 
@@ -161,7 +179,8 @@ pub struct Diagnostics {
     pub counters: [f64; Counter::COUNT],
     spans: UnsafeCell<SpanRing>,
     pub gpu: GpuTimings,
-    sort_scratch: Box<[f32; 8192]>,
+    pub(super) sort_scratch: Box<[f32; 8192]>,
+    pub(super) sample: super::budget::Sample,
     _thread: PhantomData<*const ()>,
 }
 
@@ -180,6 +199,7 @@ impl Diagnostics {
                 valid: false,
             },
             sort_scratch: boxed_array(0.0),
+            sample: super::budget::Sample::new(),
             _thread: PhantomData,
         }
     }
@@ -232,6 +252,27 @@ impl Diagnostics {
         // SAFETY: only this thread writes the ring, and `Diagnostics` is not `Send`.
         // The shared reference does not escape this call.
         unsafe { &*self.spans.get() }
+    }
+
+    pub(super) fn fold_new_spans(&mut self, mut each: impl FnMut(SpanRec)) {
+        let mut cursor = self.sample.cursor;
+        {
+            let ticks = &mut self.tick_times;
+            let ring = self.spans.get_mut();
+            ring.records.fold_written(&mut cursor, |span| {
+                if span.name == "tick" {
+                    let ns = span.end_ns.saturating_sub(span.start_ns);
+                    ticks.push(ns as f32 / 1e9_f32);
+                }
+                each(span);
+            });
+        }
+        self.sample.cursor = cursor;
+    }
+
+    #[cfg(test)]
+    pub(super) fn push_span(&mut self, span: SpanRec) {
+        self.spans.get_mut().records.push(span);
     }
 }
 

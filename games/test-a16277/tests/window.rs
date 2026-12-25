@@ -436,6 +436,13 @@ fn alloc_frames_charge_wgpu_not_ours() {
         .parse()
         .unwrap_or_else(|_| panic!("{line}"));
     assert!(count > 0 && count <= 150, "{err}");
+    for marker in ["frame_allocs_ours", "frame_allocs_ui", "frame_allocs_audio"] {
+        let line = err
+            .lines()
+            .find(|line| line.contains(marker))
+            .unwrap_or_else(|| panic!("{marker} missing in {err}"));
+        assert!(line.ends_with(" 0"), "{line}");
+    }
 }
 
 fn size_after(err: &str, marker: &str) -> (u32, u32) {

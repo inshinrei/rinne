@@ -51,6 +51,7 @@ impl<G: Game> Loop<G> {
             {
                 scope!("frame.diag");
                 ctx.diag.record_frame(real_dt as f32);
+                ctx.diag.latch();
             }
             let show = ui.visible;
             overlay::apply_debug(&mut ctx.input, ui, &mut ctx.time, stepper);
@@ -81,15 +82,19 @@ impl<G: Game> Loop<G> {
             }
         }
         for _ in 0..ticks {
-            scope!("tick");
-            ctx.mem.tick.begin();
-            ctx.input_frame = ctx.input.latch(yaw, pitch);
+            ctx.diag.begin_tick_allocs();
             {
-                scope!("tick.pre");
-                store_prev(&mut ctx.world);
-                game.fixed_update(ctx);
+                scope!("tick");
+                ctx.mem.tick.begin();
+                ctx.input_frame = ctx.input.latch(yaw, pitch);
+                {
+                    scope!("tick.pre");
+                    store_prev(&mut ctx.world);
+                    game.fixed_update(ctx);
+                }
+                ctx.world.flush();
             }
-            ctx.world.flush();
+            ctx.diag.end_tick_allocs();
         }
         {
             scope!("frame");
