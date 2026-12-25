@@ -121,7 +121,8 @@ pub(super) fn paint<G: Game>(
         crate::render::set_ui(&mut ctx.renderer, None);
         return;
     }
-    queue_reload_drag(host);
+    #[cfg(debug_assertions)]
+    queue_reset_click(host);
     #[cfg(debug_assertions)]
     let before = paint_before();
     alloc_scope(AllocTag::Ui, || {
@@ -133,10 +134,11 @@ pub(super) fn paint<G: Game>(
     ctx.window.request_redraw();
 }
 
-fn queue_reload_drag(host: &mut Host) {
+#[cfg(debug_assertions)]
+fn queue_reset_click(host: &mut Host) {
     use std::sync::atomic::{AtomicU8, Ordering};
     static STAGE: AtomicU8 = AtomicU8::new(0);
-    let Some(at) = crate::ui::reload_slider() else {
+    let Some(at) = crate::ui::reset_click() else {
         return;
     };
     let stage = STAGE.load(Ordering::Relaxed);
@@ -210,7 +212,8 @@ fn tessellate<G: Game>(
         }
         game.ui(ctx, egui);
     });
-    crate::ui::note_reload_shapes(&output.shapes);
+    #[cfg(debug_assertions)]
+    crate::ui::note_reset_shapes(&output.shapes);
     let pixels = if output.pixels_per_point.is_finite() && output.pixels_per_point > 0.0 {
         output.pixels_per_point
     } else {

@@ -1,3 +1,4 @@
+#[cfg(debug_assertions)]
 #[test]
 fn reload_smoke_clears_unsaved_through_the_loop() {
     let out = super::run_until("reload", None, None, Some("reload"), |_| {});

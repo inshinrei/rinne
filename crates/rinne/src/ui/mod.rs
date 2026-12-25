@@ -280,49 +280,55 @@ mod tune;
 
 pub use tune::{NoTune, TunField, TunableFields, TuneFile, tunables_editor};
 
-pub(crate) fn reload_feed() -> bool {
+#[cfg(debug_assertions)]
+pub(crate) fn reset_click_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("RINNE_FEED").ok().as_deref() == Some("reload"))
 }
 
-fn slider_at() -> &'static std::sync::Mutex<Option<egui::Pos2>> {
+#[cfg(debug_assertions)]
+fn reset_at() -> &'static std::sync::Mutex<Option<egui::Pos2>> {
     static AT: std::sync::Mutex<Option<egui::Pos2>> = std::sync::Mutex::new(None);
     &AT
 }
 
-fn note_reload_slider(at: egui::Pos2) {
-    if !reload_feed() {
+#[cfg(debug_assertions)]
+fn note_reset(at: egui::Pos2) {
+    if !reset_click_on() {
         return;
     }
-    *slider_at().lock().unwrap_or_else(|err| err.into_inner()) = Some(at);
+    *reset_at().lock().unwrap_or_else(|err| err.into_inner()) = Some(at);
 }
 
-pub(crate) fn reload_slider() -> Option<egui::Pos2> {
-    if !reload_feed() {
+#[cfg(debug_assertions)]
+pub(crate) fn reset_click() -> Option<egui::Pos2> {
+    if !reset_click_on() {
         return None;
     }
-    *slider_at().lock().unwrap_or_else(|err| err.into_inner())
+    *reset_at().lock().unwrap_or_else(|err| err.into_inner())
 }
 
-pub(crate) fn note_reload_shapes(shapes: &[egui::epaint::ClippedShape]) {
-    if !reload_feed() {
+#[cfg(debug_assertions)]
+pub(crate) fn note_reset_shapes(shapes: &[egui::epaint::ClippedShape]) {
+    if !reset_click_on() {
         return;
     }
     let Some(at) = shapes
         .iter()
-        .find_map(|clipped| label_click(&clipped.shape))
+        .find_map(|clipped| reset_center(&clipped.shape))
     else {
         return;
     };
-    note_reload_slider(at);
+    note_reset(at);
 }
 
-fn label_click(shape: &egui::Shape) -> Option<egui::Pos2> {
+#[cfg(debug_assertions)]
+fn reset_center(shape: &egui::Shape) -> Option<egui::Pos2> {
     match shape {
         egui::Shape::Text(text) if text.galley.text() == "Reset" => {
             Some(text.pos + text.galley.rect.center().to_vec2())
         }
-        egui::Shape::Vec(list) => list.iter().find_map(label_click),
+        egui::Shape::Vec(list) => list.iter().find_map(reset_center),
         _ => None,
     }
 }
