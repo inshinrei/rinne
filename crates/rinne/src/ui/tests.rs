@@ -79,7 +79,7 @@ impl Harness<LiveTune> {
 }
 
 fn fill_frames(diag: &mut Diagnostics) {
-    for _ in 0..120 {
+    for _ in 0..240 {
         diag.record_frame(1.0 / 60.0);
     }
 }
@@ -179,8 +179,8 @@ fn open_panels_show_the_graph_and_the_clock_buttons_work() {
         .map(|clipped| polyline_steps(&clipped.shape))
         .sum();
     assert!(
-        steps >= 119,
-        "the 120-sample polyline is {steps} short steps"
+        steps >= 239,
+        "the 240-sample polyline is {steps} short steps"
     );
     let mesh = harness
         .egui
@@ -236,6 +236,22 @@ fn open_draw_allocs_stay_on_ui_and_flat() {
         peak <= head.saturating_add(2),
         "ui alloc spike {peak} above {head}"
     );
+    let median = median(&deltas);
+    let budget = ui_alloc_budget();
+    let limit = budget + budget / 10;
+    eprintln!("ui_allocs median {median} head {head} tail {tail} peak {peak} budget {budget}");
+    assert!(median <= limit, "ui alloc median {median} above {limit}");
+}
+
+fn ui_alloc_budget() -> u64 {
+    #[derive(serde::Deserialize)]
+    struct Budget {
+        ui_allocs: u32,
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../perf/baseline.ron");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {err}"));
+    let parsed: Budget = ron::from_str(&text).unwrap_or_else(|err| panic!("parse {err}"));
+    u64::from(parsed.ui_allocs)
 }
 
 #[test]

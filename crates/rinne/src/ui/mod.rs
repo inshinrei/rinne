@@ -123,7 +123,7 @@ impl DebugUi {
         let show_character = self.panels.contains(PanelFlags::CHARACTER);
         let show_time = self.panels.contains(PanelFlags::TIME);
         if show_stats {
-            stats(egui, diag);
+            stats::show(egui, diag);
         }
         if show_character {
             character(egui, world);
@@ -133,26 +133,6 @@ impl DebugUi {
         }
         tune::panel(self, egui, tuning);
     }
-}
-
-fn stats(egui: &egui::Context, diag: &mut Diagnostics) {
-    let latest = latest_frame(diag);
-    let fps = if latest.is_finite() && latest > 0.0 {
-        1.0 / latest
-    } else {
-        0.0
-    };
-    let p99_ms = diag.percentile(0.99) * 1000.0;
-    let mut samples = [0.0; 120];
-    let count = copy_recent(diag, &mut samples);
-    egui::Window::new("Stats")
-        .default_pos([12.0, 12.0])
-        .fade_in(false)
-        .show(egui, |ui| {
-            ui.label(text("fps ", fps, 0).as_str());
-            ui.label(text("p99 ", p99_ms, 1).as_str());
-            graph(ui, &samples[..count]);
-        });
 }
 
 fn character(egui: &egui::Context, world: &World) {
@@ -202,67 +182,6 @@ fn first_character(world: &World) -> Option<Character> {
     query.iter().next().copied()
 }
 
-fn latest_frame(diag: &Diagnostics) -> f32 {
-    let len = diag.frame_times.len();
-    if len == 0 {
-        0.0
-    } else {
-        diag.frame_times.get(len - 1).unwrap_or(0.0)
-    }
-}
-
-fn copy_recent(diag: &Diagnostics, out: &mut [f32; 120]) -> usize {
-    let len = diag.frame_times.len();
-    let count = len.min(out.len());
-    let skip = len - count;
-    for (index, sample) in out.iter_mut().take(count).enumerate() {
-        *sample = diag.frame_times.get(skip + index).unwrap_or(0.0) * 1000.0;
-    }
-    count
-}
-
-fn graph(ui: &mut egui::Ui, samples: &[f32]) {
-    let (response, painter) = ui.allocate_painter(egui::vec2(240.0, 48.0), egui::Sense::hover());
-    let rect = response.rect;
-    let stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(180, 220, 160));
-    painter.line_segment([rect.left_top(), rect.right_top()], stroke);
-    painter.line_segment([rect.right_top(), rect.right_bottom()], stroke);
-    painter.line_segment([rect.right_bottom(), rect.left_bottom()], stroke);
-    painter.line_segment([rect.left_bottom(), rect.left_top()], stroke);
-    if samples.len() < 2 {
-        return;
-    }
-    let mut low = samples[0];
-    let mut high = samples[0];
-    for sample in samples {
-        low = low.min(*sample);
-        high = high.max(*sample);
-    }
-    let span = (high - low).max(1e-6);
-    let mut previous = graph_point(rect, samples.len(), 0, samples[0], low, span);
-    for index in 1..samples.len() {
-        let point = graph_point(rect, samples.len(), index, samples[index], low, span);
-        painter.line_segment([previous, point], stroke);
-        previous = point;
-    }
-}
-
-fn graph_point(
-    rect: egui::Rect,
-    count: usize,
-    index: usize,
-    sample: f32,
-    low: f32,
-    span: f32,
-) -> egui::Pos2 {
-    let t = index as f32 / (count - 1) as f32;
-    let norm = ((sample - low) / span).clamp(0.0, 1.0);
-    egui::pos2(
-        rect.left() + t * rect.width(),
-        rect.bottom() - norm * rect.height(),
-    )
-}
-
 fn text(prefix: &str, value: f32, decimals: u8) -> ArrayString<32> {
     let mut buf = ArrayString::new();
     let written = match decimals {
@@ -276,6 +195,7 @@ fn text(prefix: &str, value: f32, decimals: u8) -> ArrayString<32> {
     buf
 }
 
+mod stats;
 mod tune;
 
 pub use tune::{NoTune, TunField, TunableFields, TuneFile, tunables_editor};
