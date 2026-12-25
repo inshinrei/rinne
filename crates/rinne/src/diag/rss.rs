@@ -52,9 +52,8 @@ fn linux() -> u64 {
     unsafe extern "C" {
         // These names are runtime symbols. The signatures have to match std.
         fn open(path: *const std::ffi::c_char, flags: i32, ...) -> i32;
-        fn read(fd: i32, buf: *mut std::ffi::c_void, count: usize) -> isize;
+        fn pread(fd: i32, buf: *mut std::ffi::c_void, count: usize, offset: i64) -> isize;
         fn close(fd: i32) -> i32;
-        fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
         fn sysconf(name: i32) -> i64;
     }
     let page = {
@@ -90,12 +89,7 @@ fn linux() -> u64 {
         }
     };
     let mut buf = [0u8; 96];
-    let read_len = unsafe {
-        if lseek(fd, 0, 0) < 0 {
-            return 0;
-        }
-        read(fd, buf.as_mut_ptr().cast(), buf.len())
-    };
+    let read_len = unsafe { pread(fd, buf.as_mut_ptr().cast(), buf.len(), 0) };
     if read_len <= 0 {
         return 0;
     }

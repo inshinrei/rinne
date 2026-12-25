@@ -13,6 +13,7 @@ pub struct BudgetRow {
 enum Source {
     Sum,
     Max,
+    Tick,
     Subtract { minus: &'static str },
     FramePlusTick,
     Absent,
@@ -29,12 +30,12 @@ const SPECS: [Spec; 17] = [
     Spec {
         name: "input.latch",
         budget_ms: 0.02,
-        source: Source::Sum,
+        source: Source::Tick,
     },
     Spec {
         name: "tick.pre",
         budget_ms: 0.04,
-        source: Source::Sum,
+        source: Source::Tick,
     },
     Spec {
         name: "parkour.tick",
@@ -46,12 +47,12 @@ const SPECS: [Spec; 17] = [
     Spec {
         name: "physics.queries",
         budget_ms: 0.25,
-        source: Source::Sum,
+        source: Source::Tick,
     },
     Spec {
         name: "tick.post",
         budget_ms: 0.02,
-        source: Source::Sum,
+        source: Source::Tick,
     },
     Spec {
         name: "tick",
@@ -258,18 +259,49 @@ impl Diagnostics {
     fn fill_rows(&mut self) {
         let mut sum = [0.0f32; SPECS.len()];
         let mut max_ms = [0.0f32; SPECS.len()];
+        let mut in_tick = [0.0f32; SPECS.len()];
+        let mut worst_tick = [0.0f32; SPECS.len()];
+        let mut query_ms = 0.0f32;
+        let mut query_lo = u64::MAX;
+        let mut query_hi = 0u64;
         self.fold_new_spans(|span| {
             let ms = span.end_ns.saturating_sub(span.start_ns) as f32 / 1e6_f32;
+            if span.name == "physics.queries" {
+                query_ms += ms;
+                query_lo = query_lo.min(span.start_ns);
+                query_hi = query_hi.max(span.end_ns);
+            } else if span.name == "tick" {
+                keep_worst(&mut in_tick, &mut worst_tick);
+            }
             for (index, spec) in SPECS.iter().enumerate() {
-                if span.name == spec.name {
-                    sum[index] += ms;
-                    if ms > max_ms[index] {
-                        max_ms[index] = ms;
-                    }
-                    break;
+                if span.name != spec.name {
+                    continue;
                 }
+                let value = match spec.source {
+                    Source::Subtract { minus } => {
+                        let inside = minus == "physics.queries"
+                            && query_ms > 0.0
+                            && query_lo >= span.start_ns
+                            && query_hi <= span.end_ns;
+                        let net = if inside { (ms - query_ms).max(0.0) } else { ms };
+                        query_ms = 0.0;
+                        query_lo = u64::MAX;
+                        query_hi = 0;
+                        net
+                    }
+                    _ => ms,
+                };
+                sum[index] += value;
+                if value > max_ms[index] {
+                    max_ms[index] = value;
+                }
+                if matches!(spec.source, Source::Tick | Source::Subtract { .. }) {
+                    in_tick[index] += value;
+                }
+                break;
             }
         });
+        keep_worst(&mut in_tick, &mut worst_tick);
         let frame = named(&sum, "frame");
         let tick = named(&max_ms, "tick");
         self.set(Counter::CpuFrameMs, (frame + tick) as f64);
@@ -278,7 +310,7 @@ impl Diagnostics {
             let ms = match spec.source {
                 Source::Sum => Some(sum[index]),
                 Source::Max => Some(max_ms[index]),
-                Source::Subtract { minus } => Some(sum[index] - named(&sum, minus)),
+                Source::Tick | Source::Subtract { .. } => Some(worst_tick[index]),
                 Source::FramePlusTick => Some(frame + tick),
                 Source::Absent => None,
             };
@@ -289,6 +321,15 @@ impl Diagnostics {
                 over: ms.is_some_and(|value| value > spec.budget_ms),
             };
         }
+    }
+}
+
+fn keep_worst(current: &mut [f32; SPECS.len()], worst: &mut [f32; SPECS.len()]) {
+    for index in 0..SPECS.len() {
+        if current[index] > worst[index] {
+            worst[index] = current[index];
+        }
+        current[index] = 0.0;
     }
 }
 
@@ -334,113 +375,4 @@ fn rank(samples: &mut [f32], p: f32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::scope::now_ns;
-    use super::Diagnostics;
-    use crate::diag::Counter;
-    use crate::diag::latch_scope as scope;
-
-    fn counter(diag: &Diagnostics, which: Counter) -> f64 {
-        diag.counters[which as usize]
-    }
-
-    #[test]
-    fn a_slow_frame_diag_is_over_and_an_idle_row_is_not() {
-        let mut diag = Diagnostics::new();
-        {
-            scope!("frame.diag");
-            let start = now_ns();
-            while now_ns().saturating_sub(start) <= 50_000 {
-                std::hint::spin_loop();
-            }
-        }
-        diag.latch();
-        let frame_diag = diag
-            .rows()
-            .iter()
-            .find(|row| row.name == "frame.diag")
-            .unwrap();
-        assert!(
-            frame_diag.ms.is_some_and(|ms| ms > 0.05),
-            "{:?}",
-            frame_diag.ms
-        );
-        assert!(frame_diag.over);
-        let input = diag
-            .rows()
-            .iter()
-            .find(|row| row.name == "input.latch")
-            .unwrap();
-        assert_eq!(input.ms, Some(0.0));
-        assert!(!input.over);
-        let animation = diag
-            .rows()
-            .iter()
-            .find(|row| row.name == "animation")
-            .unwrap();
-        assert!(animation.ms.is_none());
-        assert!(!animation.over);
-    }
-
-    #[test]
-    fn latch_caches_percentiles_of_a_filled_ring() {
-        let mut diag = Diagnostics::new();
-        for value in 0..8192 {
-            let sample = value as f32;
-            diag.record_frame(sample);
-            diag.tick_times.push(sample);
-        }
-        let frame_p50 = diag.percentile(0.5);
-        let frame_p99 = diag.percentile(0.99);
-        diag.latch();
-        assert_eq!(diag.frame_p50_ms(), frame_p50 * 1000.0);
-        assert_eq!(diag.frame_p99_ms(), frame_p99 * 1000.0);
-        assert_eq!(diag.tick_p50_ms(), frame_p50 * 1000.0);
-        assert_eq!(diag.tick_p99_ms(), frame_p99 * 1000.0);
-        diag.record_frame(1_000_000.0);
-        diag.latch();
-        assert_eq!(diag.frame_p50_ms(), frame_p50 * 1000.0);
-        assert_eq!(diag.frame_p99_ms(), frame_p99 * 1000.0);
-    }
-
-    #[test]
-    fn frame_alloc_deltas_count_one_vec_then_zero() {
-        let mut diag = Diagnostics::new();
-        diag.latch();
-        assert_eq!(counter(&diag, Counter::FrameAllocsOurs), 0.0);
-        let held = vec![1u8];
-        diag.latch();
-        assert_eq!(counter(&diag, Counter::FrameAllocsOurs), 1.0);
-        drop(held);
-        diag.latch();
-        assert_eq!(counter(&diag, Counter::FrameAllocsOurs), 0.0);
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    #[test]
-    fn rss_reads_a_resident_size() {
-        let mut diag = Diagnostics::new();
-        diag.latch();
-        let rss = counter(&diag, Counter::Rss);
-        assert!(rss > 1024.0 * 1024.0, "{rss}");
-        assert!(rss < 64.0 * 1024.0 * 1024.0 * 1024.0, "{rss}");
-    }
-
-    #[test]
-    fn tick_brackets_sum_allocs_until_latch() {
-        let mut diag = Diagnostics::new();
-        diag.latch();
-        diag.begin_tick_allocs();
-        let first = vec![1u8];
-        diag.end_tick_allocs();
-        diag.begin_tick_allocs();
-        let second = vec![2u8];
-        diag.end_tick_allocs();
-        diag.latch();
-        assert_eq!(counter(&diag, Counter::TickAllocs), 2.0);
-        drop(first);
-        drop(second);
-        diag.latch();
-        assert_eq!(counter(&diag, Counter::TickAllocs), 0.0);
-    }
-}
+mod tests;

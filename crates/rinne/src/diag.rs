@@ -12,7 +12,7 @@ pub use alloc::{
     AllocStats, AllocTag, CountingAlloc, NoAllocGuard, alloc_scope, testing, thread_stats,
 };
 pub use budget::BudgetRow;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 pub(crate) use scope::now_ns;
 pub(crate) use scope::scope as latch_scope;
 pub use scope::{Diagnostics, GpuTimings, Ring, ScopeGuard, SpanRec, SpanRing};

@@ -295,8 +295,11 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                     tracing::info!("window_ns {}", crate::diag::now_ns());
                 }
             }
-            egui.on_window(&event, visible, *captured, scale);
-            matches!(event, WindowEvent::RedrawRequested)
+            let redraw = matches!(event, WindowEvent::RedrawRequested);
+            if !redraw {
+                egui.on_window(&event, visible, *captured, scale);
+            }
+            redraw
         };
         if redraw {
             self.present_frame(event_loop);
@@ -338,6 +341,8 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         }
         if platform::redraw_pending() {
             event_loop.set_control_flow(ControlFlow::Poll);
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
         }
     }
 }
