@@ -271,7 +271,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             return;
         }
         #[cfg(debug_assertions)]
-        phases_device_once(self, event_loop);
+        let phases_window = phases_device_once(self, event_loop);
         let redraw = {
             let allow_focus = self.allow_focus();
             let visible = self.ui.visible;
@@ -289,6 +289,10 @@ impl<G: Game> ApplicationHandler for Loop<G> {
                 scope!("frame.events");
                 if let Some(event) = platform::translate(&event) {
                     glue::dispatch(ctx, captured, allow_focus, event, visible);
+                }
+                #[cfg(debug_assertions)]
+                if phases_window {
+                    tracing::info!("window_ns {}", crate::diag::now_ns());
                 }
             }
             egui.on_window(&event, visible, *captured, scale);
@@ -393,15 +397,15 @@ impl<G: Game> ApplicationHandler for Loop<G> {
 static PHASES_DEVICE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(debug_assertions)]
-fn phases_device_once<G: Game>(app: &mut Loop<G>, event_loop: &ActiveEventLoop) {
+fn phases_device_once<G: Game>(app: &mut Loop<G>, event_loop: &ActiveEventLoop) -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);
     if DONE.load(Ordering::Relaxed) || app.ctx.is_none() {
-        return;
+        return false;
     }
     let phases = std::env::var("RINNE_SMOKE").ok().as_deref() == Some("phases");
     DONE.store(true, Ordering::Relaxed);
     if !phases {
-        return;
+        return false;
     }
     PHASES_DEVICE.store(true, Ordering::Relaxed);
     app.device_event(
@@ -410,6 +414,7 @@ fn phases_device_once<G: Game>(app: &mut Loop<G>, event_loop: &ActiveEventLoop) 
         DeviceEvent::MouseMotion { delta: (3.0, -4.0) },
     );
     PHASES_DEVICE.store(false, Ordering::Relaxed);
+    true
 }
 
 fn frame_camera(world: &mut World, time: &Time, camera: &mut CameraView) {

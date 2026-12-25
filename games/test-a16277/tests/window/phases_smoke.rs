@@ -7,6 +7,7 @@ fn phases_smoke_logs_the_phase_tree() {
     assert!(!err.contains("phase missing"), "{err}");
     let mut spans = Vec::new();
     let mut device_ns = Vec::new();
+    let mut window_ns = Vec::new();
     for line in err.lines() {
         if let Some((_, rest)) = line.split_once("device_ns ") {
             let token = rest
@@ -14,6 +15,14 @@ fn phases_smoke_logs_the_phase_tree() {
                 .next()
                 .unwrap_or_else(|| panic!("{line}"));
             device_ns.push(token.parse::<u64>().unwrap_or_else(|_| panic!("{line}")));
+            continue;
+        }
+        if let Some((_, rest)) = line.split_once("window_ns ") {
+            let token = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or_else(|| panic!("{line}"));
+            window_ns.push(token.parse::<u64>().unwrap_or_else(|_| panic!("{line}")));
             continue;
         }
         let Some((_, rest)) = line.split_once("phase ") else {
@@ -100,12 +109,26 @@ fn phases_smoke_logs_the_phase_tree() {
         }
     }
     assert!(!device_ns.is_empty(), "no device motion\n{err}");
-    for ns in device_ns {
+    for ns in &device_ns {
         assert!(
-            spans
-                .iter()
-                .any(|span| { span.name == "frame.events" && span.start <= ns && ns <= span.end }),
+            spans.iter().any(|span| {
+                span.name == "frame.events" && span.start <= *ns && *ns <= span.end
+            }),
             "device motion fell outside frame.events\n{err}"
+        );
+    }
+    assert!(!window_ns.is_empty(), "no window event\n{err}");
+    for ns in &window_ns {
+        assert!(
+            spans.iter().any(|span| {
+                span.name == "frame.events"
+                    && span.start <= *ns
+                    && *ns <= span.end
+                    && device_ns
+                        .iter()
+                        .all(|stamp| *stamp < span.start || *stamp > span.end)
+            }),
+            "window event fell outside its frame.events\n{err}"
         );
     }
 }
