@@ -186,6 +186,10 @@ Rules:
 | **Sum of caps** | **438 MiB** (444 MiB with game UI, D36; still under the 512 MiB RSS target) |
 | **RSS target** | **≤ 512 MiB**; growth after warm-up ≤ 1 MiB per 10 min (leak gate) |
 
+**R-041 level memory (main `6c3ac9d`, PR #38):** `LevelHandle` owns the level root, its colliders, and its stair meshes. The per-level `GreyboxCache` owns the shared unit meshes, the materials, and the retained `LevelPlan`. A reload parses, validates, and uploads the new stair meshes and materials while the old level still exists, so peak memory includes the old level plus the new plan and new GPU resources; only then are the old entities, colliders, and stair meshes removed. The renderer retains 0 CPU mesh bytes after upload.
+
+The reload test runs in a child process because RSS is process-wide. Five trials each compare a warmed reload with the next reload of 2,000 boxes. Every trial asserts that the live `Ours` allocation count is unchanged; the quietest trial must grow RSS by at most two pages (16 KiB pages on Apple Silicon, 4 KiB elsewhere).
+
 ## 4. Data layout and cache
 
 Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 64). Lay out for 128; never assume 64. P-core L1D is 128 KB on M1 (verify), so a 600-instance hot set (< 100 KB) fits L1.
@@ -217,6 +221,9 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `FrameData` / `Combatant` / `CombatClock` | ≤ 160 B / ≤ 64 B / ≤ 16 B | D37, R-162; `FrameData` ≤ 160 B since D39 (was ≤ 128 B: sector shape, projectile, deflect_posture) |
 | `CombatEvent` / `Hitstop` / `TargetLock` / `Brain` | ≤ 48 B / 2 B / ≤ 24 B / ≤ 64 B | D37 |
 | `UiInstance` | 32 B | Pod, D36 |
+| `level::Solid` | 192 B | R-041, align 16; measured, not asserted; 2,000 solids = 384,000 B |
+| `level::LevelPlan` / `GreyboxCache` / `LevelHandle` | 152 B / 224 B / 104 B | R-041, measured; other level types are listed in `modules/level.md` |
+| `assets::LevelWatch` | 72 B; 112 B with `dev` | R-041, measured |
 
 ### 4.2 Rules
 
@@ -262,6 +269,7 @@ Preconditions we keep now: no global mutable state; thread-locals only for the a
 - `tooling::testing::assert_zero_alloc_ticks(sim, script, warmup_ticks = 240, measured_ticks)` runs the headless `Sim`, arms the guard for the measured part only, then runs the **capacity-freeze check**: snapshot every `Scratch`/`Vec` capacity registered with `Freeze` after warm-up and require equality at the end (catches growth that a count misses).
 - Every scenario test (R-075) and the 10-minute random-input bot (S8) run under the harness. Gate: 0 allocations per tick.
 - Frame-side: a headless frame harness (no GPU) covers camera, propagate, animation, extract, debug draw, audio mapping; the GPU encode part is measured locally on Metal and reported with the `Wgpu` tag.
+- R-041: an unchanged `LevelWatch::poll_reload` allocates 0. The test game's allocation smoke (`games/test-a16277/src/budget.rs`) takes four samples after warm-up and logs the minimum for `Ours`, `Ui`, and `Audio` as `frame_allocs_*`, and the number of nonzero samples as `frame_spikes_*`. Each minimum must be 0. macOS allows one nonzero sample per tag, because AppKit `resetCursorRects` can allocate; other targets allow none.
 - Heap investigations (who allocates, how much) use dhat (https://github.com/nnethercote/dhat-rs) behind a `dhat-heap` feature; the idea of trapping on allocation follows assert_no_alloc (https://github.com/Windfisch/rust-assert-no-alloc), but we need per-thread counts and tags, so we write ~150 lines instead of adding the crate.
 
 ### 7.2 Benchmarks (criterion, R-007)
@@ -279,6 +287,8 @@ Criterion (https://github.com/bheisler/criterion.rs) in `crates/rinne/benches/` 
 | `events_to_sounds` | 32 events through the bank | ≤ 5 µs |
 
 R-040 measured `queries` on 700 static cuboids (half-extent 0.5, spacing 4 m), one hitting query per iteration, `update_queries` outside the loop. Apple M1 Pro, 10 cores, 32 GiB, bench profile, 100 samples. Five batches stayed within about 1%. The confirmation run, after the `live` flag, was load 6.80 / 13.29 / 15.04: ray 101.661 ns (95% CI 101.378 to 101.812), capsule cast 630.176 ns (627.871 to 633.543), overlap 61.664 ns (61.578 to 61.893), contacts 142.173 ns (141.709 to 143.178). The table uses those medians in µs. The old ceilings were 1 / 5 / 3 / 8 µs. CI does not assert the times. R-171 measured 0 allocations per query on that scene.
+
+R-042 measured `move_and_slide` on an Apple M1 Pro, 10 cores, 32 GiB, load 6.86 / 8.91 / 10.66, bench profile, 100 samples, 3 s warmup. The world is built outside the timed loop. Open floor 1.9199 µs (95% CI 1.9134 to 1.9272), wall 984.33 ns (979.95 to 989.12), crease 2.8397 µs (2.8296 to 2.8508), stairs 2.8238 µs (2.8161 to 2.8327). All four sit under 20 µs. Each interval is under 1% of its median. The limiter is the shape cast. A long miss walks more of the BVH than an early hit, so the wall is faster than the open floor. Crease and stairs take several casts and land near 2.83 µs, about 4.5× the capsule-cast median of 0.630 µs. The query ceiling of 6 and 0 allocations per call are unit tests on the same scenes. CI does not assert the times.
 
 The other rows above arrive with their modules.
 
@@ -301,6 +311,8 @@ Shipped in R-007 (main `2f4fab4`, PR #9), plus `scope_overhead` with `scope!` in
 - `perf-tier2` CI job: pull requests only, `ubuntu-latest`, `timeout-minutes: 20`, full history, runs `scripts/perf.sh <PR base sha> --ci`.
 - `perf/baseline.ron` holds `queries` and `sizes` maps, both empty for now, plus `ui_allocs` from R-034, parsed with `#[serde(deny_unknown_fields)]` by `crates/rinne/tests/baseline.rs` and `crates/rinne/tests/sizes.rs`.
 - Only the ratio within one session means anything: the same base code measured 1083 ns in one session and 1459 ns in the next on the review box (+35 %). Compare base and head from the same run, never absolute numbers across sessions.
+
+**R-041 level load:** the release test `two_thousand_boxes_load_in_the_release_budget` plans and spawns 2,000 repeated boxes from an already parsed description and asserts a median ≤ 100 ms. PR #38 recorded min 1.459 ms, median 1.467 ms, and max 1.638 ms over five samples after one warm-up; the limiter is entity spawn and `set_parent`, then one `update_queries`.
 
 ### 7.3 In-game overlay (R-034)
 The Stats panel (ui.md) shows: frame/tick p50 p99 and a 240-sample graph, CPU vs budget (§2.2 rows as bars), GPU pass times, allocs per tick and per frame by tag, arena high-water, ring usage, draw calls, instances, queries per tick, asset bytes (CPU/GPU), RSS, overflow drops. A row turns red when over budget.
@@ -413,7 +425,7 @@ A cell that lists feature names means `default-features = false` and exactly tho
 | hecs | always | defaults | D3 |
 | image | always | `png` | D13 |
 | kira | feature `audio` | `cpal`, `ogg`, `vorbis` | D18 |
-| notify | feature `dev` | defaults | D13 |
+| notify `=9.0.1` | feature `dev` | defaults | D13; enabled by R-041 (PR #38) |
 | rapier3d | always | `dim3`, `f32`, `std` | D8 |
 | ron | always | defaults | D16 |
 | rustc-hash | always | defaults | D21 |

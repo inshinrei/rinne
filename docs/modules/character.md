@@ -2,7 +2,9 @@
 
 Layer L3. Depends on: physics, world, time. Status: APPROVED 2026-12-14 (see decisions.md); 0.4 adds the Move runtime (D22, approved 2026-12-14, decided by Core, delegated by Ivan). Signatures below the shipped note are still sketches.
 
-R-025 ships `Character { pos, vel, facing }`. `size_of::<Character>()` is 36. `pos` is the feet. `tick` in parkour leaves `pos.y` and `vel.y` at 0. Default facing is -Z. The motor and the move runtime below are still sketches.
+R-025 ships `Character { pos, vel, facing }`. `size_of::<Character>()` is 36. `pos` is the feet. `tick` in parkour leaves `pos.y` and `vel.y` at 0. Default facing is -Z.
+
+R-042 ships `Motor::move_and_slide`. It takes `Queries`, `Body`, `max_slides`, the feet position, velocity, and `dt`, and returns `MoveResult { pos, velocity, hits }`. `SlideHit` is 32 bytes. `max_slides` clamps into 1..=8. The capsule stays upright. Its center sits `height / 2` above the feet, and `half_height` is `height / 2 - radius`. Skin backs up along the cast. One plane clips the inward component. Two planes move along the unit cross product, so the angle between the planes does not scale the speed. A third distinct plane stops. A duplicate plane is not a second plane. A component under 1e-3 on a unit normal is dropped, then the normal is renormalized. A 5° face keeps its tilt. Sensors are excluded. A non-finite input, a negative `dt`, a non-positive radius, a negative skin, or `height < 2 * radius` returns without a query. A zero `dt` or a zero velocity returns the same pose and does not query. `probe_ground`, snap, step-up, and depenetrate stay later. The parkour tick does not call the motor. The move runtime below is still a sketch.
 
 ## Types
 ```rust
