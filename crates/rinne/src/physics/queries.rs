@@ -3,7 +3,7 @@ use rapier3d::parry::math::Pose;
 use rapier3d::parry::query::{
     DefaultQueryDispatcher, ShapeCastOptions, ShapeCastStatus, contact, intersection_test,
 };
-use rapier3d::parry::shape::Shape;
+use rapier3d::parry::shape::{Shape, ShapeType};
 use rapier3d::prelude::{
     BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, QueryFilter as RapierFilter,
     QueryFilterFlags, Ray, RigidBodySet,
@@ -329,6 +329,21 @@ impl Queries<'_> {
         })
     }
 
+    pub(crate) fn cuboid_face(&self, id: ColliderId, normal: Vec3, dir: Vec3) -> Option<Vec3> {
+        if !normal.is_finite() || !dir.is_finite() {
+            return None;
+        }
+        let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
+        let collider = self.colliders.get(handle)?;
+        if collider.shape().shape_type() != ShapeType::Cuboid {
+            return None;
+        }
+        let rotation = collider.position().rotation;
+        let quat = Quat::from_xyzw(rotation.x, rotation.y, rotation.z, rotation.w);
+        let face = nearest_face(quat.inverse() * normal, quat.inverse() * dir)?;
+        Some(quat * face)
+    }
+
     fn sensor_at(
         &self,
         index: u32,
@@ -348,6 +363,32 @@ impl Queries<'_> {
         }
         Some((ColliderId::new(index, meta.generation), kind))
     }
+}
+
+fn nearest_face(normal: Vec3, dir: Vec3) -> Option<Vec3> {
+    let weight = normal.abs();
+    let best = weight.max_element();
+    if best < 1e-6 {
+        return None;
+    }
+    let mut face = None;
+    let mut oppose = f32::MAX;
+    for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+        if weight.dot(axis) + 1e-4 < best {
+            continue;
+        }
+        let sign = normal.dot(axis).signum();
+        if sign == 0.0 {
+            continue;
+        }
+        let candidate = axis * sign;
+        let into = dir.dot(candidate);
+        if into < oppose {
+            oppose = into;
+            face = Some(candidate);
+        }
+    }
+    face
 }
 
 pub(crate) fn tag_of(meta: &[Meta], id: ColliderId) -> SurfaceTag {

@@ -75,6 +75,67 @@ fn near(got: f32, want: f32) {
     assert!((got - want).abs() < 1e-3, "{got} vs {want}");
 }
 
+fn stairs_on_floor() -> PhysicsWorld {
+    let mut world = world();
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, -0.5, 0.0),
+        Vec3::new(8.0, 0.5, 8.0),
+    );
+    for index in 0..3 {
+        let step = index as f32;
+        cuboid(
+            &mut world,
+            Vec3::new(0.0, 0.1 + step * 0.2, 1.2 + step * 0.4),
+            Vec3::new(1.0, 0.1, 0.2),
+        );
+    }
+    finish(&mut world);
+    world
+}
+
+#[test]
+fn horizontal_walk_on_the_floor_does_not_rise() {
+    let mut world = floor();
+    let mut pos = Vec3::ZERO;
+    let mut vel = Vec3::new(4.0, 0.0, 0.0);
+    let dt = 1.0 / 60.0;
+    for _ in 0..40 {
+        let (result, _) = slide(&mut world, pos, vel, dt, 4);
+        assert!(result.pos.y.abs() < 1e-4, "{}", result.pos);
+        assert!(result.velocity.y.abs() < 1e-4, "{:?}", result.velocity);
+        assert!(result.velocity.x > 3.9, "{:?}", result.velocity);
+        pos = result.pos;
+        vel = result.velocity;
+    }
+    assert!(pos.x > 2.5, "{pos}");
+}
+
+#[test]
+fn skin_gap_stops_at_the_stair() {
+    let dt = 1.0 / 60.0;
+    for start_y in [0.0, SKIN] {
+        let mut world = stairs_on_floor();
+        let mut pos = Vec3::new(0.0, start_y, 0.0);
+        let mut vy = 0.0;
+        for _ in 0..40 {
+            vy += -20.0 * dt;
+            let (result, _) = slide(&mut world, pos, Vec3::new(0.0, vy, 4.0), dt, 4);
+            assert!(result.pos.y < 0.05, "start {start_y} {}", result.pos);
+            assert!(result.pos.y >= -1e-3, "start {start_y} {}", result.pos);
+            assert!(
+                result.velocity.y < 0.2,
+                "start {start_y} {:?}",
+                result.velocity
+            );
+            pos = result.pos;
+            vy = result.velocity.y;
+        }
+        assert!(pos.z > 0.4 && pos.z < 0.85, "start {start_y} {pos}");
+        assert!(vy.abs() < 0.05, "start {start_y} {vy}");
+    }
+}
+
 #[test]
 fn feet_on_the_floor_keep_the_walk() {
     let mut world = floor();

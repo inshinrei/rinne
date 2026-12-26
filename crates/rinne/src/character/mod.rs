@@ -181,7 +181,10 @@ fn sweep_block(
         {
             hit.normal = normal;
         }
-        let Some(normal) = plane_normal(hit.normal, in_shell) else {
+        let raw = q
+            .cuboid_face(hit.collider, hit.normal, dir)
+            .unwrap_or(hit.normal);
+        let Some(normal) = plane_normal(raw, in_shell) else {
             return Sweep::Halt;
         };
         if dir.dot(normal) < -OPPOSE {
@@ -206,7 +209,10 @@ fn resting(
     let hit = found
         .into_iter()
         .find(|hit| !skipped.contains(&hit.collider))?;
-    let normal = plane_normal(hit.normal, true)?;
+    let raw = q
+        .cuboid_face(hit.collider, hit.normal, dir)
+        .unwrap_or(hit.normal);
+    let normal = plane_normal(raw, true)?;
     if dir.dot(normal) >= -OPPOSE {
         return None;
     }
