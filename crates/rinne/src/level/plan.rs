@@ -88,7 +88,38 @@ pub fn parse_level(text: &str) -> Result<LevelDesc, LevelError> {
     }
 }
 
+impl Default for LevelPlan {
+    fn default() -> Self {
+        Self {
+            spawn: LevelSpawn {
+                pos: Vec3::ZERO,
+                yaw_deg: 0.0,
+            },
+            sun: LevelSun {
+                dir: Vec3::ZERO,
+                color: Vec3::ZERO,
+                intensity: 0.0,
+            },
+            fog: None,
+            zones: Vec::new(),
+            materials: Vec::new(),
+            solids: Vec::new(),
+            stairs: Vec::new(),
+        }
+    }
+}
+
 pub fn plan_level(desc: &LevelDesc, budgets: &MemBudgets) -> Result<LevelPlan, LevelError> {
+    let mut plan = LevelPlan::default();
+    fill(&mut plan, desc, budgets)?;
+    Ok(plan)
+}
+
+pub(crate) fn fill(
+    plan: &mut LevelPlan,
+    desc: &LevelDesc,
+    budgets: &MemBudgets,
+) -> Result<(), LevelError> {
     version_of(desc.version)?;
     let spawn_pos = vec3(desc.spawn.pos);
     let mut usage = Usage {
@@ -96,8 +127,12 @@ pub fn plan_level(desc: &LevelDesc, budgets: &MemBudgets) -> Result<LevelPlan, L
         colliders: 0,
     };
     charge(&desc.entries, &mut usage, budgets)?;
-    let mut solids = Vec::with_capacity(count_to_len(usage.solids.saturating_sub(1)));
-    let mut stairs = Vec::new();
+    plan.zones.clear();
+    plan.materials.clear();
+    plan.solids.clear();
+    plan.stairs.clear();
+    plan.solids
+        .reserve(count_to_len(usage.solids.saturating_sub(1)));
     let mut hulls = Hulls::new();
     for (index, entry) in desc.entries.iter().enumerate() {
         let path = format!("entries[{index}]");
@@ -107,8 +142,8 @@ pub fn plan_level(desc: &LevelDesc, budgets: &MemBudgets) -> Result<LevelPlan, L
             &path,
             &desc.materials,
             &mut hulls,
-            &mut stairs,
-            &mut solids,
+            &mut plan.stairs,
+            &mut plan.solids,
         )?;
     }
     if !spawn_pos.is_finite() {
@@ -118,29 +153,26 @@ pub fn plan_level(desc: &LevelDesc, budgets: &MemBudgets) -> Result<LevelPlan, L
             "position is non-finite",
         ));
     }
-    if solids.iter().any(|solid| open_box(solid, spawn_pos)) {
+    if plan.solids.iter().any(|solid| open_box(solid, spawn_pos)) {
         return Err(LevelError::new(
             "spawn",
             LevelErrorKind::Spawn,
             "position is inside a box",
         ));
     }
-    Ok(LevelPlan {
-        spawn: LevelSpawn {
-            pos: spawn_pos,
-            yaw_deg: desc.spawn.yaw_deg,
-        },
-        sun: LevelSun {
-            dir: vec3(desc.sun.dir),
-            color: vec3(desc.sun.color),
-            intensity: desc.sun.intensity,
-        },
-        fog: desc.fog,
-        zones: desc.zones.iter().map(zone).collect(),
-        materials: desc.materials.values().copied().collect(),
-        solids,
-        stairs,
-    })
+    plan.spawn = LevelSpawn {
+        pos: spawn_pos,
+        yaw_deg: desc.spawn.yaw_deg,
+    };
+    plan.sun = LevelSun {
+        dir: vec3(desc.sun.dir),
+        color: vec3(desc.sun.color),
+        intensity: desc.sun.intensity,
+    };
+    plan.fog = desc.fog;
+    plan.zones.extend(desc.zones.iter().map(zone));
+    plan.materials.extend(desc.materials.values().copied());
+    Ok(())
 }
 
 fn charge(entries: &[Entry], usage: &mut Usage, budgets: &MemBudgets) -> Result<(), LevelError> {

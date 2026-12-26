@@ -22,6 +22,7 @@ unsafe impl bytemuck::Zeroable for ModelRows {}
 unsafe impl bytemuck::Pod for ModelRows {}
 
 mod lit;
+mod meshes;
 
 pub const NO_SKIN: u32 = u32::MAX;
 
