@@ -12,6 +12,7 @@ pub use alloc::{
     AllocStats, AllocTag, CountingAlloc, NoAllocGuard, alloc_scope, testing, thread_stats,
 };
 pub use budget::BudgetRow;
+#[cfg(test)]
 pub(crate) use rss::bytes as resident_bytes;
 #[cfg(any(debug_assertions, test))]
 pub(crate) use scope::now_ns;

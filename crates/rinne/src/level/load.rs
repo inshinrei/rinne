@@ -32,6 +32,7 @@ pub struct GreyboxCache {
 }
 
 impl GreyboxCache {
+    #[cfg(test)]
     pub(crate) fn loaded_bytes(&self) -> u64 {
         self.loaded
     }
@@ -97,6 +98,7 @@ pub fn load_level<H: GreyboxHost>(
     Ok(handle)
 }
 
+#[cfg(test)]
 pub(crate) fn spawn_plan<H: GreyboxHost>(
     plan: &LevelPlan,
     world: &mut World,
@@ -152,6 +154,7 @@ fn owned_plan<E>(
     Ok(plan)
 }
 
+#[cfg(test)]
 pub fn unload_level<H: GreyboxHost>(
     world: &mut World,
     physics: &mut PhysicsWorld,
