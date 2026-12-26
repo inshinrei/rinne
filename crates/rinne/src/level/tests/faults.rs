@@ -1,0 +1,257 @@
+use glam::Vec3;
+
+use super::{box_at, budgets, document, expect_kind, near, plan, plan_at};
+use crate::level::{FogDesc, LevelErrorKind, MaterialDesc, parse_level, plan_level};
+use crate::mem::MemBudgets;
+use crate::physics::SurfaceTag;
+
+#[test]
+fn unknown_material_and_bad_sizes_name_the_entry_path() {
+    expect_kind(
+        plan_at(
+            "(0.0, 8.0, 0.0)",
+            &box_at(
+                "(0.0, 0.0, 0.0)",
+                "(1.0, 1.0, 1.0)",
+                "(0.0, 0.0, 0.0)",
+                "nope",
+            ),
+        ),
+        LevelErrorKind::Material,
+        "entries[0]",
+    );
+    expect_kind(
+        plan_at(
+            "(0.0, 8.0, 0.0)",
+            &box_at(
+                "(0.0, 0.0, 0.0)",
+                "(0.0, 1.0, 1.0)",
+                "(0.0, 0.0, 0.0)",
+                "grey",
+            ),
+        ),
+        LevelErrorKind::Range,
+        "entries[0]",
+    );
+    expect_kind(
+        plan_at(
+            "(0.0, 8.0, 0.0)",
+            r#"Stairs(at: (0.0, 0.0, 0.0), steps: 0, step_h: 0.2, step_d: 0.3, width: 1.0, yaw_deg: 0.0, mat: "grey", smooth_collider: false)"#,
+        ),
+        LevelErrorKind::Range,
+        "entries[0]",
+    );
+    let mut boxes = String::new();
+    for _ in 0..12 {
+        boxes.push_str(&box_at(
+            "(0.0, 0.0, 0.0)",
+            "(1.0, 1.0, 1.0)",
+            "(0.0, 0.0, 0.0)",
+            "grey",
+        ));
+        boxes.push(',');
+    }
+    boxes.push_str(
+        r#"Group(name: "g", offset: (0.0, 0.0, 0.0), entries: [
+            Box(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "grey"),
+            Box(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "grey"),
+            Box(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "grey"),
+            Box(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "missing"),
+        ])"#,
+    );
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", &boxes),
+        LevelErrorKind::Material,
+        "entries[12].Group.entries[3]",
+    );
+    expect_kind(
+        plan_at(
+            "(0.0, 8.0, 0.0)",
+            r#"Repeat(count: 2, step: (1.0, 0.0, 0.0), entry: Box(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "missing"))"#,
+        ),
+        LevelErrorKind::Material,
+        "entries[0].Repeat.entry",
+    );
+}
+
+#[test]
+fn spawn_on_a_box_face_is_allowed_and_the_interior_is_not() {
+    let box_entry = box_at(
+        "(1.0, 2.0, 3.0)",
+        "(2.0, 4.0, 6.0)",
+        "(0.0, 0.0, 0.0)",
+        "grey",
+    );
+    assert!(plan_at("(1.0, 4.0, 3.0)", &box_entry).is_ok());
+    expect_kind(
+        plan_at("(1.0, 3.9, 3.0)", &box_entry),
+        LevelErrorKind::Spawn,
+        "spawn",
+    );
+    let turned = box_at(
+        "(0.0, 0.0, 0.0)",
+        "(4.0, 2.0, 2.0)",
+        "(0.0, 90.0, 0.0)",
+        "grey",
+    );
+    expect_kind(
+        plan_at("(0.0, 0.0, 1.5)", &turned),
+        LevelErrorKind::Spawn,
+        "spawn",
+    );
+    assert!(plan_at("(0.0, 1.0, 0.0)", &turned).is_ok());
+    let ramp = r#"Ramp(at: (0.0, 0.0, 0.0), size: (2.0, 2.0, 2.0), yaw_deg: 0.0, mat: "grey")"#;
+    assert!(plan_at("(0.0, 0.0, 0.0)", ramp).is_ok());
+}
+
+#[test]
+fn a_non_finite_spawn_is_an_error_before_any_solid_is_returned() {
+    let mut desc = parse_level(&document(
+        "(0.0, 8.0, 0.0)",
+        "",
+        &box_at(
+            "(0.0, 0.0, 0.0)",
+            "(1.0, 1.0, 1.0)",
+            "(0.0, 0.0, 0.0)",
+            "grey",
+        ),
+    ))
+    .unwrap();
+    desc.spawn.pos = [f32::NAN, 0.0, 0.0];
+    expect_kind(
+        plan_level(&desc, &MemBudgets::default()),
+        LevelErrorKind::Spawn,
+        "spawn",
+    );
+}
+
+#[test]
+fn budgets_count_the_root_and_stop_before_expand_grows_past_the_cap() {
+    let one = box_at(
+        "(0.0, 0.0, 0.0)",
+        "(1.0, 1.0, 1.0)",
+        "(0.0, 0.0, 0.0)",
+        "grey",
+    );
+    let two = format!("{one}, {one}");
+    let tight = budgets(2, 4096);
+    let desc = parse_level(&document("(0.0, 8.0, 0.0)", "", &one)).unwrap();
+    assert!(plan_level(&desc, &tight).is_ok());
+    let desc = parse_level(&document("(0.0, 8.0, 0.0)", "", &two)).unwrap();
+    expect_kind(
+        plan_level(&desc, &tight),
+        LevelErrorKind::Budget,
+        "entries[1]",
+    );
+    let stairs = r#"Stairs(at: (0.0, 0.0, 0.0), steps: 4, step_h: 0.2, step_d: 0.3, width: 1.0, yaw_deg: 0.0, mat: "grey", smooth_collider: false)"#;
+    let desc = parse_level(&document("(0.0, 8.0, 0.0)", "", stairs)).unwrap();
+    expect_kind(
+        plan_level(&desc, &budgets(16, 3)),
+        LevelErrorKind::Budget,
+        "entries[0]",
+    );
+    let wide = format!(
+        r#"Repeat(count: 4097, step: (1.0, 0.0, 0.0), entry: {})"#,
+        box_at(
+            "(0.0, 0.0, 0.0)",
+            "(1.0, 1.0, 1.0)",
+            "(0.0, 0.0, 0.0)",
+            "grey"
+        )
+    );
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", &wide),
+        LevelErrorKind::Budget,
+        "entries[0]",
+    );
+}
+
+#[test]
+fn version_mismatch_is_not_a_parse_error() {
+    let bad = document("(0.0, 8.0, 0.0)", "", "").replace("version: 1", "version: 2");
+    let err = parse_level(&bad).expect_err("version");
+    assert_eq!(err.kind, LevelErrorKind::Version);
+    assert_eq!(err.path, "version");
+    assert!(err.to_string().contains("version"));
+    let err = parse_level("this is not a level").expect_err("parse");
+    assert_eq!(err.kind, LevelErrorKind::Parse);
+    assert_eq!(err.path, "level");
+    assert!(err.to_string().starts_with("level"));
+    let leftover = document("(0.0, 8.0, 0.0)", "nope: 1,", "");
+    let err = parse_level(&leftover).expect_err("parse");
+    assert_eq!(err.kind, LevelErrorKind::Parse);
+    let only_version = "(version: 9, nope: true)";
+    let err = parse_level(only_version).expect_err("version");
+    assert_eq!(err.kind, LevelErrorKind::Version);
+    let extra_field = document(
+        "(0.0, 8.0, 0.0)",
+        "",
+        r#"Box(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "grey", nope: 1)"#,
+    );
+    let err = parse_level(&extra_field).expect_err("field");
+    assert_eq!(err.kind, LevelErrorKind::Parse);
+}
+
+#[test]
+fn fog_and_zones_are_stored_and_add_no_solid() {
+    let extra = r#"
+        fog: Some((density: 0.25, start: 4.0)),
+        zones: [(
+            id: 3,
+            name: "pit",
+            min: (0.0, 0.0, 0.0),
+            max: (1.0, 2.0, 3.0),
+            teleport_pos: (0.0, 1.0, 0.0),
+            teleport_yaw_deg: 90.0,
+            label_at: (0.5, 1.0, 0.5),
+        )],
+    "#;
+    let text = document(
+        "(0.0, 8.0, 0.0)",
+        extra,
+        &box_at(
+            "(0.0, 0.0, 0.0)",
+            "(1.0, 1.0, 1.0)",
+            "(0.0, 0.0, 0.0)",
+            "grey",
+        ),
+    );
+    let desc = parse_level(&text).unwrap();
+    let planned = plan_level(&desc, &MemBudgets::default()).unwrap();
+    assert_eq!(
+        planned.fog,
+        Some(FogDesc {
+            density: 0.25,
+            start: 4.0
+        })
+    );
+    assert_eq!(planned.zones.len(), 1);
+    assert_eq!(planned.zones[0].id, 3);
+    assert_eq!(planned.zones[0].name, "pit");
+    near(planned.zones[0].max, Vec3::new(1.0, 2.0, 3.0));
+    assert_eq!(planned.solids.len(), 1);
+    near(planned.sun.color, Vec3::new(0.2, 0.3, 0.4));
+    assert_eq!(planned.sun.intensity, 2.0);
+    assert_eq!(planned.spawn.yaw_deg, 15.0);
+    assert!(!planned.materials[0].grid);
+    assert!(planned.materials[1].grid);
+}
+
+#[test]
+fn an_omitted_tag_defaults_and_bits_make_material_eq() {
+    let tagged = r#"Box(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "grey", tag: (climbable: true))"#;
+    let solid = &plan(tagged).solids[0];
+    assert_eq!(
+        solid.tag,
+        SurfaceTag {
+            climbable: true,
+            ..SurfaceTag::default()
+        }
+    );
+    let nan = MaterialDesc {
+        base_color: [f32::NAN, 0.0, 0.0, 1.0],
+        grid: false,
+    };
+    assert_eq!(nan, nan);
+    assert_ne!(nan, MaterialDesc { grid: true, ..nan });
+}
