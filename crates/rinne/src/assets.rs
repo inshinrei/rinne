@@ -278,6 +278,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(found, "notify poll missed {}", path.display());
+        drain_startup(&mut watch);
         assert!(watch.poll_reload().is_empty());
     }
 
@@ -291,17 +292,9 @@ mod tests {
         std::fs::write(&path, "v2\n").unwrap();
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(stamp).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        let mut found = false;
-        while std::time::Instant::now() < deadline {
-            if let [Reloaded::Ron(got)] = watch.poll_reload() {
-                assert_eq!(got, &path);
-                found = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        assert!(found, "same-mtime write was ignored {}", path.display());
+        wait_for_ron(&mut watch, &path);
+        // One write can deliver another event after the first poll.
+        drain_startup(&mut watch);
         assert!(watch.poll_reload().is_empty());
     }
 
@@ -345,6 +338,7 @@ mod tests {
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(stamp).unwrap();
         wait_for_ron(&mut watch, &path);
+        drain_startup(&mut watch);
         assert!(watch.poll_reload().is_empty());
     }
 
