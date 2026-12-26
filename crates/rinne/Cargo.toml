@@ -10,7 +10,7 @@ repository.workspace = true
 [features]
 default = ["audio", "parkour"]
 audio = []
-dev = []
+dev = ["dep:notify"]
 tracy = ["dep:tracy-client"]
 alloc-count = []
 parkour = []
@@ -23,6 +23,7 @@ egui = { workspace = true }
 egui-wgpu = { workspace = true }
 glam = { workspace = true }
 hecs = { workspace = true }
+notify = { workspace = true, optional = true }
 rapier3d = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
