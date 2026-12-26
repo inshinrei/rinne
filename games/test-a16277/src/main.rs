@@ -7,8 +7,12 @@ use rinne::render::{MeshRenderer, primitives};
 use rinne::world::{Entity, GlobalTransform, PrevTransform, Static, Transform};
 
 mod budget;
+mod level_load;
+mod log;
 mod paths;
 mod walk;
+
+use log::{fail, init_logging};
 
 #[cfg(feature = "alloc-count")]
 #[global_allocator]
@@ -53,6 +57,10 @@ fn main() {
         player: None,
         input: Some(input),
         tuning: Some(tuning),
+        level: level_load::Session::new(),
+        ours_floor: u64::MAX,
+        ui_floor: u64::MAX,
+        audio_floor: u64::MAX,
     };
     if let Err(err) = rinne::run(loaded.config, game) {
         fail(err);
@@ -69,6 +77,10 @@ struct TestGame {
     player: Option<Entity>,
     input: Option<Input>,
     tuning: Option<rinne::parkour::TuningFile>,
+    level: level_load::Session,
+    ours_floor: u64,
+    ui_floor: u64,
+    audio_floor: u64,
 }
 
 enum Smoke {
@@ -88,6 +100,7 @@ enum Smoke {
     Debug,
     Overlay,
     Phases,
+    Level,
 }
 
 fn smoke_mode() -> Smoke {
@@ -107,6 +120,7 @@ fn smoke_mode() -> Smoke {
         Ok(value) if value == "debug" => Smoke::Debug,
         Ok(value) if value == "overlay" => Smoke::Overlay,
         Ok(value) if value == "phases" => Smoke::Phases,
+        Ok(value) if value == "level" => Smoke::Level,
         _ => Smoke::Stay,
     }
 }
@@ -293,6 +307,7 @@ impl rinne::Game for TestGame {
         let (cube, player) = spawn_scene(ctx, !matches!(self.mode, Smoke::Bare))?;
         self.cube = Some(cube);
         self.player = Some(player);
+        self.level.boot(ctx)?;
         ctx.renderer.take_creations();
         if matches!(self.mode, Smoke::Surface) {
             self.surface_probe(ctx)?;
@@ -321,6 +336,7 @@ impl rinne::Game for TestGame {
     }
 
     fn update(&mut self, ctx: &mut rinne::Ctx) {
+        self.level.poll(ctx);
         if let Some(player) = self.player {
             if matches!(self.mode, Smoke::Debug) {
                 walk::prepare_probe(ctx, player);
@@ -343,7 +359,12 @@ impl rinne::Game for TestGame {
             Smoke::Debug => walk::overlay_probe(ctx, &mut self.frames),
             Smoke::Overlay => walk::overlay_frames(ctx, &mut self.frames),
             Smoke::Phases => walk::phases_frame(ctx, &mut self.frames),
+            Smoke::Level => level_load::keep_redrawing(ctx),
         }
+    }
+
+    fn ui(&mut self, _ctx: &mut rinne::Ctx, egui: &egui::Context) {
+        self.level.ui(egui);
     }
 
     fn shutdown(&mut self, ctx: &mut rinne::Ctx) {
@@ -443,51 +464,4 @@ fn spawn_capsule(
 
 fn affine(transform: Transform) -> Affine3A {
     Affine3A::from_scale_rotation_translation(transform.scale, transform.rot, transform.pos)
-}
-
-/// Prints `err` and exits 1. Used before the subscriber exists.
-fn fail(err: impl std::fmt::Display) -> ! {
-    eprintln!("{err}");
-    std::process::exit(1);
-}
-
-/// Installs the log subscriber on stderr. `RUST_LOG` overrides `log_filter`, the filter
-/// from `rinne.ron`. An unset, empty or blank `RUST_LOG` uses `log_filter`; an invalid one
-/// prints a message and uses it too. An empty, blank or invalid `log_filter` prints a
-/// message and uses `info`. Color is on only when stderr is a terminal. Runs once, before any
-/// other output, and builds each filter once.
-fn init_logging(log_filter: &str) {
-    let filter = match rust_log_directive() {
-        Some(directive) => {
-            tracing_subscriber::EnvFilter::try_new(&directive).unwrap_or_else(|err| {
-                let fallback = config_filter(log_filter);
-                eprintln!("RUST_LOG={directive:?} is invalid ({err}); using \"{fallback}\"");
-                fallback
-            })
-        }
-        None => config_filter(log_filter),
-    };
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
-        .init();
-}
-
-fn rust_log_directive() -> Option<String> {
-    std::env::var("RUST_LOG")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-}
-
-fn config_filter(log_filter: &str) -> tracing_subscriber::EnvFilter {
-    let trimmed = log_filter.trim();
-    if trimmed.is_empty() {
-        eprintln!("log_filter is empty; using \"info\"");
-        return tracing_subscriber::EnvFilter::new("info");
-    }
-    tracing_subscriber::EnvFilter::try_new(trimmed).unwrap_or_else(|err| {
-        eprintln!("log_filter {trimmed:?} is invalid ({err}); using \"info\"");
-        tracing_subscriber::EnvFilter::new("info")
-    })
 }

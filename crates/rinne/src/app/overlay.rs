@@ -117,6 +117,10 @@ pub(super) fn paint<G: Game>(
     ctx: &mut Ctx,
     stepper: &mut FixedStepper,
 ) {
+    if ctx.debug_overlay {
+        ctx.debug_overlay = false;
+        ui.visible = true;
+    }
     if !ui.visible {
         crate::render::set_ui(&mut ctx.renderer, None);
         return;

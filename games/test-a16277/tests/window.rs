@@ -1,5 +1,7 @@
 #[path = "window/debug_smoke.rs"]
 mod debug_smoke;
+#[path = "window/level_smoke.rs"]
+mod level_smoke;
 #[path = "window/orbit_smoke.rs"]
 mod orbit_smoke;
 #[path = "window/overlay_smoke.rs"]
