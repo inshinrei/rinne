@@ -276,6 +276,39 @@ fn an_omitted_tag_defaults_and_bits_make_material_eq() {
 }
 
 #[test]
+fn a_nested_empty_repeat_stops_at_the_entity_budget() {
+    let nested = r#"Repeat(count: 2, step: (1.0, 0.0, 0.0), entry: Repeat(count: 4000000000, step: (1.0, 0.0, 0.0), entry: Group(name: "empty", offset: (0.0, 0.0, 0.0), entries: [])))"#;
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", nested),
+        LevelErrorKind::Budget,
+        "entries[0]",
+    );
+}
+
+#[test]
+fn a_plan_reserves_only_the_solids_it_adds() {
+    let desc = parse_level(&document(
+        "(0.0, 8.0, 0.0)",
+        "",
+        &box_at(
+            "(0.0, 0.0, 0.0)",
+            "(1.0, 1.0, 1.0)",
+            "(0.0, 0.0, 0.0)",
+            "grey",
+        ),
+    ))
+    .expect("parse");
+    let mut planned = crate::level::LevelPlan::default();
+    super::super::plan::fill(&mut planned, &desc, &MemBudgets::default(), 1_000, 0).expect("fill");
+    assert_eq!(planned.solids.len(), 1);
+    assert!(
+        planned.solids.capacity() < 64,
+        "{}",
+        planned.solids.capacity()
+    );
+}
+
+#[test]
 fn empty_repeats_and_stair_steps_stop_at_the_entity_budget() {
     let empty = r#"Repeat(count: 4000000000, step: (1.0, 0.0, 0.0), entry: Group(name: "empty", offset: (0.0, 0.0, 0.0), entries: []))"#;
     expect_kind(

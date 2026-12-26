@@ -19,7 +19,8 @@ pub enum Reloaded {
 }
 
 /// Watches one level file. Mtime is checked on every poll. Feature `dev` also
-/// accepts a notify event, including a write that keeps the same mtime.
+/// accepts a create, remove, rename, or data event for this file, including a
+/// write that keeps the same mtime. Access, metadata, and other files are ignored.
 pub struct LevelWatch {
     path: PathBuf,
     seen: Option<SystemTime>,
@@ -75,22 +76,33 @@ impl LevelWatch {
 
     #[cfg(feature = "dev")]
     fn drain_notify(&mut self) {
-        let hit = {
-            let Some(notify) = self.notify.as_mut() else {
-                return;
-            };
-            let mut hit = false;
-            loop {
-                match notify.rx.try_recv() {
-                    Ok(Ok(_)) => hit = true,
-                    Ok(Err(_)) => {}
-                    Err(_) => break,
-                }
-            }
-            hit
+        let LevelWatch {
+            path,
+            notify,
+            pending,
+            ..
+        } = self;
+        let Some(notify) = notify.as_mut() else {
+            return;
         };
+        let mut hit = false;
+        loop {
+            match notify.rx.try_recv() {
+                Ok(Ok(event))
+                    if event_changes_file(event.kind)
+                        && event
+                            .paths
+                            .iter()
+                            .any(|event_path| path_is_watched(path, event_path)) =>
+                {
+                    hit = true;
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
         if hit {
-            self.pending = true;
+            *pending = true;
         }
     }
 
@@ -117,6 +129,35 @@ fn start_notify(path: &Path) -> Option<NotifyWatch> {
         return None;
     }
     Some(NotifyWatch { rx, watcher })
+}
+
+#[cfg(feature = "dev")]
+fn event_changes_file(kind: notify::EventKind) -> bool {
+    !matches!(
+        kind,
+        notify::EventKind::Access(_)
+            | notify::EventKind::Modify(notify::event::ModifyKind::Metadata(_))
+    )
+}
+
+/// The watched file, including the destination of a rename onto that name.
+/// Parent paths are canonicalized only when the strings differ, so an empty
+/// poll does not allocate.
+#[cfg(feature = "dev")]
+fn path_is_watched(level: &Path, event_path: &Path) -> bool {
+    if level.file_name().is_none() || event_path.file_name() != level.file_name() {
+        return false;
+    }
+    let (Some(want), Some(got)) = (level.parent(), event_path.parent()) else {
+        return false;
+    };
+    if want == got {
+        return true;
+    }
+    match (std::fs::canonicalize(want), std::fs::canonicalize(got)) {
+        (Ok(want), Ok(got)) => want == got,
+        _ => false,
+    }
 }
 
 #[cfg(feature = "dev")]
@@ -263,6 +304,79 @@ mod tests {
         }
         assert!(found, "same-mtime write was ignored {}", path.display());
         assert!(watch.poll_reload().is_empty());
+    }
+
+    #[cfg(feature = "dev")]
+    #[test]
+    fn a_read_after_a_change_does_not_reload_again() {
+        let path = scratch("read");
+        std::fs::write(&path, "v1\n").unwrap();
+        let mut watch = LevelWatch::open(&path);
+        write_new(&path, "v2\n");
+        wait_for_ron(&mut watch, &path);
+        settle(&mut watch);
+        assert!(watch.poll_reload().is_empty());
+        let _bytes = std::fs::read(&path).unwrap();
+        assert_quiet(&mut watch);
+    }
+
+    #[cfg(feature = "dev")]
+    #[test]
+    fn a_sibling_write_does_not_reload() {
+        let path = scratch("sibling");
+        std::fs::write(&path, "v1\n").unwrap();
+        let mut watch = LevelWatch::open(&path);
+        assert!(watch.poll_reload().is_empty());
+        let sibling = path.with_file_name("other.ron");
+        std::fs::write(&sibling, "nope\n").unwrap();
+        assert_quiet(&mut watch);
+    }
+
+    #[cfg(feature = "dev")]
+    #[test]
+    fn an_atomic_rename_reports_when_the_mtime_is_restored() {
+        let path = scratch("rename");
+        std::fs::write(&path, "v1\n").unwrap();
+        let mut watch = LevelWatch::open(&path);
+        let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let temp = path.with_file_name("level.ron.tmp");
+        std::fs::write(&temp, "v2\n").unwrap();
+        std::fs::rename(&temp, &path).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(stamp).unwrap();
+        wait_for_ron(&mut watch, &path);
+        assert!(watch.poll_reload().is_empty());
+    }
+
+    #[cfg(feature = "dev")]
+    fn wait_for_ron(watch: &mut LevelWatch, path: &Path) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while std::time::Instant::now() < deadline {
+            if let [Reloaded::Ron(got)] = watch.poll_reload() {
+                assert_eq!(got, path);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("reload missed {}", path.display());
+    }
+
+    #[cfg(feature = "dev")]
+    fn settle(watch: &mut LevelWatch) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < deadline {
+            let _ = watch.poll_reload();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(feature = "dev")]
+    fn assert_quiet(watch: &mut LevelWatch) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while std::time::Instant::now() < deadline {
+            assert!(watch.poll_reload().is_empty());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     fn warn_lock() -> std::sync::MutexGuard<'static, ()> {

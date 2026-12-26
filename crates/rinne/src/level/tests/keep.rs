@@ -122,6 +122,29 @@ fn a_third_load_counts_entities_already_in_the_world() {
 }
 
 #[test]
+fn a_reload_fits_because_the_outgoing_level_is_subtracted() {
+    let budgets = MemBudgets {
+        max_entities: 3,
+        ..MemBudgets::default()
+    };
+    let mut stage = Stage::new();
+    let text = two_boxes();
+    let mut level = stage.load_with(&text, &budgets).expect("first");
+    assert_eq!(stage.world.ecs.len(), 3);
+    reload_level(
+        &text,
+        &budgets,
+        &mut stage.world,
+        &mut stage.physics,
+        &mut stage.cache,
+        &mut stage.host,
+        &mut level,
+    )
+    .expect("reload");
+    assert_eq!(stage.world.ecs.len(), 3);
+}
+
+#[test]
 fn smooth_stairs_rise_toward_positive_z() {
     let mut stage = Stage::new();
     let text = document(

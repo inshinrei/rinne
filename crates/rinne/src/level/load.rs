@@ -22,6 +22,7 @@ pub struct LevelHandle {
     pub sun: LevelSun,
 }
 
+/// Meshes and materials for one greybox level. A reload drops every material the new plan does not name.
 #[derive(Default)]
 pub struct GreyboxCache {
     cuboid: Option<Handle<MeshData>>,

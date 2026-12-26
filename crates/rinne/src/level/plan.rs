@@ -146,8 +146,8 @@ pub(crate) fn fill(
     plan.materials.clear();
     plan.solids.clear();
     plan.stairs.clear();
-    plan.solids
-        .reserve(count_to_len(usage.solids.saturating_sub(1)));
+    let fresh = usage.solids.saturating_sub(base_entities).saturating_sub(1);
+    plan.solids.reserve(count_to_len(fresh));
     let mut hulls = Hulls::new();
     for (index, entry) in desc.entries.iter().enumerate() {
         let path = format!("entries[{index}]");

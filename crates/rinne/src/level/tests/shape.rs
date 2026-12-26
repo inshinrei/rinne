@@ -153,6 +153,20 @@ fn smooth_stairs_are_one_wedge_over_the_bounds() {
 }
 
 #[test]
+fn smooth_stairs_keep_their_yaw_on_the_collider() {
+    let entries = r#"
+        Stairs(at: (0.0, 1.0, 0.0), steps: 4, step_h: 0.25, step_d: 0.5, width: 2.0, yaw_deg: 90.0, mat: "grey", smooth_collider: true),
+    "#;
+    let solid = &plan(entries).solids[0];
+    let yaw = Quat::from_rotation_y(90_f32.to_radians());
+    same_rot(solid.transform.rot, yaw);
+    same_rot(
+        solid.collider_pose.rot,
+        yaw * Quat::from_rotation_y(std::f32::consts::PI),
+    );
+}
+
+#[test]
 fn repeat_zero_expands_to_nothing() {
     let entries = r#"
         Repeat(count: 0, step: (1.0, 0.0, 0.0), entry: Box(at: (0.0, 0.0, 0.0), size: (0.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "missing")),
