@@ -475,4 +475,9 @@ impl LitGpu {
         self.gpu_meshes.remove(handle);
         let _ = self.meshes.remove(handle);
     }
+
+    pub(crate) fn drop_material(&mut self, handle: Handle<Material>) {
+        self.gpu_materials.remove(handle);
+        let _ = self.materials.remove(handle);
+    }
 }

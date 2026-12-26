@@ -12,13 +12,14 @@ use crate::world::{Children, Entity, GlobalTransform, Parent, Static, Transform,
 
 use super::desc::MaterialDesc;
 use super::error::LevelError;
-use super::plan::{self, LevelPlan, LevelSpawn, MeshKind, parse_level};
+use super::plan::{self, LevelPlan, LevelSpawn, LevelSun, MeshKind, parse_level};
 
 pub struct LevelHandle {
     pub root: Entity,
     pub colliders: Vec<ColliderId>,
     pub stair_meshes: Vec<Handle<MeshData>>,
     pub spawn: LevelSpawn,
+    pub sun: LevelSun,
 }
 
 #[derive(Default)]
@@ -44,6 +45,7 @@ pub trait GreyboxHost {
     fn upload(&mut self, mesh: MeshData) -> Result<Handle<MeshData>, Self::Error>;
     fn material(&mut self, material: Material) -> Result<Handle<Material>, Self::Error>;
     fn drop_mesh(&mut self, handle: Handle<MeshData>);
+    fn drop_material(&mut self, handle: Handle<Material>);
 }
 
 #[derive(Debug)]
@@ -75,6 +77,10 @@ impl GreyboxHost for Renderer {
     fn drop_mesh(&mut self, handle: Handle<MeshData>) {
         Renderer::drop_mesh(self, handle);
     }
+
+    fn drop_material(&mut self, handle: Handle<Material>) {
+        Renderer::drop_material(self, handle);
+    }
 }
 
 pub fn load_level<H: GreyboxHost>(
@@ -85,7 +91,8 @@ pub fn load_level<H: GreyboxHost>(
     cache: &mut GreyboxCache,
     host: &mut H,
 ) -> Result<LevelHandle, LoadError<H::Error>> {
-    let plan = owned_plan(cache, text, budgets)?;
+    let (entities, colliders) = occupancy(world, physics, None);
+    let plan = owned_plan(cache, text, budgets, entities, colliders)?;
     let built = match prepare(cache, host, &plan) {
         Ok(built) => built,
         Err(err) => {
@@ -119,7 +126,8 @@ pub fn reload_level<H: GreyboxHost>(
     host: &mut H,
     level: &mut LevelHandle,
 ) -> Result<(), LoadError<H::Error>> {
-    let plan = owned_plan(cache, text, budgets)?;
+    let (entities, colliders) = occupancy(world, physics, Some(level));
+    let plan = owned_plan(cache, text, budgets, entities, colliders)?;
     let built = match prepare(cache, host, &plan) {
         Ok(built) => built,
         Err(err) => {
@@ -128,6 +136,7 @@ pub fn reload_level<H: GreyboxHost>(
         }
     };
     unload_parts(world, physics, host, level);
+    evict_materials(cache, host, &plan);
     let colliders = std::mem::take(&mut level.colliders);
     *level = place(world, physics, cache, &plan, built, colliders);
     cache.scratch = plan;
@@ -138,6 +147,8 @@ fn owned_plan<E>(
     cache: &mut GreyboxCache,
     text: &str,
     budgets: &MemBudgets,
+    base_entities: u64,
+    base_colliders: u64,
 ) -> Result<LevelPlan, LoadError<E>> {
     let mut plan = std::mem::take(&mut cache.scratch);
     let desc = match parse_level(text) {
@@ -147,14 +158,13 @@ fn owned_plan<E>(
             return Err(LoadError::Level(err));
         }
     };
-    if let Err(err) = plan::fill(&mut plan, &desc, budgets) {
+    if let Err(err) = plan::fill(&mut plan, &desc, budgets, base_entities, base_colliders) {
         cache.scratch = plan;
         return Err(LoadError::Level(err));
     }
     Ok(plan)
 }
 
-#[cfg(test)]
 pub fn unload_level<H: GreyboxHost>(
     world: &mut World,
     physics: &mut PhysicsWorld,
@@ -331,6 +341,7 @@ fn place(
         colliders,
         stair_meshes: built.stairs,
         spawn: plan.spawn,
+        sun: plan.sun,
     }
 }
 
@@ -376,6 +387,37 @@ fn unload_parts<H: GreyboxHost>(
     }
     drop_meshes(host, std::mem::take(&mut level.stair_meshes));
     physics.update_queries();
+}
+
+fn occupancy(world: &World, physics: &PhysicsWorld, level: Option<&LevelHandle>) -> (u64, u64) {
+    let mut entities = world.ecs.len() as u64;
+    let mut colliders = physics.live_colliders() as u64;
+    if let Some(level) = level {
+        entities = entities.saturating_sub(level_entities(world, level));
+        colliders = colliders.saturating_sub(level.colliders.len() as u64);
+    }
+    (entities, colliders)
+}
+
+fn level_entities(world: &World, level: &LevelHandle) -> u64 {
+    let children = world
+        .ecs
+        .get::<&Children>(level.root)
+        .map(|kids| kids.0.len())
+        .unwrap_or(0);
+    1 + children as u64
+}
+
+fn evict_materials<H: GreyboxHost>(cache: &mut GreyboxCache, host: &mut H, plan: &LevelPlan) {
+    let mut kept = Vec::with_capacity(plan.materials.len());
+    for (desc, handle) in cache.materials.drain(..) {
+        if plan.materials.contains(&desc) {
+            kept.push((desc, handle));
+        } else {
+            host.drop_material(handle);
+        }
+    }
+    cache.materials = kept;
 }
 
 fn drop_meshes<H: GreyboxHost>(host: &mut H, meshes: Vec<Handle<MeshData>>) {

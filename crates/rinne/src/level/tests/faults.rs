@@ -102,6 +102,25 @@ fn spawn_on_a_box_face_is_allowed_and_the_interior_is_not() {
     assert!(plan_at("(0.0, 1.0, 0.0)", &turned).is_ok());
     let ramp = r#"Ramp(at: (0.0, 0.0, 0.0), size: (2.0, 2.0, 2.0), yaw_deg: 0.0, mat: "grey")"#;
     assert!(plan_at("(0.0, 0.0, 0.0)", ramp).is_ok());
+    expect_kind(
+        plan_at("(0.0, -0.5, 0.0)", ramp),
+        LevelErrorKind::Spawn,
+        "spawn",
+    );
+    let cylinder = r#"Cylinder(at: (0.0, 1.0, 0.0), r: 1.0, h: 2.0, mat: "grey")"#;
+    assert!(plan_at("(0.0, 2.0, 0.0)", cylinder).is_ok());
+    expect_kind(
+        plan_at("(0.0, 1.0, 0.0)", cylinder),
+        LevelErrorKind::Spawn,
+        "spawn",
+    );
+    let stairs = r#"Stairs(at: (0.0, 0.0, 0.0), steps: 4, step_h: 0.25, step_d: 0.5, width: 2.0, yaw_deg: 0.0, mat: "grey", smooth_collider: false)"#;
+    assert!(plan_at("(0.0, -0.25, -0.75)", stairs).is_ok());
+    expect_kind(
+        plan_at("(0.0, -0.375, -0.75)", stairs),
+        LevelErrorKind::Spawn,
+        "spawn",
+    );
 }
 
 #[test]
@@ -254,4 +273,67 @@ fn an_omitted_tag_defaults_and_bits_make_material_eq() {
     };
     assert_eq!(nan, nan);
     assert_ne!(nan, MaterialDesc { grid: true, ..nan });
+}
+
+#[test]
+fn empty_repeats_and_stair_steps_stop_at_the_entity_budget() {
+    let empty = r#"Repeat(count: 4000000000, step: (1.0, 0.0, 0.0), entry: Group(name: "empty", offset: (0.0, 0.0, 0.0), entries: []))"#;
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", empty),
+        LevelErrorKind::Budget,
+        "entries[0]",
+    );
+    let stairs = r#"Stairs(at: (0.0, 0.0, 0.0), steps: 4000000000, step_h: 0.2, step_d: 0.3, width: 1.0, yaw_deg: 0.0, mat: "grey", smooth_collider: true)"#;
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", stairs),
+        LevelErrorKind::Budget,
+        "entries[0]",
+    );
+}
+
+#[test]
+fn a_degenerate_hull_is_a_range_error() {
+    let tiny = r#"Cylinder(at: (0.0, 1.0, 0.0), r: 1.0e-20, h: 1.0, mat: "grey")"#;
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", tiny),
+        LevelErrorKind::Range,
+        "entries[0]",
+    );
+    let huge = r#"Ramp(at: (0.0, 0.0, 0.0), size: (3.0e38, 1.0, 1.0), yaw_deg: 0.0, mat: "grey")"#;
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", huge),
+        LevelErrorKind::Range,
+        "entries[0]",
+    );
+    let wide = r#"Cylinder(at: (0.0, 1.0, 0.0), r: 3.0e38, h: 1.0, mat: "grey")"#;
+    expect_kind(
+        plan_at("(0.0, 8.0, 0.0)", wide),
+        LevelErrorKind::Range,
+        "entries[0]",
+    );
+}
+
+#[test]
+fn sun_material_and_spawn_yaw_must_be_finite() {
+    let mut desc = parse_level(&document("(0.0, 8.0, 0.0)", "", "")).unwrap();
+    desc.sun.intensity = f32::NAN;
+    expect_kind(
+        plan_level(&desc, &MemBudgets::default()),
+        LevelErrorKind::Range,
+        "sun",
+    );
+    desc = parse_level(&document("(0.0, 8.0, 0.0)", "", "")).unwrap();
+    desc.spawn.yaw_deg = f32::NAN;
+    expect_kind(
+        plan_level(&desc, &MemBudgets::default()),
+        LevelErrorKind::Range,
+        "spawn",
+    );
+    desc = parse_level(&document("(0.0, 8.0, 0.0)", "", "")).unwrap();
+    desc.materials.get_mut("grey").unwrap().base_color[0] = f32::NAN;
+    expect_kind(
+        plan_level(&desc, &MemBudgets::default()),
+        LevelErrorKind::Range,
+        "grey",
+    );
 }

@@ -72,6 +72,7 @@ pub struct StairSpec {
 struct Usage {
     solids: u64,
     colliders: u64,
+    steps: u64,
 }
 
 pub fn parse_level(text: &str) -> Result<LevelDesc, LevelError> {
@@ -111,7 +112,7 @@ impl Default for LevelPlan {
 
 pub fn plan_level(desc: &LevelDesc, budgets: &MemBudgets) -> Result<LevelPlan, LevelError> {
     let mut plan = LevelPlan::default();
-    fill(&mut plan, desc, budgets)?;
+    fill(&mut plan, desc, budgets, 0, 0)?;
     Ok(plan)
 }
 
@@ -119,13 +120,27 @@ pub(crate) fn fill(
     plan: &mut LevelPlan,
     desc: &LevelDesc,
     budgets: &MemBudgets,
+    base_entities: u64,
+    base_colliders: u64,
 ) -> Result<(), LevelError> {
     version_of(desc.version)?;
+    finite_header(desc)?;
     let spawn_pos = vec3(desc.spawn.pos);
     let mut usage = Usage {
-        solids: 1,
-        colliders: 0,
+        solids: base_entities.saturating_add(1),
+        colliders: base_colliders,
+        steps: 0,
     };
+    if usage.solids > u64::from(budgets.max_entities) {
+        return Err(LevelError::new("level", LevelErrorKind::Budget, "entities"));
+    }
+    if usage.colliders > u64::from(budgets.max_colliders) {
+        return Err(LevelError::new(
+            "level",
+            LevelErrorKind::Budget,
+            "colliders",
+        ));
+    }
     charge(&desc.entries, &mut usage, budgets)?;
     plan.zones.clear();
     plan.materials.clear();
@@ -153,11 +168,15 @@ pub(crate) fn fill(
             "position is non-finite",
         ));
     }
-    if plan.solids.iter().any(|solid| open_box(solid, spawn_pos)) {
+    if plan
+        .solids
+        .iter()
+        .any(|solid| blocks_spawn(solid, spawn_pos))
+    {
         return Err(LevelError::new(
             "spawn",
             LevelErrorKind::Spawn,
-            "position is inside a box",
+            "position is inside a solid",
         ));
     }
     plan.spawn = LevelSpawn {
@@ -198,18 +217,21 @@ fn charge_entry(
             Ok(())
         }
         Entry::Repeat { count, entry, .. } => {
-            let (solids, colliders) = weight(entry);
+            let (solids, colliders, steps) = weight(entry);
+            let copies = u64::from(*count);
+            // An empty child still walks `count` times in `place`.
             admit(
                 path,
                 usage,
-                solids.saturating_mul(u64::from(*count)),
-                colliders.saturating_mul(u64::from(*count)),
+                solids.max(1).saturating_mul(copies),
+                colliders.saturating_mul(copies),
+                steps.saturating_mul(copies),
                 budgets,
             )
         }
         other => {
-            let (solids, colliders) = weight(other);
-            admit(path, usage, solids, colliders, budgets)
+            let (solids, colliders, steps) = weight(other);
+            admit(path, usage, solids, colliders, steps, budgets)
         }
     }
 }
@@ -219,59 +241,147 @@ fn admit(
     usage: &mut Usage,
     solids: u64,
     colliders: u64,
+    steps: u64,
     budgets: &MemBudgets,
 ) -> Result<(), LevelError> {
     let next_solids = usage.solids.saturating_add(solids);
     let next_colliders = usage.colliders.saturating_add(colliders);
+    let next_steps = usage.steps.saturating_add(steps);
     if next_solids > u64::from(budgets.max_entities) {
         return Err(LevelError::new(path, LevelErrorKind::Budget, "entities"));
     }
     if next_colliders > u64::from(budgets.max_colliders) {
         return Err(LevelError::new(path, LevelErrorKind::Budget, "colliders"));
     }
+    if next_steps > u64::from(budgets.max_entities) {
+        return Err(LevelError::new(path, LevelErrorKind::Budget, "stairs"));
+    }
     usage.solids = next_solids;
     usage.colliders = next_colliders;
+    usage.steps = next_steps;
     Ok(())
 }
 
-fn weight(entry: &Entry) -> (u64, u64) {
+fn weight(entry: &Entry) -> (u64, u64, u64) {
     match entry {
         Entry::Repeat { count, entry, .. } => {
-            let (solids, colliders) = weight(entry);
+            let (solids, colliders, steps) = weight(entry);
+            let copies = u64::from(*count);
             (
-                solids.saturating_mul(u64::from(*count)),
-                colliders.saturating_mul(u64::from(*count)),
+                solids.max(1).saturating_mul(copies),
+                colliders.saturating_mul(copies),
+                steps.saturating_mul(copies),
             )
         }
-        Entry::Group { entries, .. } => entries.iter().fold((0, 0), |sum, entry| {
+        Entry::Group { entries, .. } => entries.iter().fold((0, 0, 0), |sum, entry| {
             let add = weight(entry);
-            (sum.0.saturating_add(add.0), sum.1.saturating_add(add.1))
+            (
+                sum.0.saturating_add(add.0),
+                sum.1.saturating_add(add.1),
+                sum.2.saturating_add(add.2),
+            )
         }),
         Entry::Stairs {
             steps,
             smooth_collider,
             ..
         } => {
-            let colliders = if *smooth_collider {
-                1
-            } else {
-                u64::from(*steps)
-            };
-            (1, colliders)
+            let steps = u64::from(*steps);
+            let colliders = if *smooth_collider { 1 } else { steps };
+            (1, colliders, steps)
         }
-        _ => (1, 1),
+        _ => (1, 1, 0),
     }
 }
 
-fn open_box(solid: &Solid, spawn: Vec3) -> bool {
-    if !matches!(solid.kind, MeshKind::Cuboid) {
-        return false;
+fn blocks_spawn(solid: &Solid, spawn: Vec3) -> bool {
+    body_blocks(solid.kind, &solid.shape, &solid.collider_pose, spawn)
+        || solid
+            .extra
+            .iter()
+            .any(|(pose, shape)| body_blocks(solid.kind, shape, pose, spawn))
+}
+
+fn body_blocks(kind: MeshKind, shape: &ColliderShape, pose: &Transform, spawn: Vec3) -> bool {
+    match shape {
+        ColliderShape::Cuboid { half } => cuboid_blocks(*half, pose, spawn),
+        ColliderShape::ConvexHull(_) => match kind {
+            MeshKind::Cylinder => cylinder_blocks(pose, spawn),
+            MeshKind::Wedge | MeshKind::Stairs(_) => wedge_blocks(pose, spawn),
+            MeshKind::Cuboid => false,
+        },
+        _ => false,
     }
-    let half = solid.transform.scale * 0.5;
-    let local = solid.transform.rot.inverse() * (spawn - solid.transform.pos);
+}
+
+fn cuboid_blocks(half: Vec3, pose: &Transform, spawn: Vec3) -> bool {
+    let half = half * pose.scale.abs();
+    let local = pose.rot.inverse() * (spawn - pose.pos);
     // Inverse rotation can put a face point a ulp inside the slab.
     let skin = 1.0e-4;
     local.x.abs() + skin < half.x && local.y.abs() + skin < half.y && local.z.abs() + skin < half.z
+}
+
+fn wedge_blocks(pose: &Transform, spawn: Vec3) -> bool {
+    let n = unit_point(pose, spawn);
+    let skin = 1.0e-4;
+    n.x.abs() + skin < 0.5 && n.z.abs() + skin < 0.5 && n.y + skin < -n.z && n.y > -0.5 + skin
+}
+
+fn cylinder_blocks(pose: &Transform, spawn: Vec3) -> bool {
+    let n = unit_point(pose, spawn);
+    let skin = 1.0e-4;
+    n.x.hypot(n.z) + skin < 0.5 && n.y.abs() + skin < 0.5
+}
+
+fn unit_point(pose: &Transform, spawn: Vec3) -> Vec3 {
+    let local = pose.rot.inverse() * (spawn - pose.pos);
+    local / pose.scale
+}
+
+fn finite_header(desc: &LevelDesc) -> Result<(), LevelError> {
+    if !desc.spawn.yaw_deg.is_finite() {
+        return Err(LevelError::new(
+            "spawn",
+            LevelErrorKind::Range,
+            "yaw must be finite",
+        ));
+    }
+    if !vec3(desc.sun.dir).is_finite() {
+        return Err(LevelError::new(
+            "sun",
+            LevelErrorKind::Range,
+            "direction must be finite",
+        ));
+    }
+    if !vec3(desc.sun.color).is_finite() {
+        return Err(LevelError::new(
+            "sun",
+            LevelErrorKind::Range,
+            "color must be finite",
+        ));
+    }
+    if !desc.sun.intensity.is_finite() {
+        return Err(LevelError::new(
+            "sun",
+            LevelErrorKind::Range,
+            "intensity must be finite",
+        ));
+    }
+    for (name, material) in &desc.materials {
+        if material
+            .base_color
+            .iter()
+            .any(|channel| !channel.is_finite())
+        {
+            return Err(LevelError::new(
+                name,
+                LevelErrorKind::Range,
+                "color must be finite",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn zone(desc: &ZoneDesc) -> Zone {

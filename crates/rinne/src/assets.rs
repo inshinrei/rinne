@@ -18,11 +18,13 @@ pub enum Reloaded {
     Ron(PathBuf),
 }
 
-/// Watches one level file. Mtime is checked on every poll. `notify` is added with feature `dev`.
+/// Watches one level file. Mtime is checked on every poll. Feature `dev` also
+/// accepts a notify event, including a write that keeps the same mtime.
 pub struct LevelWatch {
     path: PathBuf,
     seen: Option<SystemTime>,
     warned: bool,
+    pending: bool,
     out: Vec<Reloaded>,
     #[cfg(feature = "dev")]
     notify: Option<NotifyWatch>,
@@ -31,7 +33,6 @@ pub struct LevelWatch {
 #[cfg(feature = "dev")]
 struct NotifyWatch {
     rx: std::sync::mpsc::Receiver<Result<notify::Event, notify::Error>>,
-    inbox: Vec<notify::Event>,
     /// Dropping the watcher stops its thread.
     #[allow(dead_code)]
     watcher: notify::RecommendedWatcher,
@@ -42,6 +43,7 @@ impl LevelWatch {
         Self {
             seen: file_mtime(path),
             warned: false,
+            pending: false,
             path: path.to_path_buf(),
             out: Vec::with_capacity(1),
             #[cfg(feature = "dev")]
@@ -51,7 +53,6 @@ impl LevelWatch {
 
     /// One changed mtime yields one [`Reloaded::Ron`]. An unchanged poll allocates nothing.
     pub fn poll_reload(&mut self) -> &[Reloaded] {
-        // Notify is drained here. A new mtime is the change, so both signals return one path.
         self.drain_notify();
         let Some(mtime) = file_mtime(&self.path) else {
             if !self.warned {
@@ -61,9 +62,10 @@ impl LevelWatch {
             return &[];
         };
         self.warned = false;
-        if self.seen == Some(mtime) {
+        if self.seen == Some(mtime) && !self.pending {
             return &[];
         }
+        self.pending = false;
         self.seen = Some(mtime);
         if self.out.is_empty() {
             self.out.push(Reloaded::Ron(self.path.clone()));
@@ -73,22 +75,23 @@ impl LevelWatch {
 
     #[cfg(feature = "dev")]
     fn drain_notify(&mut self) {
-        let Some(notify) = self.notify.as_mut() else {
-            return;
-        };
-        loop {
-            match notify.rx.try_recv() {
-                Ok(Ok(event)) => {
-                    if notify.inbox.len() == notify.inbox.capacity() {
-                        notify.inbox.clear();
-                    }
-                    notify.inbox.push(event);
+        let hit = {
+            let Some(notify) = self.notify.as_mut() else {
+                return;
+            };
+            let mut hit = false;
+            loop {
+                match notify.rx.try_recv() {
+                    Ok(Ok(_)) => hit = true,
+                    Ok(Err(_)) => {}
+                    Err(_) => break,
                 }
-                Ok(Err(_)) => {}
-                Err(_) => break,
             }
+            hit
+        };
+        if hit {
+            self.pending = true;
         }
-        notify.inbox.clear();
     }
 
     #[cfg(not(feature = "dev"))]
@@ -113,11 +116,7 @@ fn start_notify(path: &Path) -> Option<NotifyWatch> {
         tracing::warn!("{err}");
         return None;
     }
-    Some(NotifyWatch {
-        rx,
-        inbox: Vec::with_capacity(8),
-        watcher,
-    })
+    Some(NotifyWatch { rx, watcher })
 }
 
 #[cfg(feature = "dev")]
@@ -239,6 +238,30 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(found, "notify poll missed {}", path.display());
+        assert!(watch.poll_reload().is_empty());
+    }
+
+    #[cfg(feature = "dev")]
+    #[test]
+    fn notify_reports_a_write_that_keeps_the_mtime() {
+        let path = scratch("stamp");
+        std::fs::write(&path, "v1\n").unwrap();
+        let mut watch = LevelWatch::open(&path);
+        let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::fs::write(&path, "v2\n").unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(stamp).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let mut found = false;
+        while std::time::Instant::now() < deadline {
+            if let [Reloaded::Ron(got)] = watch.poll_reload() {
+                assert_eq!(got, &path);
+                found = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(found, "same-mtime write was ignored {}", path.display());
         assert!(watch.poll_reload().is_empty());
     }
 

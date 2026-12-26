@@ -54,6 +54,20 @@ pub(crate) fn query_shape(shape: QueryShape) -> StackShape {
     }
 }
 
+pub(crate) fn convex_hull_ok(points: &[Vec3], pose: Affine3A) -> bool {
+    if points.len() < 4 {
+        return false;
+    }
+    let verts = bake(points, pose);
+    if verts
+        .iter()
+        .any(|point| !point.x.is_finite() || !point.y.is_finite() || !point.z.is_finite())
+    {
+        return false;
+    }
+    ColliderBuilder::convex_hull(&verts).is_some()
+}
+
 pub(crate) fn collider(shape: ColliderShape, pose: Affine3A, sensor: bool) -> Collider {
     let (scale, rot, pos) = pose.to_scale_rotation_translation();
     let rigid = pose_from(pos, rot);

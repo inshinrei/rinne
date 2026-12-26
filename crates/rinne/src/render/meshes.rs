@@ -12,4 +12,8 @@ impl Renderer {
     pub fn drop_mesh(&mut self, handle: Handle<MeshData>) {
         self.lit.drop_mesh(handle);
     }
+
+    pub fn drop_material(&mut self, handle: Handle<Material>) {
+        self.lit.drop_material(handle);
+    }
 }

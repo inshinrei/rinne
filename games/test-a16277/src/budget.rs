@@ -19,6 +19,9 @@ pub(super) fn frame(game: &mut TestGame, ctx: &mut rinne::Ctx) {
     game.ours_floor = game.ours_floor.min(ours);
     game.ui_floor = game.ui_floor.min(ui);
     game.audio_floor = game.audio_floor.min(audio);
+    game.ours_spikes = game.ours_spikes.saturating_add(u32::from(ours > 0));
+    game.ui_spikes = game.ui_spikes.saturating_add(u32::from(ui > 0));
+    game.audio_spikes = game.audio_spikes.saturating_add(u32::from(audio > 0));
     if game.frames + 1 < WARMUP + SAMPLES {
         ctx.window.request_redraw();
         return;
@@ -26,5 +29,8 @@ pub(super) fn frame(game: &mut TestGame, ctx: &mut rinne::Ctx) {
     tracing::info!("frame_allocs_ours {}", game.ours_floor);
     tracing::info!("frame_allocs_ui {}", game.ui_floor);
     tracing::info!("frame_allocs_audio {}", game.audio_floor);
+    tracing::info!("frame_spikes_ours {}", game.ours_spikes);
+    tracing::info!("frame_spikes_ui {}", game.ui_spikes);
+    tracing::info!("frame_spikes_audio {}", game.audio_spikes);
     ctx.request_close();
 }

@@ -144,6 +144,11 @@ fn smooth_stairs_are_one_wedge_over_the_bounds() {
     near(solid.transform.scale, Vec3::ONE);
     near(solid.collider_pose.scale, Vec3::new(2.0, 1.0, 2.0));
     near(solid.collider_pose.pos, solid.transform.pos);
+    same_rot(
+        solid.collider_pose.rot,
+        Quat::from_rotation_y(std::f32::consts::PI),
+    );
+    same_rot(solid.transform.rot, Quat::IDENTITY);
     assert!(matches!(solid.shape, ColliderShape::ConvexHull(_)));
 }
 

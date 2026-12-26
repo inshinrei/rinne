@@ -1,14 +1,10 @@
 use std::path::PathBuf;
-use std::time::SystemTime;
 
-use glam::Vec3;
-use rinne::level::{GreyboxCache, LevelHandle, LoadError, load_level, parse_level, reload_level};
+use rinne::level::{GreyboxCache, LevelHandle, LoadError, load_level, reload_level};
 use rinne::render::RenderError;
 
 pub(super) struct Session {
     path: Option<PathBuf>,
-    seen: Option<SystemTime>,
-    failed: Option<SystemTime>,
     cache: GreyboxCache,
     level: Option<LevelHandle>,
     error: Option<String>,
@@ -19,8 +15,6 @@ impl Session {
     pub(super) fn new() -> Self {
         Self {
             path: None,
-            seen: None,
-            failed: None,
             cache: GreyboxCache::default(),
             level: None,
             error: None,
@@ -32,9 +26,7 @@ impl Session {
         let Some(path) = chosen_path() else {
             return Ok(());
         };
-        let text = std::fs::read_to_string(&path)
-            .map_err(|err| rinne::RinneError::Level(format!("{}: {err}", path.display())))?;
-        self.install(ctx, path, &text)
+        self.install(ctx, path)
     }
 
     pub(super) fn poll(&mut self, ctx: &mut rinne::Ctx) {
@@ -51,18 +43,15 @@ impl Session {
         rinne::level::show_error(egui, self.error.as_deref());
     }
 
-    fn install(
-        &mut self,
-        ctx: &mut rinne::Ctx,
-        path: PathBuf,
-        text: &str,
-    ) -> Result<(), rinne::RinneError> {
-        let handle = load_new(ctx, &mut self.cache, text)?;
-        apply_sun(ctx, text);
-        self.seen = file_mtime(&path);
-        self.watch = Some(rinne::assets::LevelWatch::open(&path));
+    fn install(&mut self, ctx: &mut rinne::Ctx, path: PathBuf) -> Result<(), rinne::RinneError> {
+        // Open before the read so a save during load stays newer than the baseline.
+        let watch = rinne::assets::LevelWatch::open(&path);
+        let text = std::fs::read_to_string(&path)
+            .map_err(|err| rinne::RinneError::Level(format!("{}: {err}", path.display())))?;
+        let handle = load_new(ctx, &mut self.cache, &text)?;
+        apply_sun(ctx, &handle);
+        self.watch = Some(watch);
         self.path = Some(path);
-        self.failed = None;
         self.error = None;
         log_count(ctx, &handle);
         self.level = Some(handle);
@@ -73,33 +62,26 @@ impl Session {
         let Some(path) = self.path.clone() else {
             return;
         };
-        let mtime = file_mtime(&path);
-        if already_handled(self.seen, self.failed, mtime) {
-            return;
-        }
         match std::fs::read_to_string(&path) {
-            Ok(text) => self.swap(ctx, &text, mtime),
-            Err(err) => self.note_failure(ctx, mtime, err.to_string()),
+            Ok(text) => self.swap(ctx, &text),
+            Err(err) => self.note_failure(ctx, err.to_string()),
         }
     }
 
-    fn swap(&mut self, ctx: &mut rinne::Ctx, text: &str, mtime: Option<SystemTime>) {
+    fn swap(&mut self, ctx: &mut rinne::Ctx, text: &str) {
         match reload_into(ctx, &mut self.cache, self.level.as_mut(), text) {
             Ok(()) => {
-                self.seen = mtime;
-                self.failed = None;
                 self.error = None;
-                apply_sun(ctx, text);
                 if let Some(level) = self.level.as_ref() {
+                    apply_sun(ctx, level);
                     log_count(ctx, level);
                 }
             }
-            Err(message) => self.note_failure(ctx, mtime, message),
+            Err(message) => self.note_failure(ctx, message),
         }
     }
 
-    fn note_failure(&mut self, ctx: &mut rinne::Ctx, mtime: Option<SystemTime>, message: String) {
-        self.failed = mtime;
+    fn note_failure(&mut self, ctx: &mut rinne::Ctx, message: String) {
         tracing::info!("level_error {message}");
         self.error = Some(message);
         ctx.show_debug_overlay();
@@ -160,13 +142,10 @@ fn boot_fault(err: LoadError<RenderError>) -> rinne::RinneError {
     }
 }
 
-fn apply_sun(ctx: &mut rinne::Ctx, text: &str) {
-    let Ok(desc) = parse_level(text) else {
-        return;
-    };
-    ctx.render_api.sun.dir = Vec3::from(desc.sun.dir);
-    ctx.render_api.sun.color = Vec3::from(desc.sun.color);
-    ctx.render_api.sun.intensity = desc.sun.intensity;
+fn apply_sun(ctx: &mut rinne::Ctx, level: &LevelHandle) {
+    ctx.render_api.sun.dir = level.sun.dir;
+    ctx.render_api.sun.color = level.sun.color;
+    ctx.render_api.sun.intensity = level.sun.intensity;
 }
 
 fn log_count(ctx: &rinne::Ctx, level: &LevelHandle) {
@@ -176,17 +155,6 @@ fn log_count(ctx: &rinne::Ctx, level: &LevelHandle) {
     };
     let count = 1 + children;
     tracing::info!("level_entities {count}");
-}
-
-fn already_handled(
-    seen: Option<SystemTime>,
-    failed: Option<SystemTime>,
-    mtime: Option<SystemTime>,
-) -> bool {
-    let Some(mtime) = mtime else {
-        return false;
-    };
-    seen == Some(mtime) || failed == Some(mtime)
 }
 
 fn chosen_path() -> Option<PathBuf> {
@@ -200,10 +168,6 @@ fn chosen_path() -> Option<PathBuf> {
         "/assets/levels/range.ron"
     ));
     path.is_file().then_some(path)
-}
-
-fn file_mtime(path: &std::path::Path) -> Option<SystemTime> {
-    std::fs::metadata(path).ok()?.modified().ok()
 }
 
 #[cfg(test)]

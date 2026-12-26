@@ -7,7 +7,7 @@ mod shade;
 use super::super::{DrawItem, GpuFactory, ModelRows, NO_SKIN, RenderFrame, model_rows};
 use super::{FrameRing, LitGpu};
 use crate::mem::Handle;
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec3, Vec4};
 use pixels::{near, render_pixels};
 use shade::{cofactor_times, shade_srgb};
 
@@ -26,6 +26,28 @@ fn headless() -> (wgpu::Device, wgpu::Queue, GpuFactory) {
 fn new_gpu(factory: &mut GpuFactory, device: &wgpu::Device) -> LitGpu {
     LitGpu::new(factory, device, wgpu::TextureFormat::Rgba8UnormSrgb, 64)
         .unwrap_or_else(|err| panic!("{err}"))
+}
+
+#[test]
+fn drop_mesh_and_material_forget_the_uploaded_slots() {
+    let (device, queue, mut factory) = headless();
+    let mut gpu = new_gpu(&mut factory, &device);
+    let mesh = crate::render::primitives::cuboid(Vec3::ONE);
+    let mesh_handle = gpu
+        .upload_mesh(&mut factory, &device, &queue, mesh)
+        .expect("mesh");
+    let material = crate::render::Material {
+        base_color: Vec4::ONE,
+        unlit: false,
+        grid: None,
+    };
+    let material_handle = gpu.add_material(&mut factory, &device, &queue, material);
+    gpu.drop_mesh(mesh_handle);
+    gpu.drop_material(material_handle);
+    assert!(gpu.meshes.get(mesh_handle).is_none());
+    assert!(gpu.gpu_meshes.get(mesh_handle).is_none());
+    assert!(gpu.materials.get(material_handle).is_none());
+    assert!(gpu.gpu_materials.get(material_handle).is_none());
 }
 
 fn install_cube(

@@ -24,7 +24,7 @@ R-033 moves `step_frame` to `app/phases.rs` and wraps the phases that already ru
 
 R-034 calls `Diagnostics::latch` at the start of the first `frame.diag`, after `record_frame`. Each tick is bracketed, and `TickAllocs` is the allocs during those ticks. After the draw, `frame.diag` also records arena high water, draw calls, instances, and ring percent. `Window::request_redraw` stores a flag. `about_to_wait` presents when that flag is set, because a winit redraw request allocates on macOS. It then polls while another redraw is already pending and waits otherwise. A `RedrawRequested` event reaches egui once, from `present_frame`. Desktop `modules/app.md` matched before this paragraph. Desktop was not edited.
 
-R-041 adds `physics: PhysicsWorld` on `Ctx`, created with `PhysicsWorld::with_capacity` beside the world. `RinneError::Level` carries the message and has no source. `show_debug_overlay` makes the next paint show the overlay. `PanelFlags::LEVEL` stays off. The test game owns the level session and calls `poll_reload` from `Game::update`. Desktop `modules/app.md` matched before this paragraph. Desktop was not edited.
+R-041 adds `physics: PhysicsWorld` on `Ctx`, created with `PhysicsWorld::with_capacity` beside the world. `RinneError::Level` carries the message and has no source. `show_debug_overlay` makes the next paint show the overlay. `PanelFlags::LEVEL` stays off. The test game owns the level session and calls `poll_reload` from `Game::update`. The session opens the watch before the read. A watcher report always attempts a reload. The sun copied onto the renderer is the sun stored on the level handle. Desktop `modules/app.md` matched before this paragraph. Desktop was not edited.
 
 ## Types
 ```rust

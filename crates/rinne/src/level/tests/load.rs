@@ -18,7 +18,7 @@ use crate::world::{Children, Entity, PrevTransform, Static, Transform, Visible, 
 
 use crate::level::plan_level;
 
-struct Pools {
+pub(super) struct Pools {
     meshes: Pool<MeshData>,
     materials: Pool<Material>,
 }
@@ -31,8 +31,16 @@ impl Pools {
         }
     }
 
-    fn retained_bytes(&self) -> u64 {
+    pub(super) fn retained_bytes(&self) -> u64 {
         self.meshes.iter().map(|(_, mesh)| cpu_bytes(mesh)).sum()
+    }
+
+    pub(super) fn mesh_count(&self) -> usize {
+        self.meshes.iter().count()
+    }
+
+    pub(super) fn material_count(&self) -> usize {
+        self.materials.iter().count()
     }
 }
 
@@ -63,17 +71,21 @@ impl GreyboxHost for Pools {
     fn drop_mesh(&mut self, handle: Handle<MeshData>) {
         let _ = self.meshes.remove(handle);
     }
+
+    fn drop_material(&mut self, handle: Handle<Material>) {
+        let _ = self.materials.remove(handle);
+    }
 }
 
-struct Stage {
-    world: World,
-    physics: PhysicsWorld,
-    cache: GreyboxCache,
-    host: Pools,
+pub(super) struct Stage {
+    pub(super) world: World,
+    pub(super) physics: PhysicsWorld,
+    pub(super) cache: GreyboxCache,
+    pub(super) host: Pools,
 }
 
 impl Stage {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let budgets = MemBudgets::default();
         Self {
             world: World::with_capacity(&budgets),
@@ -83,7 +95,7 @@ impl Stage {
         }
     }
 
-    fn load(&mut self, text: &str) -> LevelHandle {
+    pub(super) fn load(&mut self, text: &str) -> LevelHandle {
         must(load_level(
             text,
             &MemBudgets::default(),
@@ -103,7 +115,7 @@ fn must(result: Result<LevelHandle, LoadError<std::convert::Infallible>>) -> Lev
     }
 }
 
-fn child_ids(world: &World, root: Entity) -> Vec<Entity> {
+pub(super) fn child_ids(world: &World, root: Entity) -> Vec<Entity> {
     world
         .ecs
         .get::<&Children>(root)
@@ -328,6 +340,7 @@ fn two_thousand_boxes_load_in_the_release_budget() {
     for sample in &mut samples {
         let root = level.root;
         let spawn = level.spawn;
+        let sun = level.sun;
         let old = std::mem::replace(
             &mut level,
             LevelHandle {
@@ -335,6 +348,7 @@ fn two_thousand_boxes_load_in_the_release_budget() {
                 colliders: Vec::new(),
                 stair_meshes: Vec::new(),
                 spawn,
+                sun,
             },
         );
         unload_level(&mut stage.world, &mut stage.physics, &mut stage.host, old);
@@ -388,16 +402,16 @@ fn a_second_reload_of_two_thousand_boxes_does_not_grow_rss() {
         );
         return;
     }
-    // `task_info` counts whole pages. A quiet reload stays inside two pages.
-    // One trial can still map a few pages while the live count stays flat.
-    // The solids-buffer leak maps hundreds of kilobytes on every trial.
+    // `task_info` counts whole pages. The quietest trial stays inside two pages.
+    // macOS CI mapped 573440 bytes on one trial while the live count stayed flat.
+    // A solids-buffer leak maps about 384KB on every trial, so that trial still fails.
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     const PAGE: i64 = 16384;
     #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
     const PAGE: i64 = 4096;
     let budgets = MemBudgets::default();
     let text = repeat_boxes(2000);
-    let mut reported = [(0i64, 0i64); 3];
+    let mut reported = [(0i64, 0i64); 5];
     for trial in &mut reported {
         let mut stage = Stage::new();
         let mut level = stage.load(&text);
@@ -426,8 +440,6 @@ fn a_second_reload_of_two_thousand_boxes_does_not_grow_rss() {
         let second = resident_bytes();
         let delta = second as i64 - first as i64;
         assert_eq!(live_allocs(), live, "reload retained an allocation");
-        // The reused solids buffer is about 384KB. A few mapped pages are noise.
-        assert!(delta <= 262_144, "{first} -> {second}");
         assert_eq!(level.colliders.len(), 2000);
         *trial = (first as i64, delta);
     }

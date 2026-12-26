@@ -61,6 +61,9 @@ fn main() {
         ours_floor: u64::MAX,
         ui_floor: u64::MAX,
         audio_floor: u64::MAX,
+        ours_spikes: 0,
+        ui_spikes: 0,
+        audio_spikes: 0,
     };
     if let Err(err) = rinne::run(loaded.config, game) {
         fail(err);
@@ -81,6 +84,9 @@ struct TestGame {
     ours_floor: u64,
     ui_floor: u64,
     audio_floor: u64,
+    ours_spikes: u32,
+    ui_spikes: u32,
+    audio_spikes: u32,
 }
 
 enum Smoke {

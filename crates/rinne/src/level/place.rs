@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use glam::{Quat, Vec3};
+use glam::{Affine3A, Quat, Vec3};
 
 use crate::physics::{ColliderShape, SurfaceTag};
 use crate::render::primitives;
@@ -55,12 +55,14 @@ pub(super) fn place(
             let yaw = finite_scalar(path, "yaw", *yaw_deg)?;
             let pos = finite_vec(path, "position", vec3(*at) + offset)?;
             let transform = xform(pos, yaw_quat(yaw), size);
+            let points = hulls.wedge();
+            accept_hull(path, &points, transform)?;
             solids.push(leaf(
                 MeshKind::Wedge,
                 transform,
                 material_index(materials, mat, path)?,
                 SurfaceTag::default(),
-                ColliderShape::ConvexHull(hulls.wedge()),
+                ColliderShape::ConvexHull(points),
                 transform,
             ));
         }
@@ -73,12 +75,14 @@ pub(super) fn place(
                 Quat::IDENTITY,
                 Vec3::new(radius * 2.0, height, radius * 2.0),
             );
+            let points = hulls.cylinder();
+            accept_hull(path, &points, transform)?;
             solids.push(leaf(
                 MeshKind::Cylinder,
                 transform,
                 material_index(materials, mat, path)?,
                 *tag,
-                ColliderShape::ConvexHull(hulls.cylinder()),
+                ColliderShape::ConvexHull(points),
                 transform,
             ));
         }
@@ -191,13 +195,18 @@ fn place_stairs(
     let material = material_index(materials, stair.mat, path)?;
     let transform = xform(pos, rot, Vec3::ONE);
     if stair.smooth {
+        // The unit wedge is high at local -Z. Stair treads rise toward +Z.
+        let slope = rot * Quat::from_rotation_y(std::f32::consts::PI);
+        let collider_pose = xform(pos, slope, size);
+        let points = hulls.wedge();
+        accept_hull(path, &points, collider_pose)?;
         solids.push(leaf(
             MeshKind::Stairs(index),
             transform,
             material,
             SurfaceTag::default(),
-            ColliderShape::ConvexHull(hulls.wedge()),
-            xform(pos, rot, size),
+            ColliderShape::ConvexHull(points),
+            collider_pose,
         ));
         return Ok(());
     }
@@ -240,6 +249,19 @@ fn step_bodies(
         ));
     }
     bodies
+}
+
+fn accept_hull(path: &str, points: &[Vec3], pose: Transform) -> Result<(), LevelError> {
+    let affine = Affine3A::from_scale_rotation_translation(pose.scale, pose.rot, pose.pos);
+    if crate::physics::convex_hull_ok(points, affine) {
+        Ok(())
+    } else {
+        Err(LevelError::new(
+            path,
+            LevelErrorKind::Range,
+            "collider is degenerate",
+        ))
+    }
 }
 
 fn leaf(
