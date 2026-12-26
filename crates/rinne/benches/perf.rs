@@ -4,7 +4,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
 use glam::{Affine3A, Quat, Vec3};
 
-use rinne::character::{Body, Motor};
+use rinne::character::{ANY_SLOPE, Body, GroundInfo, GroundParams, Motor};
 use rinne::diag::Diagnostics;
 use rinne::mem::{FrameArena, MemBudgets, Pool};
 use rinne::physics::{
@@ -235,6 +235,7 @@ fn bench_slide(
                 &mut world.queries(),
                 black_box(&body),
                 black_box(4u32),
+                black_box(ANY_SLOPE),
                 black_box(start),
                 black_box(velocity),
                 black_box(dt),
@@ -300,6 +301,88 @@ fn move_and_slide(c: &mut Criterion) {
     group.finish();
 }
 
+fn probe_scene(angle_deg: Option<f32>) -> (PhysicsWorld, Vec3) {
+    let mut world = PhysicsWorld::with_capacity(&MemBudgets {
+        max_colliders: 64,
+        ..MemBudgets::default()
+    });
+    let feet = match angle_deg {
+        None => {
+            world.add_static(
+                ColliderShape::Cuboid {
+                    half: Vec3::new(8.0, 0.5, 8.0),
+                },
+                Affine3A::from_translation(Vec3::new(0.0, -0.5, 0.0)),
+                SurfaceTag::default(),
+            );
+            Vec3::ZERO
+        }
+        Some(angle_deg) => {
+            let angle = angle_deg.to_radians();
+            let rot = Quat::from_rotation_x(-angle);
+            let half = Vec3::new(3.0, 0.25, 3.0);
+            let low = Vec3::new(0.0, -0.5, 1.0);
+            let center = low - rot * Vec3::new(0.0, half.y, -half.z);
+            world.add_static(
+                ColliderShape::Cuboid { half },
+                Affine3A::from_rotation_translation(rot, center),
+                SurfaceTag::default(),
+            );
+            low + (rot * Vec3::Z) * 3.0
+        }
+    };
+    world.update_queries();
+    (world, feet)
+}
+
+fn bench_probe(
+    group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    name: &str,
+    mut world: PhysicsWorld,
+    feet: Vec3,
+) {
+    let body = slide_body();
+    let gp = GroundParams::default();
+    let warm = Motor::probe_ground(&mut world.queries(), &body, &gp, feet);
+    assert!(warm.collider.is_some(), "{name} cast missed");
+    group.bench_function(name, |b| {
+        b.iter(|| {
+            let info: GroundInfo = Motor::probe_ground(
+                &mut world.queries(),
+                black_box(&body),
+                black_box(&gp),
+                black_box(feet),
+            );
+            black_box(info)
+        });
+    });
+}
+
+fn probe_ground(c: &mut Criterion) {
+    let mut group = c.benchmark_group("probe_ground");
+    let (flat, flat_feet) = probe_scene(None);
+    bench_probe(&mut group, "flat", flat, flat_feet);
+    let (slope, slope_feet) = probe_scene(Some(46.0));
+    bench_probe(&mut group, "slope", slope, slope_feet);
+    let (edge, edge_feet) = {
+        let mut world = PhysicsWorld::with_capacity(&MemBudgets {
+            max_colliders: 64,
+            ..MemBudgets::default()
+        });
+        world.add_static(
+            ColliderShape::Cuboid {
+                half: Vec3::new(2.0, 0.05, 0.05),
+            },
+            Affine3A::from_translation(Vec3::new(0.0, -0.05, 0.0)),
+            SurfaceTag::default(),
+        );
+        world.update_queries();
+        (world, Vec3::ZERO)
+    };
+    bench_probe(&mut group, "edge", edge, edge_feet);
+    group.finish();
+}
+
 criterion_group!(
     benches,
     arena_alloc,
@@ -307,6 +390,7 @@ criterion_group!(
     pool_churn_1024,
     scope_overhead,
     queries,
-    move_and_slide
+    move_and_slide,
+    probe_ground
 );
 criterion_main!(benches);

@@ -37,6 +37,7 @@ const SIZES: &[(&str, u32)] = &[
 
 const HOT_FILES: &[&str] = &[
     "character/mod.rs",
+    "character/ground.rs",
     "parkour/mod.rs",
     "physics/mod.rs",
     "render.rs",
