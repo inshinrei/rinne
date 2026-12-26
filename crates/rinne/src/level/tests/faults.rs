@@ -347,6 +347,22 @@ fn a_degenerate_hull_is_a_range_error() {
 }
 
 #[test]
+fn a_hull_above_the_coordinate_limit_is_rejected() {
+    let far = 1.5e19;
+    let span = 2.0e12;
+    let points = [
+        Vec3::new(far, 0.0, 0.0),
+        Vec3::new(far + span, 0.0, 0.0),
+        Vec3::new(far, span, 0.0),
+        Vec3::new(far, 0.0, span),
+    ];
+    assert!(!crate::physics::convex_hull_ok(
+        &points,
+        glam::Affine3A::IDENTITY,
+    ));
+}
+
+#[test]
 fn sun_material_and_spawn_yaw_must_be_finite() {
     let mut desc = parse_level(&document("(0.0, 8.0, 0.0)", "", "")).unwrap();
     desc.sun.intensity = f32::NAN;

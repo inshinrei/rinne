@@ -141,16 +141,15 @@ fn event_changes_file(kind: notify::EventKind) -> bool {
 }
 
 /// The watched file, including the destination of a rename onto that name.
-/// Parent paths are canonicalized only when the strings differ, so an empty
-/// poll does not allocate.
+/// An empty parent is `.`. Parents are canonicalized only when the strings
+/// differ, so an empty poll does not allocate.
 #[cfg(feature = "dev")]
 fn path_is_watched(level: &Path, event_path: &Path) -> bool {
     if level.file_name().is_none() || event_path.file_name() != level.file_name() {
         return false;
     }
-    let (Some(want), Some(got)) = (level.parent(), event_path.parent()) else {
-        return false;
-    };
+    let want = parent_dir(level);
+    let got = parent_dir(event_path);
     if want == got {
         return true;
     }
@@ -211,12 +210,12 @@ mod tests {
         let path = scratch("quiet");
         std::fs::write(&path, "v1\n").unwrap();
         let mut watch = LevelWatch::open(&path);
-        assert!(watch.poll_reload().is_empty());
         #[cfg(feature = "dev")]
         {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            assert!(watch.poll_reload().is_empty());
+            // FSEvents can report this write's create after the watch starts.
+            drain_startup(&mut watch);
         }
+        assert!(watch.poll_reload().is_empty());
         let _guard = NoAllocGuard::new("memory poll");
         assert!(watch.poll_reload().is_empty());
         assert!(watch.poll_reload().is_empty());
@@ -326,6 +325,7 @@ mod tests {
         let path = scratch("sibling");
         std::fs::write(&path, "v1\n").unwrap();
         let mut watch = LevelWatch::open(&path);
+        drain_startup(&mut watch);
         assert!(watch.poll_reload().is_empty());
         let sibling = path.with_file_name("other.ron");
         std::fs::write(&sibling, "nope\n").unwrap();
@@ -349,6 +349,27 @@ mod tests {
     }
 
     #[cfg(feature = "dev")]
+    #[test]
+    fn a_bare_name_matches_and_another_directory_does_not() {
+        assert!(super::path_is_watched(
+            Path::new("level.ron"),
+            Path::new("./level.ron"),
+        ));
+        assert!(!super::path_is_watched(
+            Path::new("/tmp/rinne-a/level.ron"),
+            Path::new("/tmp/rinne-b/level.ron"),
+        ));
+    }
+
+    #[cfg(feature = "dev")]
+    #[test]
+    fn a_rename_event_is_a_content_change() {
+        assert!(super::event_changes_file(notify::EventKind::Modify(
+            notify::event::ModifyKind::Name(notify::event::RenameMode::Both),
+        )));
+    }
+
+    #[cfg(feature = "dev")]
     fn wait_for_ron(watch: &mut LevelWatch, path: &Path) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
         while std::time::Instant::now() < deadline {
@@ -359,6 +380,23 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         panic!("reload missed {}", path.display());
+    }
+
+    #[cfg(feature = "dev")]
+    fn drain_startup(watch: &mut LevelWatch) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let mut quiet = 0;
+        while std::time::Instant::now() < deadline {
+            if watch.poll_reload().is_empty() {
+                quiet += 1;
+                if quiet == 10 {
+                    return;
+                }
+            } else {
+                quiet = 0;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     #[cfg(feature = "dev")]
