@@ -4,6 +4,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
 use glam::{Affine3A, Quat, Vec3};
 
+use rinne::character::{Body, Motor};
 use rinne::diag::Diagnostics;
 use rinne::mem::{FrameArena, MemBudgets, Pool};
 use rinne::physics::{
@@ -195,12 +196,106 @@ fn queries(c: &mut Criterion) {
     group.finish();
 }
 
+fn slide_scene(solids: &[(Vec3, Vec3)]) -> PhysicsWorld {
+    let mut world = PhysicsWorld::with_capacity(&MemBudgets {
+        max_colliders: 64,
+        ..MemBudgets::default()
+    });
+    for &(center, half) in solids {
+        world.add_static(
+            ColliderShape::Cuboid { half },
+            Affine3A::from_translation(center),
+            SurfaceTag::default(),
+        );
+    }
+    world.update_queries();
+    world
+}
+
+fn slide_body() -> Body {
+    Body {
+        radius: 0.35,
+        height: 1.8,
+        skin: 0.02,
+    }
+}
+
+fn bench_slide(
+    group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    name: &str,
+    mut world: PhysicsWorld,
+    velocity: Vec3,
+    dt: f32,
+) {
+    let body = slide_body();
+    group.bench_function(name, |b| {
+        b.iter(|| {
+            let result = Motor::move_and_slide(
+                &mut world.queries(),
+                black_box(&body),
+                black_box(4u32),
+                black_box(Vec3::ZERO),
+                black_box(velocity),
+                black_box(dt),
+            );
+            black_box(result)
+        });
+    });
+}
+
+fn move_and_slide(c: &mut Criterion) {
+    let mut stairs = PhysicsWorld::with_capacity(&MemBudgets {
+        max_colliders: 64,
+        ..MemBudgets::default()
+    });
+    for index in 0..3 {
+        let step = index as f32;
+        stairs.add_static(
+            ColliderShape::Cuboid {
+                half: Vec3::new(1.0, 0.1, 0.2),
+            },
+            Affine3A::from_translation(Vec3::new(0.0, 0.1 + step * 0.2, 1.2 + step * 0.4)),
+            SurfaceTag::default(),
+        );
+    }
+    stairs.update_queries();
+
+    let mut group = c.benchmark_group("move_and_slide");
+    bench_slide(
+        &mut group,
+        "open_floor",
+        slide_scene(&[(Vec3::new(0.0, -0.5, 0.0), Vec3::new(8.0, 0.5, 8.0))]),
+        Vec3::new(4.0, 0.0, 0.0),
+        0.25,
+    );
+    bench_slide(
+        &mut group,
+        "wall",
+        slide_scene(&[(Vec3::new(2.0, 1.0, 0.0), Vec3::new(0.5, 2.0, 4.0))]),
+        Vec3::new(4.0, 0.0, 4.0),
+        0.5,
+    );
+    bench_slide(
+        &mut group,
+        "crease",
+        slide_scene(&[
+            (Vec3::new(2.0, 1.0, 0.0), Vec3::new(0.5, 2.0, 4.0)),
+            (Vec3::new(0.0, 1.0, 2.0), Vec3::new(4.0, 2.0, 0.5)),
+        ]),
+        Vec3::new(4.0, 0.0, 4.0),
+        1.0,
+    );
+    bench_slide(&mut group, "stairs", stairs, Vec3::new(0.0, 0.0, 4.0), 0.5);
+    group.finish();
+}
+
 criterion_group!(
     benches,
     arena_alloc,
     pool_insert_remove,
     pool_churn_1024,
     scope_overhead,
-    queries
+    queries,
+    move_and_slide
 );
 criterion_main!(benches);
