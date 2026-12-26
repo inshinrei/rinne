@@ -24,6 +24,8 @@ Position = **feet** (capsule bottom). Crouch shrinks the capsule from the top; f
 5. `Motor::move_and_slide` (skipped in curve-driven Traversal except for a validation overlap).
 6. Post: ground probe + snap, landing detection, timers, emit `MovementEvent`s, write `LocomotionPose`.
 
+R-042 (main `3c35859`, PR #39) ships the collide-and-slide motor: it returns position, velocity, and up to two recorded plane hits. R-043 adds `probe_ground`, `snap_to_ground`, and the slope limit on that motor. A face is ground when its normal clears the cosine and the perch test passes. The shipped perch test drops the downhill part of the offset first. Depenetration, step-up, and the rest of the tick above are still the planned behavior. The parkour tick does not call the motor or the probe yet. See `modules/character.md`.
+
 ## 3. State machine
 
 ~~~mermaid

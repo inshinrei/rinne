@@ -5,6 +5,10 @@ use glam::{Quat, Vec3};
 
 use crate::physics::{ColliderId, ContactBuf, Queries, QueryFilter, QueryShape, ShapeHit};
 
+mod ground;
+
+pub use ground::{ANY_SLOPE, GroundInfo, GroundParams};
+
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Character {
     pub pos: Vec3,
@@ -56,11 +60,12 @@ impl Motor {
         q: &mut Queries<'_>,
         body: &Body,
         max_slides: u32,
+        slope_limit: f32,
         mut pos: Vec3,
         mut velocity: Vec3,
         dt: f32,
     ) -> MoveResult {
-        if rejected(body, pos, velocity, dt) {
+        if rejected(body, pos, velocity, dt, slope_limit) {
             return MoveResult {
                 pos: if pos.is_finite() { pos } else { Vec3::ZERO },
                 velocity: Vec3::ZERO,
@@ -80,10 +85,7 @@ impl Motor {
         let mut planes = ArrayVec::<Vec3, 2>::new();
         let mut ignored = ArrayVec::<ColliderId, 4>::new();
         let mut hits = ArrayVec::new();
-        let shape = QueryShape::Capsule {
-            radius: body.radius,
-            half_height: body.height * 0.5 - body.radius,
-        };
+        let shape = capsule(body);
         for _ in 0..max_slides {
             let delta = velocity * time_left;
             let distance = delta.length();
@@ -92,7 +94,19 @@ impl Motor {
             }
             let dir = delta / distance;
             let center = pos + Vec3::Y * (body.height * 0.5);
-            let sweep = sweep_block(q, shape, center, dir, distance, body.skin, &ignored);
+            let sweep = sweep_block(
+                q,
+                &SweepIn {
+                    shape,
+                    center,
+                    dir,
+                    distance,
+                    skin: body.skin,
+                    ignored: &ignored,
+                    velocity,
+                    slope_limit,
+                },
+            );
             let Sweep::Blocked { hit, normal } = sweep else {
                 if matches!(sweep, Sweep::Clear) {
                     pos += dir * distance;
@@ -151,43 +165,54 @@ enum Sweep {
     Blocked { hit: ShapeHit, normal: Vec3 },
 }
 
-fn sweep_block(
-    q: &mut Queries<'_>,
+struct SweepIn<'a> {
     shape: QueryShape,
     center: Vec3,
     dir: Vec3,
     distance: f32,
     skin: f32,
-    ignored: &[ColliderId],
-) -> Sweep {
+    ignored: &'a [ColliderId],
+    velocity: Vec3,
+    slope_limit: f32,
+}
+
+fn sweep_block(q: &mut Queries<'_>, cast: &SweepIn<'_>) -> Sweep {
     let filter = QueryFilter {
         exclude_sensors: true,
         only_tags: None,
     };
     let mut skipped = ArrayVec::<ColliderId, 4>::new();
-    for id in ignored {
+    for id in cast.ignored {
         if skipped.try_push(*id).is_err() {
             break;
         }
     }
     loop {
-        let Some(mut hit) = q.shape_cast_excluding(shape, center, dir, distance, filter, &skipped)
-        else {
-            return resting(q, shape, center, dir, skin, &skipped).unwrap_or(Sweep::Clear);
+        let Some(hit) = q.shape_cast_excluding(
+            cast.shape,
+            cast.center,
+            cast.dir,
+            cast.distance,
+            filter,
+            &skipped,
+        ) else {
+            return resting(q, cast, &skipped).unwrap_or(Sweep::Clear);
         };
-        let in_shell = hit.toi < skin || hit.started_penetrating;
-        if in_shell
-            && let Some(normal) = contact_normal(q, shape, center, skin, hit.collider, &skipped)
-        {
-            hit.normal = normal;
-        }
-        let raw = q
-            .cuboid_face(hit.collider, hit.normal, dir)
-            .unwrap_or(hit.normal);
-        let Some(normal) = plane_normal(raw, in_shell) else {
+        let Some(normal) = shell_normal(
+            q,
+            cast.shape,
+            cast.center,
+            cast.dir,
+            cast.skin,
+            &hit,
+            &skipped,
+        ) else {
             return Sweep::Halt;
         };
-        if dir.dot(normal) < -OPPOSE {
+        let Some(normal) = slope_wall(normal, cast.velocity, cast.slope_limit) else {
+            return Sweep::Halt;
+        };
+        if cast.dir.dot(normal) < -OPPOSE {
             return Sweep::Blocked { hit, normal };
         }
         if skipped.contains(&hit.collider) || skipped.try_push(hit.collider).is_err() {
@@ -196,30 +221,27 @@ fn sweep_block(
     }
 }
 
-fn resting(
-    q: &mut Queries<'_>,
-    shape: QueryShape,
-    center: Vec3,
-    dir: Vec3,
-    skin: f32,
-    skipped: &[ColliderId],
-) -> Option<Sweep> {
+fn resting(q: &mut Queries<'_>, cast: &SweepIn<'_>, skipped: &[ColliderId]) -> Option<Sweep> {
     let mut found = ContactBuf::new();
-    q.contacts(shape, center, Quat::IDENTITY, skin, &mut found);
+    q.contacts(
+        cast.shape,
+        cast.center,
+        Quat::IDENTITY,
+        cast.skin,
+        &mut found,
+    );
     let hit = found
         .into_iter()
         .find(|hit| !skipped.contains(&hit.collider))?;
-    let raw = q
-        .cuboid_face(hit.collider, hit.normal, dir)
-        .unwrap_or(hit.normal);
-    let normal = plane_normal(raw, true)?;
-    if dir.dot(normal) >= -OPPOSE {
+    let normal = plane_of(q, hit.collider, hit.normal, cast.dir, true)?;
+    let normal = slope_wall(normal, cast.velocity, cast.slope_limit)?;
+    if cast.dir.dot(normal) >= -OPPOSE {
         return None;
     }
     Some(Sweep::Blocked {
         hit: ShapeHit {
             toi: 0.0,
-            point: center,
+            point: cast.center,
             normal: hit.normal,
             collider: hit.collider,
             started_penetrating: hit.depth > 0.0,
@@ -245,6 +267,66 @@ fn contact_normal(
         .into_iter()
         .find(|hit| hit.collider == collider)
         .map(|hit| hit.normal)
+}
+
+fn shell_normal(
+    q: &mut Queries<'_>,
+    shape: QueryShape,
+    center: Vec3,
+    dir: Vec3,
+    skin: f32,
+    hit: &ShapeHit,
+    skipped: &[ColliderId],
+) -> Option<Vec3> {
+    let sunk = in_shell(hit, skin);
+    let mut normal = hit.normal;
+    if sunk && let Some(contact) = contact_normal(q, shape, center, skin, hit.collider, skipped) {
+        normal = contact;
+    }
+    plane_of(q, hit.collider, normal, dir, sunk)
+}
+
+fn in_shell(hit: &ShapeHit, skin: f32) -> bool {
+    hit.toi < skin || hit.started_penetrating
+}
+
+fn plane_of(
+    q: &Queries<'_>,
+    collider: ColliderId,
+    normal: Vec3,
+    dir: Vec3,
+    sunk: bool,
+) -> Option<Vec3> {
+    let raw = q.cuboid_face(collider, normal, dir).unwrap_or(normal);
+    plane_normal(raw, sunk)
+}
+
+fn clears_slope(normal_y: f32, slope_limit: f32) -> bool {
+    normal_y >= slope_limit.cos() - 8.0 * f32::EPSILON
+}
+
+fn slope_wall(normal: Vec3, velocity: Vec3, slope_limit: f32) -> Option<Vec3> {
+    let steep = normal.y > 0.0 && !clears_slope(normal.y, slope_limit);
+    let into = velocity.dot(normal);
+    if steep && into < 0.0 {
+        let slid = velocity - normal * into;
+        if slid.y > 1e-4 && velocity.y <= 1e-4 {
+            let flat = Vec3::new(normal.x, 0.0, normal.z);
+            let len = flat.length();
+            if len < 1e-6 {
+                return None;
+            }
+            return Some(flat / len);
+        }
+    }
+    Some(normal)
+}
+
+fn capsule(body: &Body) -> QueryShape {
+    QueryShape::Capsule {
+        radius: body.radius,
+        half_height: body.height * 0.5 - body.radius,
+    }
 }
 
 fn plane_normal(raw: Vec3, in_shell: bool) -> Option<Vec3> {
@@ -276,17 +358,26 @@ fn plane_normal(raw: Vec3, in_shell: bool) -> Option<Vec3> {
     Some(snapped.normalize())
 }
 
-fn rejected(body: &Body, pos: Vec3, velocity: Vec3, dt: f32) -> bool {
-    !pos.is_finite()
-        || !velocity.is_finite()
-        || !dt.is_finite()
-        || dt < 0.0
-        || !body.radius.is_finite()
+fn body_rejected(body: &Body) -> bool {
+    !body.radius.is_finite()
         || !body.height.is_finite()
         || !body.skin.is_finite()
         || body.radius <= 0.0
         || body.skin <= 0.0
         || body.height < body.radius * 2.0
+}
+
+fn slope_rejected(slope_limit: f32) -> bool {
+    !slope_limit.is_finite() || !(0.0..=std::f32::consts::FRAC_PI_2).contains(&slope_limit)
+}
+
+fn rejected(body: &Body, pos: Vec3, velocity: Vec3, dt: f32, slope_limit: f32) -> bool {
+    !pos.is_finite()
+        || !velocity.is_finite()
+        || !dt.is_finite()
+        || dt < 0.0
+        || body_rejected(body)
+        || slope_rejected(slope_limit)
         || !(velocity * dt).is_finite()
 }
 
@@ -320,5 +411,7 @@ fn clip_velocity(velocity: Vec3, planes: &[Vec3]) -> Vec3 {
 
 #[cfg(test)]
 mod contact_tests;
+#[cfg(test)]
+mod ground_tests;
 #[cfg(test)]
 mod tests;
