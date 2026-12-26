@@ -16,6 +16,7 @@ use crate::diag::latch_scope as scope;
 use crate::diag::{Counter, Diagnostics};
 use crate::input::{Input, InputFrame};
 use crate::mem::Arenas;
+use crate::physics::PhysicsWorld;
 use crate::platform::{self, KeyCode, MouseButton, PlatformEvent, RawInput, Window};
 use crate::render::{CameraView, Present, RenderApi, RenderError, RenderFrame, Renderer};
 use crate::time::{FixedStepper, Time};
@@ -32,6 +33,7 @@ pub enum RinneError {
     Config(ConfigError),
     Window(String),
     Render(RenderError),
+    Level(String),
 }
 
 impl fmt::Display for RinneError {
@@ -40,6 +42,7 @@ impl fmt::Display for RinneError {
             Self::Config(err) => write!(f, "{err}"),
             Self::Window(msg) => write!(f, "{msg}"),
             Self::Render(err) => write!(f, "{err}"),
+            Self::Level(msg) => write!(f, "{msg}"),
         }
     }
 }
@@ -48,7 +51,7 @@ impl std::error::Error for RinneError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Config(err) => Some(err),
-            Self::Window(_) => None,
+            Self::Window(_) | Self::Level(_) => None,
             Self::Render(err) => Some(err),
         }
     }
@@ -97,6 +100,7 @@ pub struct Ctx {
     pub mem: Arenas,
     pub diag: Diagnostics,
     pub world: World,
+    pub physics: PhysicsWorld,
     pub time: Time,
     pub render_api: RenderApi,
     pub input: Input,
@@ -104,11 +108,16 @@ pub struct Ctx {
     #[cfg(feature = "parkour")]
     pub tuning: crate::parkour::TuningFile,
     close: bool,
+    debug_overlay: bool,
 }
 
 impl Ctx {
     pub fn request_close(&mut self) {
         self.close = true;
+    }
+
+    pub fn show_debug_overlay(&mut self) {
+        self.debug_overlay = true;
     }
 }
 
@@ -230,6 +239,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
         };
         window.request_redraw();
         let world = World::with_capacity(&config.budgets);
+        let physics = PhysicsWorld::with_capacity(&config.budgets);
         let mem = Arenas::from_budgets(&config.budgets);
         let diag = Diagnostics::new();
         let mut frame = RenderFrame::with_capacity(config.budgets.max_draw_items as usize);
@@ -243,6 +253,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             mem,
             diag,
             world,
+            physics,
             time: Time::new(120),
             render_api,
             input: Input::default(),
@@ -250,6 +261,7 @@ impl<G: Game> ApplicationHandler for Loop<G> {
             #[cfg(feature = "parkour")]
             tuning: crate::parkour::TuningFile::memory(crate::parkour::Tunables::default()),
             close: false,
+            debug_overlay: false,
         };
         if let Err(err) = self.game.init(&mut ctx) {
             self.error = Some(err);

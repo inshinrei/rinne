@@ -1,15 +1,15 @@
 #[cfg(target_os = "macos")]
-pub(super) fn bytes() -> u64 {
+pub(crate) fn bytes() -> u64 {
     macos()
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn bytes() -> u64 {
+pub(crate) fn bytes() -> u64 {
     linux()
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(super) fn bytes() -> u64 {
+pub(crate) fn bytes() -> u64 {
     0
 }
 

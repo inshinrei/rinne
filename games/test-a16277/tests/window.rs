@@ -1,5 +1,10 @@
+#[cfg(feature = "alloc-count")]
+#[path = "window/alloc_floor.rs"]
+mod alloc_floor;
 #[path = "window/debug_smoke.rs"]
 mod debug_smoke;
+#[path = "window/level_smoke.rs"]
+mod level_smoke;
 #[path = "window/orbit_smoke.rs"]
 mod orbit_smoke;
 #[path = "window/overlay_smoke.rs"]
@@ -436,13 +441,7 @@ fn alloc_frames_charge_wgpu_not_ours() {
         .parse()
         .unwrap_or_else(|_| panic!("{line}"));
     assert!(count > 0 && count <= 150, "{err}");
-    for marker in ["frame_allocs_ours", "frame_allocs_ui", "frame_allocs_audio"] {
-        let line = err
-            .lines()
-            .find(|line| line.contains(marker))
-            .unwrap_or_else(|| panic!("{marker} missing in {err}"));
-        assert!(line.ends_with(" 0"), "{line}");
-    }
+    alloc_floor::frame_samples_stay_quiet(&err);
 }
 
 fn size_after(err: &str, marker: &str) -> (u32, u32) {

@@ -1,0 +1,40 @@
+(
+    version: 1,
+    name: "range",
+    spawn: (pos: (0.0, 2.0, 2.0), yaw_deg: 0.0),
+    sun: (
+        dir: (-0.347832799, -0.795046389, -0.496903986),
+        color: (0.55, 0.52, 0.47),
+        intensity: 1.0,
+    ),
+    materials: {
+        "grey": (base_color: (0.45, 0.45, 0.48, 1.0)),
+    },
+    entries: [
+        Box(at: (-3.0, 0.5, -8.0), size: (1.0, 1.0, 1.0), rot_deg: (0.0, 0.0, 0.0), mat: "grey"),
+        Ramp(at: (-1.0, 0.5, -8.0), size: (1.0, 1.0, 2.0), yaw_deg: 0.0, mat: "grey"),
+        Stairs(
+            at: (1.0, 0.0, -8.0),
+            steps: 3,
+            step_h: 0.2,
+            step_d: 0.3,
+            width: 1.0,
+            yaw_deg: 0.0,
+            mat: "grey",
+            smooth_collider: true,
+        ),
+        Cylinder(at: (3.0, 0.5, -8.0), r: 0.4, h: 1.0, mat: "grey"),
+        Group(name: "posts", offset: (5.0, 0.0, 0.0), entries: [
+            Repeat(
+                count: 2,
+                step: (1.5, 0.0, 0.0),
+                entry: Box(
+                    at: (0.0, 0.5, -8.0),
+                    size: (0.4, 1.0, 0.4),
+                    rot_deg: (0.0, 0.0, 0.0),
+                    mat: "grey",
+                ),
+            ),
+        ]),
+    ],
+)

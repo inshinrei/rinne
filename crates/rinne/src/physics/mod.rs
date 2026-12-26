@@ -28,6 +28,8 @@ pub use types::{
 
 use queries::tag_of;
 
+pub(crate) use convert::convex_hull_ok;
+
 const _: () = assert!(size_of::<RayHit>() <= 40);
 const _: () = assert!(size_of::<Contact>() <= 32);
 const _: () = assert!(size_of::<Meta>() == 36);
@@ -211,6 +213,10 @@ impl PhysicsWorld {
 
     pub fn tag(&self, id: ColliderId) -> SurfaceTag {
         tag_of(&self.meta, id)
+    }
+
+    pub fn live_colliders(&self) -> usize {
+        self.meta.iter().filter(|slot| slot.live()).count()
     }
 
     pub fn take_stats(&mut self) -> QueryStats {

@@ -469,3 +469,15 @@ fn build(
         ring_pct: 0.0,
     })
 }
+
+impl LitGpu {
+    pub(crate) fn drop_mesh(&mut self, handle: Handle<MeshData>) {
+        self.gpu_meshes.remove(handle);
+        let _ = self.meshes.remove(handle);
+    }
+
+    pub(crate) fn drop_material(&mut self, handle: Handle<Material>) {
+        self.gpu_materials.remove(handle);
+        let _ = self.materials.remove(handle);
+    }
+}

@@ -54,6 +54,46 @@ pub(crate) fn query_shape(shape: QueryShape) -> StackShape {
     }
 }
 
+pub(crate) fn convex_hull_ok(points: &[Vec3], pose: Affine3A) -> bool {
+    if points.len() < 4 {
+        return false;
+    }
+    let mut baked = Vec::with_capacity(points.len());
+    for point in points {
+        let at = pose.transform_point3(*point);
+        // Parry squares coordinates in f32. Past this magnitude that product overflows.
+        if !at.is_finite() || at.abs().max_element() > 1.0e19 {
+            return false;
+        }
+        baked.push(at);
+    }
+    tetrahedron_clears(&baked)
+}
+
+fn tetrahedron_clears(points: &[Vec3]) -> bool {
+    let mut min = points[0];
+    let mut max = points[0];
+    for point in &points[1..] {
+        min = min.min(*point);
+        max = max.max(*point);
+    }
+    let extent = (max - min).max_element();
+    let limit = extent * extent * extent * 6.0e-9;
+    let origin = points[0];
+    for (i, from_i) in points.iter().enumerate().skip(1) {
+        let edge_i = *from_i - origin;
+        for (j, from_j) in points.iter().enumerate().skip(i + 1) {
+            let cross = edge_i.cross(*from_j - origin);
+            for point in points.iter().skip(j + 1) {
+                if (*point - origin).dot(cross).abs() > limit {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 pub(crate) fn collider(shape: ColliderShape, pose: Affine3A, sensor: bool) -> Collider {
     let (scale, rot, pos) = pose.to_scale_rotation_translation();
     let rigid = pose_from(pos, rot);

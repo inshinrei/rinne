@@ -1,5 +1,6 @@
 use arrayvec::ArrayVec;
 use glam::{Affine3A, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ColliderId {
@@ -21,7 +22,8 @@ impl ColliderId {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct SurfaceTag {
     pub narrow: bool,
     pub no_wallrun: bool,
