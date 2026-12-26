@@ -1,7 +1,8 @@
 # module: assets
 
-Layer L1. Depends on: gltf, image, ron, notify (dev). Status: APPROVED 2026-12-14 (see decisions.md). Signatures are sketches (no bodies).
+Layer L1. Depends on: gltf, image, ron, notify (dev). Status: APPROVED 2026-12-14 (see decisions.md). Signatures below the shipped note are still sketches.
 
+R-041 ships `LevelWatch` and `Reloaded::Ron`. `poll_reload` returns a reused one-slot slice. An unchanged mtime allocates 0. A changed mtime returns that one path. `notify` 9.0.1 is optional behind feature `dev` and watches the parent directory. Notify events are drained and discarded. Mtime is the change signal when `dev` is off as well. A missing mtime warns once, until a later read succeeds. The `Assets::poll_reload` sketch below is not this type. Desktop `modules/assets.md` matched before this paragraph. Desktop was not edited.
 
 ## Types
 ```rust

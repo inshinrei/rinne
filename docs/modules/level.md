@@ -1,7 +1,8 @@
 # module: level (greybox format + loader)
 
-Layer L4. Depends on: world, physics, render (primitives), assets, config. Status: APPROVED 2026-12-14 (see decisions.md); **0.4: curved wall, boost pad, accent kinds, AO mask at load, optional fog/sky (D23); rail entry is STRETCH.** Signatures are sketches (no bodies).
+Layer L4. Depends on: world, physics, render (primitives), assets, config. Status: APPROVED 2026-12-14 (see decisions.md); **0.4: curved wall, boost pad, accent kinds, AO mask at load, optional fog/sky (D23); rail entry is STRETCH.** Signatures below the shipped note are still sketches.
 
+R-041 ships `load_level` and `reload_level`. They take the RON text, a `World`, a `PhysicsWorld`, a `GreyboxCache`, and a `GreyboxHost`. The `load_level(ctx, desc)` sketch below is not the shipped signature. RON fields are `[f32; 3]` and `[f32; 4]`. Materials are a `BTreeMap`. A version other than 1 is `LevelErrorKind::Version`. An unknown field is `Parse`. Box, Ramp, Stairs, Cylinder, Group, and Repeat become static entities and colliders. One cuboid mesh, one wedge, and one cylinder are shared. Stair meshes are dropped on unload. Fog and zones are stored and add no solid. A failed reload leaves the old root and its colliders. The plan buffer stays on the cache. A release load of 2000 repeated boxes measured min 1.459 ms, median 1.467 ms, and max 1.638 ms, under the 100 ms gate. The limiter is entity spawn and `set_parent`, then one `update_queries`. Retained CPU bytes after upload are 0, so they stay under 25% of the loaded size. Desktop `modules/level.md` matched before this paragraph. Desktop was not edited.
 
 ## Types
 ```rust
