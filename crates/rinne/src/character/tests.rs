@@ -115,6 +115,11 @@ fn slide_hit_is_32() {
 }
 
 #[test]
+fn move_result_is_284_bytes() {
+    assert_eq!(size_of::<MoveResult>(), 284);
+}
+
+#[test]
 fn default_stands_at_the_origin_facing_neg_z() {
     let character = Character::default();
     assert_eq!(character.pos, Vec3::ZERO);
@@ -284,6 +289,21 @@ fn rejected_input_does_not_query() {
                 skin: -0.01,
                 ..body()
             },
+        ),
+        (
+            Vec3::ZERO,
+            Vec3::new(4.0, 0.0, 0.0),
+            0.5,
+            Body {
+                skin: 0.0,
+                ..body()
+            },
+        ),
+        (
+            Vec3::new(1.0, 2.0, 3.0),
+            Vec3::new(1.0e30, 0.0, 0.0),
+            1.0e30,
+            body(),
         ),
     ];
     for (pos, velocity, dt, sample) in samples {

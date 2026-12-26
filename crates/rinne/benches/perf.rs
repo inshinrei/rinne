@@ -224,6 +224,7 @@ fn bench_slide(
     group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
     name: &str,
     mut world: PhysicsWorld,
+    start: Vec3,
     velocity: Vec3,
     dt: f32,
 ) {
@@ -234,7 +235,7 @@ fn bench_slide(
                 &mut world.queries(),
                 black_box(&body),
                 black_box(4u32),
-                black_box(Vec3::ZERO),
+                black_box(start),
                 black_box(velocity),
                 black_box(dt),
             );
@@ -265,6 +266,7 @@ fn move_and_slide(c: &mut Criterion) {
         &mut group,
         "open_floor",
         slide_scene(&[(Vec3::new(0.0, -0.5, 0.0), Vec3::new(8.0, 0.5, 8.0))]),
+        Vec3::new(0.0, 1.0, 0.0),
         Vec3::new(4.0, 0.0, 0.0),
         0.25,
     );
@@ -272,6 +274,7 @@ fn move_and_slide(c: &mut Criterion) {
         &mut group,
         "wall",
         slide_scene(&[(Vec3::new(2.0, 1.0, 0.0), Vec3::new(0.5, 2.0, 4.0))]),
+        Vec3::ZERO,
         Vec3::new(4.0, 0.0, 4.0),
         0.5,
     );
@@ -282,10 +285,18 @@ fn move_and_slide(c: &mut Criterion) {
             (Vec3::new(2.0, 1.0, 0.0), Vec3::new(0.5, 2.0, 4.0)),
             (Vec3::new(0.0, 1.0, 2.0), Vec3::new(4.0, 2.0, 0.5)),
         ]),
+        Vec3::ZERO,
         Vec3::new(4.0, 0.0, 4.0),
         1.0,
     );
-    bench_slide(&mut group, "stairs", stairs, Vec3::new(0.0, 0.0, 4.0), 0.5);
+    bench_slide(
+        &mut group,
+        "stairs",
+        stairs,
+        Vec3::ZERO,
+        Vec3::new(0.0, 0.0, 4.0),
+        0.5,
+    );
     group.finish();
 }
 

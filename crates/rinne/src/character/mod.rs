@@ -3,7 +3,7 @@ use std::mem::size_of;
 use arrayvec::ArrayVec;
 use glam::{Quat, Vec3};
 
-use crate::physics::{ColliderId, Queries, QueryFilter, QueryShape};
+use crate::physics::{ColliderId, ContactBuf, Queries, QueryFilter, QueryShape, ShapeHit};
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Character {
@@ -78,52 +78,56 @@ impl Motor {
         let max_slides = max_slides.clamp(1, MAX_SLIDES as u32);
         let mut time_left = dt;
         let mut planes = ArrayVec::<Vec3, 2>::new();
+        let mut ignored = ArrayVec::<ColliderId, 4>::new();
         let mut hits = ArrayVec::new();
         let shape = QueryShape::Capsule {
             radius: body.radius,
             half_height: body.height * 0.5 - body.radius,
         };
-        let filter = QueryFilter {
-            exclude_sensors: true,
-            only_tags: None,
-        };
-
         for _ in 0..max_slides {
             let delta = velocity * time_left;
             let distance = delta.length();
-            if distance < 1e-6 {
+            if !distance.is_finite() || distance < 1e-6 {
                 break;
             }
             let dir = delta / distance;
             let center = pos + Vec3::Y * (body.height * 0.5);
-            let Some(hit) = q.shape_cast(shape, center, Quat::IDENTITY, dir, distance, filter)
-            else {
-                pos += delta;
+            let sweep = sweep_block(q, shape, center, dir, distance, body.skin, &ignored);
+            let Sweep::Blocked { hit, normal } = sweep else {
+                if matches!(sweep, Sweep::Clear) {
+                    pos += dir * distance;
+                } else {
+                    velocity = Vec3::ZERO;
+                }
                 break;
             };
-            let travel = (hit.toi - body.skin).clamp(0.0, distance);
+            let travel = if hit.started_penetrating {
+                0.0
+            } else {
+                (hit.toi - body.skin).clamp(0.0, distance)
+            };
             pos += dir * travel;
             if travel > 0.0 {
                 time_left = (time_left - travel / distance * time_left).max(0.0);
             }
-            let Some(normal) = plane_normal(hit.normal) else {
-                velocity = Vec3::ZERO;
-                break;
-            };
             if planes.iter().any(|plane| plane.dot(normal) > 0.999) {
                 if travel == 0.0 {
-                    velocity = Vec3::ZERO;
-                    break;
+                    let tangent = velocity - normal * velocity.dot(normal);
+                    if tangent.length() <= 1e-3 || ignored.try_push(hit.collider).is_err() {
+                        velocity = Vec3::ZERO;
+                        break;
+                    }
+                    velocity = tangent;
                 }
                 continue;
             }
-            if planes.len() == 2 {
+            if planes.is_full() {
                 velocity = Vec3::ZERO;
                 break;
             }
             planes.push(normal);
             velocity = clip_velocity(velocity, &planes);
-            hits.push(SlideHit {
+            let _ = hits.try_push(SlideHit {
                 normal,
                 point: hit.point,
                 collider: hit.collider,
@@ -138,16 +142,131 @@ impl Motor {
     }
 }
 
-fn plane_normal(raw: Vec3) -> Option<Vec3> {
+const OPPOSE: f32 = 1e-4;
+const SHELL: f32 = 0.05;
+
+enum Sweep {
+    Clear,
+    Halt,
+    Blocked { hit: ShapeHit, normal: Vec3 },
+}
+
+fn sweep_block(
+    q: &mut Queries<'_>,
+    shape: QueryShape,
+    center: Vec3,
+    dir: Vec3,
+    distance: f32,
+    skin: f32,
+    ignored: &[ColliderId],
+) -> Sweep {
+    let filter = QueryFilter {
+        exclude_sensors: true,
+        only_tags: None,
+    };
+    let mut skipped = ArrayVec::<ColliderId, 4>::new();
+    for id in ignored {
+        if skipped.try_push(*id).is_err() {
+            break;
+        }
+    }
+    loop {
+        let Some(mut hit) = q.shape_cast_excluding(shape, center, dir, distance, filter, &skipped)
+        else {
+            return resting(q, shape, center, dir, skin, &skipped).unwrap_or(Sweep::Clear);
+        };
+        let in_shell = hit.toi < skin || hit.started_penetrating;
+        if in_shell
+            && let Some(normal) = contact_normal(q, shape, center, skin, hit.collider, &skipped)
+        {
+            hit.normal = normal;
+        }
+        let Some(normal) = plane_normal(hit.normal, in_shell) else {
+            return Sweep::Halt;
+        };
+        if dir.dot(normal) < -OPPOSE {
+            return Sweep::Blocked { hit, normal };
+        }
+        if skipped.contains(&hit.collider) || skipped.try_push(hit.collider).is_err() {
+            return Sweep::Clear;
+        }
+    }
+}
+
+fn resting(
+    q: &mut Queries<'_>,
+    shape: QueryShape,
+    center: Vec3,
+    dir: Vec3,
+    skin: f32,
+    skipped: &[ColliderId],
+) -> Option<Sweep> {
+    let mut found = ContactBuf::new();
+    q.contacts(shape, center, Quat::IDENTITY, skin, &mut found);
+    let hit = found
+        .into_iter()
+        .find(|hit| !skipped.contains(&hit.collider))?;
+    let normal = plane_normal(hit.normal, true)?;
+    if dir.dot(normal) >= -OPPOSE {
+        return None;
+    }
+    Some(Sweep::Blocked {
+        hit: ShapeHit {
+            toi: 0.0,
+            point: center,
+            normal: hit.normal,
+            collider: hit.collider,
+            started_penetrating: hit.depth > 0.0,
+        },
+        normal,
+    })
+}
+
+fn contact_normal(
+    q: &mut Queries<'_>,
+    shape: QueryShape,
+    center: Vec3,
+    skin: f32,
+    collider: ColliderId,
+    skipped: &[ColliderId],
+) -> Option<Vec3> {
+    if skipped.contains(&collider) {
+        return None;
+    }
+    let mut found = ContactBuf::new();
+    q.contacts(shape, center, Quat::IDENTITY, skin, &mut found);
+    found
+        .into_iter()
+        .find(|hit| hit.collider == collider)
+        .map(|hit| hit.normal)
+}
+
+fn plane_normal(raw: Vec3, in_shell: bool) -> Option<Vec3> {
     if !raw.is_finite() || raw.length() < 1e-6 {
         return None;
     }
+    let limit = if in_shell { SHELL } else { 1e-3 };
     let normal = raw.normalize();
     let snapped = Vec3::new(
-        if normal.x.abs() < 1e-3 { 0.0 } else { normal.x },
-        if normal.y.abs() < 1e-3 { 0.0 } else { normal.y },
-        if normal.z.abs() < 1e-3 { 0.0 } else { normal.z },
+        if normal.x.abs() < limit {
+            0.0
+        } else {
+            normal.x
+        },
+        if normal.y.abs() < limit {
+            0.0
+        } else {
+            normal.y
+        },
+        if normal.z.abs() < limit {
+            0.0
+        } else {
+            normal.z
+        },
     );
+    if snapped.length_squared() < 1e-8 {
+        return None;
+    }
     Some(snapped.normalize())
 }
 
@@ -160,8 +279,9 @@ fn rejected(body: &Body, pos: Vec3, velocity: Vec3, dt: f32) -> bool {
         || !body.height.is_finite()
         || !body.skin.is_finite()
         || body.radius <= 0.0
-        || body.skin < 0.0
+        || body.skin <= 0.0
         || body.height < body.radius * 2.0
+        || !(velocity * dt).is_finite()
 }
 
 fn clip_velocity(velocity: Vec3, planes: &[Vec3]) -> Vec3 {
@@ -192,5 +312,7 @@ fn clip_velocity(velocity: Vec3, planes: &[Vec3]) -> Vec3 {
     }
 }
 
+#[cfg(test)]
+mod contact_tests;
 #[cfg(test)]
 mod tests;

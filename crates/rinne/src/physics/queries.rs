@@ -26,6 +26,12 @@ enum Kind {
     Sensor,
 }
 
+struct CastControl<'a> {
+    filter: QueryFilter,
+    exclude: &'a [ColliderId],
+    stop_at_penetration: bool,
+}
+
 pub struct Queries<'a> {
     pub(crate) colliders: &'a ColliderSet,
     pub(crate) bodies: &'a RigidBodySet,
@@ -75,6 +81,52 @@ impl Queries<'_> {
         max: f32,
         filter: QueryFilter,
     ) -> Option<ShapeHit> {
+        self.cast_shape(
+            shape,
+            from,
+            rot,
+            dir,
+            max,
+            CastControl {
+                filter,
+                exclude: &[],
+                stop_at_penetration: true,
+            },
+        )
+    }
+
+    pub(crate) fn shape_cast_excluding(
+        &mut self,
+        shape: QueryShape,
+        from: Vec3,
+        dir: Vec3,
+        max: f32,
+        filter: QueryFilter,
+        exclude: &[ColliderId],
+    ) -> Option<ShapeHit> {
+        self.cast_shape(
+            shape,
+            from,
+            Quat::IDENTITY,
+            dir,
+            max,
+            CastControl {
+                filter,
+                exclude,
+                stop_at_penetration: false,
+            },
+        )
+    }
+
+    fn cast_shape(
+        &mut self,
+        shape: QueryShape,
+        from: Vec3,
+        rot: Quat,
+        dir: Vec3,
+        max: f32,
+        control: CastControl<'_>,
+    ) -> Option<ShapeHit> {
         self.bump(Kind::Shape);
         if !finite_vec(from) || !finite_quat(rot) {
             return None;
@@ -86,14 +138,27 @@ impl Queries<'_> {
         let bodies = self.bodies;
         let broad_phase = self.broad_phase;
         let dispatcher = self.dispatcher;
-        let want = filter.only_tags;
-        let pred = move |handle: ColliderHandle, _: &Collider| tag_matches(meta, handle, want);
-        let scene = scene_filter(flags_for(&filter, false), want.is_some(), &pred);
+        let want = control.filter.only_tags;
+        let exclude = control.exclude;
+        let pred = move |handle: ColliderHandle, _: &Collider| {
+            if !tag_matches(meta, handle, want) {
+                return false;
+            }
+            let (index, generation) = handle.into_raw_parts();
+            exclude
+                .iter()
+                .all(|id| id.index() != index || id.generation() != generation)
+        };
+        let scene = scene_filter(
+            flags_for(&control.filter, false),
+            want.is_some() || !exclude.is_empty(),
+            &pred,
+        );
         let pipeline = broad_phase.as_query_pipeline(dispatcher, bodies, colliders, scene);
         let options = ShapeCastOptions {
             max_time_of_impact: max,
             target_distance: 0.0,
-            stop_at_penetration: true,
+            stop_at_penetration: control.stop_at_penetration,
             compute_impact_geometry_on_penetration: true,
         };
         let (handle, hit) = pipeline.cast_shape(
