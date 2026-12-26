@@ -2,11 +2,53 @@
 
 Layer L3. Depends on: physics, world, time. Status: APPROVED 2026-12-14 (see decisions.md); 0.4 adds the Move runtime (D22, approved 2026-12-14, decided by Core, delegated by Ivan). Signatures below the shipped note are still sketches.
 
-R-025 ships `Character { pos, vel, facing }`. `size_of::<Character>()` is 36. `pos` is the feet. `tick` in parkour leaves `pos.y` and `vel.y` at 0. Default facing is -Z.
+R-025 ships `Character { pos, vel, facing }`. `size_of::<Character>()` is 36. `pos` is the feet. `tick` in parkour leaves `pos.y` and `vel.y` at 0. Default facing is -Z. The motor shipped in R-042. The ground probe and snap shipped in R-043. The move runtime below is still a sketch.
 
-R-042 ships `Motor::move_and_slide`. It takes `Queries`, `Body`, `max_slides`, the feet position, velocity, and `dt`, and returns `MoveResult { pos, velocity, hits }`. `MoveResult` is 284 bytes and `Clone`. `arrayvec` 0.7 does not implement `Copy`, so neither does `MoveResult`. `SlideHit` is 32 bytes. `max_slides` clamps into 1..=8. The capsule stays upright. Its center sits `height / 2` above the feet, and `half_height` is `height / 2 - radius`. The shape cast keeps `target_distance` at 0. Skin is subtracted from `toi`. A hit already inside the skin, or one that started penetrating, uses that collider's contact normal, and a component under 0.05 is dropped before the normal is renormalized. A farther hit drops a component under 1e-3, so a 5° face keeps its tilt. A cuboid hit uses that cuboid's nearest face, and a tie takes the face the motion opposes, so a flat floor stays up and a step edge stays the riser. A hit the motion does not oppose is skipped and the same segment is cast again. A miss falls back to one contact within the skin. `started_penetrating` travels 0 and does not push the capsule out. One plane clips the inward component. Two planes move along the unit cross product, so the angle between the planes does not scale the speed. A third distinct plane stops. A duplicate plane is not a second plane. A duplicate hit with no remaining travel, while a tangent remains, ignores that collider and casts the tangent. It does not zero the slide. Motion under 1e-6 m per call is dropped. Sensors are excluded. A non-finite input, a negative `dt`, a non-positive radius, a non-positive skin, a non-finite `velocity * dt`, or `height < 2 * radius` returns without a query. A zero `dt` or a zero velocity returns the same pose and does not query. `probe_ground`, snap, step-up, and depenetrate stay later. The parkour tick does not call the motor. The move runtime below is still a sketch.
+## Shipped motor (R-042)
+R-042 (main `3c35859`, PR #39) moves `crates/rinne/src/character.rs` to `crates/rinne/src/character/mod.rs` and ships the collide-and-slide motor. `crates/rinne/tests/sizes.rs` lists `character/mod.rs` as a hot file.
+
+```rust
+pub const MAX_SLIDES: usize = 8;
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Body { pub radius: f32, pub height: f32, pub skin: f32 }                 // 12 B
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct SlideHit { pub normal: Vec3, pub point: Vec3, pub collider: ColliderId } // 32 B
+#[derive(Clone, Debug, PartialEq)]
+pub struct MoveResult { pub pos: Vec3, pub velocity: Vec3, pub hits: ArrayVec<SlideHit, MAX_SLIDES> } // 284 B
+
+pub struct Motor;
+impl Motor {
+    pub fn move_and_slide(q: &mut Queries<'_>, body: &Body, max_slides: u32, slope_limit: f32, pos: Vec3, velocity: Vec3, dt: f32) -> MoveResult;
+}
+```
+
+- **Layout:** `Character` stays 36 B (Copy). `Body` is 12 B and `SlideHit` is 32 B with no padding; both are Copy. `MoveResult` is 284 B and `Clone`, not `Copy`, because `arrayvec` 0.7 does not implement `Copy`. It stores up to 8 hits inline. Tests assert the sizes of `Character`, `SlideHit`, and `MoveResult`.
+- **Capsule and input:** `pos` is the feet. The capsule is always upright; its center is `height / 2` above the feet and its `half_height` is `height / 2 - radius`. `max_slides` is clamped to 1..=8. `slope_limit` is radians. Non-finite position, velocity, `dt`, `slope_limit`, or body dimensions, negative `dt`, `slope_limit` outside 0..=π/2, radius ≤ 0, skin ≤ 0, `height < 2 * radius`, or a non-finite `velocity * dt` returns without a query: the original position is kept if finite (otherwise zero), velocity is zero, and there are no hits. Zero `dt` or zero velocity returns the same position and velocity without a query.
+- **Sweep:** each iteration casts along `velocity * time_left` with sensors excluded. The cast uses `target_distance = 0`; the motor travels `(toi - skin)` clamped to the segment and reduces the remaining time proportionally. A hit with `started_penetrating` travels 0; the motor does not push the capsule out. A remaining motion shorter than 1e-6 m, or a non-finite distance, ends the loop.
+- **Normals:** a hit inside the skin (`toi < skin`) or starting in penetration takes that collider's contact normal when one exists. `Queries::cuboid_face` then snaps a cuboid hit to the cuboid's nearest face in the collider's local frame; other shapes keep their normal (see `physics.md`). After that, the motor normalizes the normal, zeroes components whose absolute value is below 0.05 inside the skin or below 1e-3 farther away, and renormalizes, so a 5° face keeps its tilt. A non-finite or degenerate normal on a cast hit stops the move with zero velocity.
+- **Resting contact:** a hit whose direction does not oppose the motion (`dir · normal ≥ -1e-4`) is skipped and the same segment is cast again; each sweep keeps up to 4 skipped colliders. If the cast misses, one `contacts` query within the skin checks for a resting contact and uses the first non-skipped one; its recorded point is the capsule center.
+- **Planes:** the first plane removes the inward velocity component. The second plane projects velocity onto the unit cross product of the two normals, so an acute crease keeps the along-speed; nearly parallel planes, or a crease direction that enters either plane, stop the move. A third distinct plane stops with zero velocity and is not recorded. `hits` records only the first two distinct planes.
+- **Duplicates:** normals with a dot product above 0.999 are the same plane and add no hit. A duplicate with zero travel replaces velocity with its tangent and ignores that collider for the rest of the call (up to 4 ignored colliders); if the tangent is ≤ 1e-3 or the ignore list is full, the move stops.
+- **Coverage:** feet on the floor keep walking, straight or diagonally, without sinking or launching. Forty ticks of horizontal walking on a flat floor without gravity stay at y = 0. A walk starting one skin width above the floor stops at a stair riser, as a floor start does. Touching a wall still slides along it. A 45° wall slide keeps tangential speed, a corner stops, and 30 m/s does not tunnel through a wall.
+- **Slope:** after the face snap, a steep floor (`normal.y > 0` and below the cosine test in "Shipped ground") that the motion is climbing becomes its horizontal unit normal when that slide would raise y and `velocity.y` is at most 1e-4. A downhill slide keeps the face. A ceiling is unchanged. `ANY_SLOPE` is π/2, so the R-042 benches climb every floor.
+- **Later work:** step-up and `depenetrate` remain future work. The parkour tick and the test game do not call the motor or the probe yet.
+
+## Shipped ground (R-043)
+`GroundParams` is `slope_limit`, `snap_distance`, and `perch_radius`. It is 12 B. Defaults are 46°, 0.30 m, and 0.15 m. `GroundInfo` is 60 B. `ground_velocity` is always zero. `grounded` and `walkable` are the same value. A miss keeps normal +Y, puts the point at the feet, and sets `distance` to `snap_distance`. A rejected body, a non-finite position, a negative snap or perch, or a slope outside 0..=π/2 returns `GroundInfo::default()` and does not query.
+
+`probe_ground` casts that same capsule straight down. The cast starts above the feet by `radius * (1 - cos) / cos + skin`, where `cos` is `slope_limit.cos()` clamped to at least 0.05. That lift separates a capsule whose feet sit on a plane at the limit, so the support-map cast does not start in intersection. Reported distance subtracts the lift and the skin. A penetrating start reports distance 0. Sensors are excluded. A cuboid keeps its face and does not take a contact. Another shape that starts inside the skin takes one contact.
+
+A face is ground when `normal.y` is at least `cos(slope_limit) - 8 * f32::EPSILON` and the perch test passes. The perch test removes the part of the horizontal offset that lies along the slope, then compares the remainder with `max(radius - perch_radius, 0)`. On a flat normal that part is zero. A capsule centered on a 46° plane meets the face about `radius * sin(46°)` (0.25 m) downhill of the feet, past the 0.20 m allowance, so a raw horizontal distance would leave that ramp ungrounded.
+
+When the first hit is not ground, and it is not a steep face (`normal.y` above 0.05 and failing the cosine), one more cast ignores that collider. A steep face is the answer, including when a floor sits behind it inside the snap. A flat floor and a 46° ramp are one shape cast and no contact. A stair lip can be two casts.
+
+`snap_to_ground` returns `pos - Y * distance` when grounded, and `None` otherwise. It does not read velocity. Callers skip it when `velocity.y` is above 1e-3.
+
+A walk at 4 m/s and 120 Hz for 360 ticks climbs a 46° ramp and stays grounded on that face. The same walk with a 46° limit does not climb a 47° ramp. `ANY_SLOPE` still climbs the 47° ramp. Walking down a 20° ramp stays grounded. Three stairs of 0.20 m stay grounded. A 0.40 m drop is grounded on some ticks and airborne on others.
 
 ## Types
+The following is the planned extended API. The shipped `GroundParams` is the three fields above. The sketch still adds `step_height`, `max_slides`, `stop_on_slope`, and `crest_launch_speed`. `MoveResult` does not yet contain `ground`, `stepped`, or `depenetrated`.
+
 ```rust
 pub const MAX_SLIDES: usize = 8;   // GroundParams.max_slides is clamped to 1..=MAX_SLIDES
 pub struct Body { pub radius: f32, pub height: f32, pub skin: f32 }      // height changes with stance
@@ -121,6 +163,8 @@ pub struct Profile<T> { pub version: u32, pub name: ArrayString<24>, pub tun: T,
 `MomentumFile` is the RON form (move names as strings); `Profile::compile(&set) -> Result<Compiled<T>, ProfileError>` resolves names to `ModeTag`s once at load (cold path) and the tick reads `&Compiled<T>`. Loading and hot reload: `config.md`. A profile file holds overrides only; missing fields take the engine defaults.
 
 ## Algorithm (normative summary; details in movement.md §4–6)
+R-042 implements the collide-and-slide part of step 2, without step-up. R-043 implements steps 3 and 4, with the perch projection and the second cast in "Shipped ground". Step 1 is still future work.
+
 1. `depenetrate` (contacts deeper than skin → push out, ≤ 4 iter, ≤ depen_max).
 2. Loop ≤ `max_slides`: cast capsule along remaining `v*dt`; move to `toi - skin`; if hit: try step-up (grounded, horizontal-ish hit, step ≤ step_height); else clip `v -= n * dot(v, n)` (+ crease along `cross(n1, n2)` on second plane; stop on third).
 3. `probe_ground`: capsule cast down `snap_distance + skin`; walkable if `n.y ≥ cos(slope_limit)` and perch rule passes.
@@ -145,9 +189,9 @@ impl Hitstop { pub fn freeze(&mut self, frames: u8, k: u8); pub fn frozen(&self)
 Trait-object moves (`Box<dyn Move>`; D22 option B), a data-only move graph, pushing dynamic bodies, moving platforms, rotation of the capsule (always upright), non-capsule bodies.
 
 ## Performance & memory
-- **Hot path:** Motor::move_and_slide, probe_ground, snap_to_ground, depenetrate, fits: about 6 queries per tick while moving (<= 4 slide casts + 1 ground probe + depenetration contacts), up to 9 with a step-up.
-- **Allocation policy:** zero. Every query takes q: &mut Queries (scratch inside), results are Copy structs or fixed ArrayVec (MoveResult.hits, ContactBuf on the stack). max_slides is clamped to MAX_SLIDES so the hit list can never spill. No Vec, no clone of Body or GroundParams (both Copy).
-- **Data layout:** Body, GroundParams, GroundInfo, MoveResult are small Copy structs (< 128 B each, so they live in registers and L1). SafePositions (8 x Vec3 ring) is cold-ish: touched every 0.5 s.
-- **Budget share:** T3 (logic) + T4 (queries): move_and_slide <= 20 us median / 6 queries; probe_ground <= 8 us.
+- **Hot path:** Motor::move_and_slide, probe_ground, snap_to_ground, depenetrate, fits: about 6 queries per tick while moving (<= 4 slide casts + 1 ground probe + depenetration contacts), up to 9 with a step-up. A flat floor and a 46° ramp are one shape cast and no contact. A stair lip can add a second shape cast.
+- **Allocation policy:** zero. Every query takes q: &mut Queries (scratch inside), results are Copy structs or fixed ArrayVec (MoveResult.hits, ContactBuf on the stack). R-042 keeps planes (2), ignored colliders (4), and per-sweep skipped colliders (4) in stack ArrayVecs; `move_and_slide_allocates_nothing` runs wall and crease calls 4 times to warm up and 8 times under `NoAllocGuard`, with 0 allocations. `probe_and_snap_allocate_nothing` uses the same warmup and measures a floor probe, a snap from 0.20 m, a beam probe, a missed snap from 0.50 m, a 46° ramp probe, and a stair-lip probe. max_slides is clamped to MAX_SLIDES so the hit list can never spill. No Vec, no clone of Body or GroundParams (both Copy).
+- **Data layout:** Body is 12 B Copy. GroundParams is 12 B and GroundInfo is 60 B. Both are Copy, and `character/ground.rs` const-asserts those sizes. They are not rows in §4.1 or `perf/baseline.ron`. The shipped MoveResult is 284 B, Clone but not Copy, and lives on the stack. SafePositions (8 x Vec3 ring) is cold-ish: touched every 0.5 s.
+- **Budget share:** T3 (logic) + T4 (queries): move_and_slide <= 20 us median / 6 queries; probe_ground <= 8 us. R-042 meets the slide budget on the four bench scenes (performance.md §7.2). R-043 meets the probe budget. The 6-query limit is tested on those slide scenes with `max_slides = 4`; the motor does not enforce it as a runtime cap. Skipped hits and contact lookups add queries, and the eight-slide fan test records 16 shape casts.
 - **Move runtime (0.4):** `tick<M>` is monomorphized per set (static `match` over `ModeTag`, no vtable, no `Box<dyn>`); `Senses` caches each probe once per tick so moves share queries; `MomentumTable` is an `ArrayVec<_, 64>` scanned only on a mode change; `Profile` is read by reference in the tick and swapped between ticks. `M::Mode` is Copy and size-asserted (<= 112 B); `CharCore` <= 192 B; `Controller<M>` <= 512 B. Overhead of the generic runtime over a hand-written enum match: <= 2 µs per tick (bench `runtime_dispatch`).
-- **Measured by:** benches move_and_slide (open, wall, crease, stairs), probe_ground and runtime_dispatch, QueryStats per scenario (tier-1 baseline), alloc harness on all scenarios.
+- **Measured by:** benches move_and_slide (open, wall, crease, stairs; shipped in R-042), probe_ground (flat, slope, edge; shipped in R-043), runtime_dispatch, QueryStats per scenario (tier-1 baseline), alloc harness on all scenarios.

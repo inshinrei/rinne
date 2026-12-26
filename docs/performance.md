@@ -216,7 +216,7 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `Rule` (momentum) / `Momentum` | ≤ 24 B / ≤ 12 B | table is `ArrayVec<Rule, 64>` ≤ 1.6 KiB |
 | `FeelState` / `AnimOut` | ≤ 80 B / ≤ 160 B | Copy, stack |
 | `Dust` / `TrailPoint` | 40 B / 20 B | pools: 7.5 KiB, 2 KiB |
-| `Contact` / `SlideHit` / `RayHit` | ≤ 32 B / 32 B / 40 B | |
+| `Contact` / `SlideHit` / `RayHit` | ≤ 32 B / 32 B / 40 B | `SlideHit` asserted 32 B in R-042, 0 padding |
 | `DebugLine` | 32 B (a: Vec3, b: Vec3, color: u32 + pad) | GPU vertex 16 B |
 | `FrameData` / `Combatant` / `CombatClock` | ≤ 160 B / ≤ 64 B / ≤ 16 B | D37, R-162; `FrameData` ≤ 160 B since D39 (was ≤ 128 B: sector shape, projectile, deflect_posture) |
 | `CombatEvent` / `Hitstop` / `TargetLock` / `Brain` | ≤ 48 B / 2 B / ≤ 24 B / ≤ 64 B | D37 |
@@ -224,6 +224,7 @@ Apple M-series CPU cache lines are 128 bytes (`sysctl hw.cachelinesize`; x86 is 
 | `level::Solid` | 192 B | R-041, align 16; measured, not asserted; 2,000 solids = 384,000 B |
 | `level::LevelPlan` / `GreyboxCache` / `LevelHandle` | 152 B / 224 B / 104 B | R-041, measured; other level types are listed in `modules/level.md` |
 | `assets::LevelWatch` | 72 B; 112 B with `dev` | R-041, measured |
+| `character::Body` / `MoveResult` | 12 B / 284 B | R-042; `Body` is Copy; `MoveResult` is asserted 284 B, Clone not Copy, with 8 inline hits |
 
 ### 4.2 Rules
 
@@ -270,6 +271,8 @@ Preconditions we keep now: no global mutable state; thread-locals only for the a
 - Every scenario test (R-075) and the 10-minute random-input bot (S8) run under the harness. Gate: 0 allocations per tick.
 - Frame-side: a headless frame harness (no GPU) covers camera, propagate, animation, extract, debug draw, audio mapping; the GPU encode part is measured locally on Metal and reported with the `Wgpu` tag.
 - R-041: an unchanged `LevelWatch::poll_reload` allocates 0. The test game's allocation smoke (`games/test-a16277/src/budget.rs`) takes four samples after warm-up and logs the minimum for `Ours`, `Ui`, and `Audio` as `frame_allocs_*`, and the number of nonzero samples as `frame_spikes_*`. Each minimum must be 0. macOS allows one nonzero sample per tag, because AppKit `resetCursorRects` can allocate; other targets allow none.
+- R-042: `move_and_slide` keeps planes, ignored and skipped colliders, contacts, and hits on the stack. `move_and_slide_allocates_nothing` asserts 0 allocations, reallocations, and deallocations for 8 wall and crease iterations after 4 warm-up iterations.
+- R-043: `probe_and_snap_allocate_nothing` uses that same warmup. The measured calls are a floor probe, a snap from 0.20 m, a beam probe, a missed snap from 0.50 m, a 46° ramp probe, and a stair-lip probe. Each allocates 0. The ramp cast starts above the plane so the support-map query does not begin in intersection.
 - Heap investigations (who allocates, how much) use dhat (https://github.com/nnethercote/dhat-rs) behind a `dhat-heap` feature; the idea of trapping on allocation follows assert_no_alloc (https://github.com/Windfisch/rust-assert-no-alloc), but we need per-thread counts and tags, so we write ~150 lines instead of adding the crate.
 
 ### 7.2 Benchmarks (criterion, R-007)
@@ -288,7 +291,9 @@ Criterion (https://github.com/bheisler/criterion.rs) in `crates/rinne/benches/` 
 
 R-040 measured `queries` on 700 static cuboids (half-extent 0.5, spacing 4 m), one hitting query per iteration, `update_queries` outside the loop. Apple M1 Pro, 10 cores, 32 GiB, bench profile, 100 samples. Five batches stayed within about 1%. The confirmation run, after the `live` flag, was load 6.80 / 13.29 / 15.04: ray 101.661 ns (95% CI 101.378 to 101.812), capsule cast 630.176 ns (627.871 to 633.543), overlap 61.664 ns (61.578 to 61.893), contacts 142.173 ns (141.709 to 143.178). The table uses those medians in µs. The old ceilings were 1 / 5 / 3 / 8 µs. CI does not assert the times. R-171 measured 0 allocations per query on that scene.
 
-R-042 measured `move_and_slide` on an Apple M1 Pro, 10 cores, 32 GiB, load 5.35 / 10.32 / 8.41, bench profile, 100 samples, 3 s warmup. The world is built outside the timed loop. The open floor starts at y=1, so the horizontal cast misses. Open floor 78.879 ns (95% CI 78.579 to 79.308), wall 1.8633 µs (1.8621 to 1.8662), crease 4.4447 µs (4.4315 to 4.4522), stairs 5.8990 µs (5.8935 to 5.9057). All four sit under 20 µs. Each interval is under 1% of its median. CV is 2.16%, 1.92%, 1.51%, and 1.78%. The limiter is the shape cast. A miss of the single floor cuboid is cheaper than a hit, so the open floor is faster than the wall. Crease and stairs take several casts. The query ceiling of 6 and 0 allocations per call are unit tests on the same scenes. CI does not assert the times. A cuboid face snap reads that collider's pose on a hit. It adds no query and no allocation. These medians were not remeasured. Load during that change was 17.46 / 8.50 / 7.13.
+R-042 (main `3c35859`, PR #39) measured `move_and_slide` on an Apple M1 Pro, 10 cores, 32 GiB, load 5.35 / 10.32 / 8.41, bench profile, 100 samples, 3 s warmup. The world is built outside the timed loop. The open floor starts at y=1, so the horizontal cast misses. Open floor 78.879 ns (95% CI 78.579 to 79.308), wall 1.8633 µs (1.8621 to 1.8662), crease 4.4447 µs (4.4315 to 4.4522), stairs 5.8990 µs (5.8935 to 5.9057). All four sit under 20 µs. Each interval is under 1% of its median. CV is 2.16%, 1.92%, 1.51%, and 1.78%. The limiter is the shape cast. A miss of the single floor cuboid is cheaper than a hit, so the open floor is faster than the wall. Crease and stairs take several casts. The query ceiling of 6 is a unit test on all four scenes; the zero-allocation unit test covers wall and crease. CI does not assert the times. A cuboid face snap reads that collider's pose on a hit. It adds no query and no allocation. These medians were not remeasured after cuboid face snapping was added. Load during that change was 17.46 / 8.50 / 7.13. The benches in `crates/rinne/benches/perf.rs` use `max_slides = 4` and a capsule of radius 0.35 m, height 1.8 m, and skin 0.02 m. `open_floor` moves 1 m horizontally; `wall` and `crease` move diagonally into one or two walls; `stairs` moves into three separate cuboid steps.
+
+R-043 measured `probe_ground` on the same machine, load 3.19 / 3.93 / 6.18, bench profile, 100 samples, 3 s warmup. One run. The world is built outside the timed loop, and the warmup probe asserts a hit. Flat 540.67 ns (95% CI 538.63 to 543.03), slope 1.3198 µs (1.3144 to 1.3262), edge 575.62 ns (573.71 to 577.76). Sample medians are 536.60 ns, 1.3132 µs, and 570.91 ns. CV is 1.81%, 2.77%, and 1.32%. High outliers were 19%, 14%, and 22% of the samples. All three sit under 8 µs. CI does not assert the times. Flat and slope each take one shape cast and no contact. Flat is an axis-aligned floor. Slope is one cuboid rotated to 46°, with the feet on that face. There is no CPU profile of the cast. `GroundParams` is 12 B and `GroundInfo` is 60 B, const-asserted in `character/ground.rs`, and not added to §4.1 or `perf/baseline.ron`.
 
 The other rows above arrive with their modules.
 
@@ -456,5 +461,5 @@ Approved by D36 (2026-12-16), not yet in the repo's AGENTS.md: **fontdue** 0.9.5
 2. **wgpu allocates inside encoders and submit.** Budgeted as the `Wgpu` tag (§3.1), not hidden.
 3. **kira allocates when starting a sound** (handles). Counted under `Audio`; the cap is the measured baseline.
 4. **Timestamp queries on Apple GPUs** (pass-boundary only vs inside passes): verify features on M1 in R-085.
-5. **CPU numbers (µs per query, ms per encode) are estimates** from experience, not measurements. R-040, R-042, R-084 replace them with measured values, edited in this file.
+5. **CPU numbers (µs per query, ms per encode) are estimates** from experience, not measurements. R-040, R-042, R-084 replace them with measured values, edited in this file. R-040 and R-042 have recorded their measurements in §7.2; R-084 remains.
 6. **128 B cache line and 128 KB L1D** are as reported for M1; verify with `sysctl`.
