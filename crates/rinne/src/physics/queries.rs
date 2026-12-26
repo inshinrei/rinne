@@ -3,7 +3,7 @@ use rapier3d::parry::math::Pose;
 use rapier3d::parry::query::{
     DefaultQueryDispatcher, ShapeCastOptions, ShapeCastStatus, contact, intersection_test,
 };
-use rapier3d::parry::shape::Shape;
+use rapier3d::parry::shape::{Shape, ShapeType};
 use rapier3d::prelude::{
     BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, QueryFilter as RapierFilter,
     QueryFilterFlags, Ray, RigidBodySet,
@@ -24,6 +24,12 @@ enum Kind {
     Overlap,
     Contact,
     Sensor,
+}
+
+struct CastControl<'a> {
+    filter: QueryFilter,
+    exclude: &'a [ColliderId],
+    stop_at_penetration: bool,
 }
 
 pub struct Queries<'a> {
@@ -75,6 +81,52 @@ impl Queries<'_> {
         max: f32,
         filter: QueryFilter,
     ) -> Option<ShapeHit> {
+        self.cast_shape(
+            shape,
+            from,
+            rot,
+            dir,
+            max,
+            CastControl {
+                filter,
+                exclude: &[],
+                stop_at_penetration: true,
+            },
+        )
+    }
+
+    pub(crate) fn shape_cast_excluding(
+        &mut self,
+        shape: QueryShape,
+        from: Vec3,
+        dir: Vec3,
+        max: f32,
+        filter: QueryFilter,
+        exclude: &[ColliderId],
+    ) -> Option<ShapeHit> {
+        self.cast_shape(
+            shape,
+            from,
+            Quat::IDENTITY,
+            dir,
+            max,
+            CastControl {
+                filter,
+                exclude,
+                stop_at_penetration: false,
+            },
+        )
+    }
+
+    fn cast_shape(
+        &mut self,
+        shape: QueryShape,
+        from: Vec3,
+        rot: Quat,
+        dir: Vec3,
+        max: f32,
+        control: CastControl<'_>,
+    ) -> Option<ShapeHit> {
         self.bump(Kind::Shape);
         if !finite_vec(from) || !finite_quat(rot) {
             return None;
@@ -86,14 +138,27 @@ impl Queries<'_> {
         let bodies = self.bodies;
         let broad_phase = self.broad_phase;
         let dispatcher = self.dispatcher;
-        let want = filter.only_tags;
-        let pred = move |handle: ColliderHandle, _: &Collider| tag_matches(meta, handle, want);
-        let scene = scene_filter(flags_for(&filter, false), want.is_some(), &pred);
+        let want = control.filter.only_tags;
+        let exclude = control.exclude;
+        let pred = move |handle: ColliderHandle, _: &Collider| {
+            if !tag_matches(meta, handle, want) {
+                return false;
+            }
+            let (index, generation) = handle.into_raw_parts();
+            exclude
+                .iter()
+                .all(|id| id.index() != index || id.generation() != generation)
+        };
+        let scene = scene_filter(
+            flags_for(&control.filter, false),
+            want.is_some() || !exclude.is_empty(),
+            &pred,
+        );
         let pipeline = broad_phase.as_query_pipeline(dispatcher, bodies, colliders, scene);
         let options = ShapeCastOptions {
             max_time_of_impact: max,
             target_distance: 0.0,
-            stop_at_penetration: true,
+            stop_at_penetration: control.stop_at_penetration,
             compute_impact_geometry_on_penetration: true,
         };
         let (handle, hit) = pipeline.cast_shape(
@@ -264,6 +329,21 @@ impl Queries<'_> {
         })
     }
 
+    pub(crate) fn cuboid_face(&self, id: ColliderId, normal: Vec3, dir: Vec3) -> Option<Vec3> {
+        if !normal.is_finite() || !dir.is_finite() {
+            return None;
+        }
+        let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
+        let collider = self.colliders.get(handle)?;
+        if collider.shape().shape_type() != ShapeType::Cuboid {
+            return None;
+        }
+        let rotation = collider.position().rotation;
+        let quat = Quat::from_xyzw(rotation.x, rotation.y, rotation.z, rotation.w);
+        let face = nearest_face(quat.inverse() * normal, quat.inverse() * dir)?;
+        Some(quat * face)
+    }
+
     fn sensor_at(
         &self,
         index: u32,
@@ -283,6 +363,32 @@ impl Queries<'_> {
         }
         Some((ColliderId::new(index, meta.generation), kind))
     }
+}
+
+fn nearest_face(normal: Vec3, dir: Vec3) -> Option<Vec3> {
+    let weight = normal.abs();
+    let best = weight.max_element();
+    if best < 1e-6 {
+        return None;
+    }
+    let mut face = None;
+    let mut oppose = f32::MAX;
+    for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+        if weight.dot(axis) + 1e-4 < best {
+            continue;
+        }
+        let sign = normal.dot(axis).signum();
+        if sign == 0.0 {
+            continue;
+        }
+        let candidate = axis * sign;
+        let into = dir.dot(candidate);
+        if into < oppose {
+            oppose = into;
+            face = Some(candidate);
+        }
+    }
+    face
 }
 
 pub(crate) fn tag_of(meta: &[Meta], id: ColliderId) -> SurfaceTag {
