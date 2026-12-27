@@ -7,7 +7,7 @@ use crate::physics::{ColliderId, ContactBuf, Queries, QueryFilter, QueryShape, S
 
 mod ground;
 
-pub use ground::{ANY_SLOPE, GroundInfo, GroundParams};
+pub use ground::{ANY_SLOPE, GroundInfo, GroundParams, GroundSnap};
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Character {
@@ -140,7 +140,7 @@ impl Motor {
                 break;
             }
             planes.push(normal);
-            velocity = clip_velocity(velocity, &planes);
+            velocity = clip_velocity(velocity, &planes, slope_limit);
             let _ = hits.try_push(SlideHit {
                 normal,
                 point: hit.point,
@@ -381,17 +381,13 @@ fn rejected(body: &Body, pos: Vec3, velocity: Vec3, dt: f32, slope_limit: f32) -
         || !(velocity * dt).is_finite()
 }
 
-fn clip_velocity(velocity: Vec3, planes: &[Vec3]) -> Vec3 {
+fn clip_velocity(velocity: Vec3, planes: &[Vec3], slope_limit: f32) -> Vec3 {
     match planes {
-        [normal] => {
-            let dot = velocity.dot(*normal);
-            if dot < 0.0 {
-                velocity - *normal * dot
-            } else {
-                velocity
-            }
-        }
+        [normal] => clip_plane(velocity, *normal),
         [first, second] => {
+            if let Some(ramp) = floor_ramp(*first, *second, velocity, slope_limit) {
+                return clip_plane(velocity, ramp);
+            }
             let crease = first.cross(*second);
             if crease.length_squared() < 1e-8 {
                 Vec3::ZERO
@@ -406,6 +402,38 @@ fn clip_velocity(velocity: Vec3, planes: &[Vec3]) -> Vec3 {
             }
         }
         _ => velocity,
+    }
+}
+
+fn clip_plane(velocity: Vec3, normal: Vec3) -> Vec3 {
+    let dot = velocity.dot(normal);
+    if dot < 0.0 {
+        velocity - normal * dot
+    } else {
+        velocity
+    }
+}
+
+fn floor_ramp(first: Vec3, second: Vec3, velocity: Vec3, slope_limit: f32) -> Option<Vec3> {
+    if !clears_slope(first.y, slope_limit) || !clears_slope(second.y, slope_limit) {
+        return None;
+    }
+    let (floor, ramp) = if first.y >= second.y {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    if floor.y < 0.95 || ramp.y < 0.5 || ramp.y >= floor.y - 1e-4 {
+        return None;
+    }
+    let wish = Vec3::new(velocity.x, 0.0, velocity.z);
+    if wish.length_squared() <= 1e-8 {
+        return None;
+    }
+    if ramp.dot(wish) < floor.dot(wish) - 1e-4 {
+        Some(ramp)
+    } else {
+        None
     }
 }
 

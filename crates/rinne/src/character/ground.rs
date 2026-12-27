@@ -1,5 +1,6 @@
 use std::mem::size_of;
 
+use arrayvec::ArrayVec;
 use glam::Vec3;
 
 use crate::physics::{ColliderId, Queries, QueryFilter, QueryShape, ShapeHit, SurfaceTag};
@@ -30,8 +31,15 @@ pub struct GroundInfo {
     pub walkable: bool,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct GroundSnap {
+    pub pos: Vec3,
+    pub info: GroundInfo,
+}
+
 const _: () = assert!(size_of::<GroundParams>() == 12);
 const _: () = assert!(size_of::<GroundInfo>() == 60);
+const _: () = assert!(size_of::<GroundSnap>() == 72);
 
 impl Default for GroundParams {
     fn default() -> Self {
@@ -69,15 +77,23 @@ impl Motor {
             return GroundInfo::default();
         }
         let shape = capsule(body);
-        let lift = cast_lift(body, gp.slope_limit);
+        let lift = cast_lift(body);
         let center = pos + Vec3::Y * (body.height * 0.5 + lift);
         let filter = QueryFilter {
             exclude_sensors: true,
             only_tags: None,
         };
         let reach = gp.snap_distance + body.skin + lift;
-        let Some(hit) = q.shape_cast_excluding(shape, center, Vec3::NEG_Y, reach, filter, &[])
-        else {
+        let mut skipped = ArrayVec::<ColliderId, 4>::new();
+        let Some(hit) = cast_down(
+            q,
+            shape,
+            center,
+            reach,
+            filter,
+            &mut skipped,
+            pos.y + body.radius,
+        ) else {
             return missed(pos, gp.snap_distance);
         };
         let info = ground_hit(q, shape, center, body, gp, pos, &hit);
@@ -88,8 +104,18 @@ impl Motor {
         let Some(id) = info.collider else {
             return info;
         };
-        let Some(lower) = q.shape_cast_excluding(shape, center, Vec3::NEG_Y, reach, filter, &[id])
-        else {
+        if skipped.try_push(id).is_err() {
+            return info;
+        }
+        let Some(lower) = cast_down(
+            q,
+            shape,
+            center,
+            reach,
+            filter,
+            &mut skipped,
+            pos.y + body.radius,
+        ) else {
             return info;
         };
         let stepped = ground_hit(q, shape, center, body, gp, pos, &lower);
@@ -101,12 +127,14 @@ impl Motor {
         body: &Body,
         gp: &GroundParams,
         pos: Vec3,
-    ) -> Option<Vec3> {
+    ) -> GroundSnap {
         let info = Self::probe_ground(q, body, gp, pos);
-        if !info.grounded {
-            return None;
-        }
-        Some(pos - Vec3::Y * info.distance)
+        let pos = if info.grounded {
+            pos - Vec3::Y * info.distance
+        } else {
+            pos
+        };
+        GroundSnap { pos, info }
     }
 }
 
@@ -127,12 +155,8 @@ fn ground_hit(
     pos: Vec3,
     hit: &ShapeHit,
 ) -> GroundInfo {
-    let lift = cast_lift(body, gp.slope_limit);
-    let distance = if hit.started_penetrating {
-        0.0
-    } else {
-        (hit.toi - body.skin - lift).max(0.0)
-    };
+    let lift = cast_lift(body);
+    let distance = (hit.toi - body.skin - lift).max(0.0);
     let normal = ground_normal(q, shape, center, body.skin, hit).unwrap_or(Vec3::ZERO);
     let walkable =
         clears_slope(normal.y, gp.slope_limit) && perched(body, gp, pos, hit.point, normal);
@@ -159,10 +183,30 @@ fn probe_ok(body: &Body, gp: &GroundParams, pos: Vec3) -> bool {
 }
 
 const WALL_Y: f32 = 0.05;
+const LIFT_COS: f32 = 0.05;
 
-fn cast_lift(body: &Body, slope_limit: f32) -> f32 {
-    let cos = slope_limit.cos().clamp(0.05, 1.0);
-    body.radius * (1.0 - cos) / cos + body.skin
+fn cast_lift(body: &Body) -> f32 {
+    body.radius * (1.0 - LIFT_COS) / LIFT_COS + body.skin
+}
+
+fn cast_down(
+    q: &mut Queries<'_>,
+    shape: QueryShape,
+    center: Vec3,
+    reach: f32,
+    filter: QueryFilter,
+    skipped: &mut ArrayVec<ColliderId, 4>,
+    max_point_y: f32,
+) -> Option<ShapeHit> {
+    loop {
+        let hit = q.shape_cast_excluding(shape, center, Vec3::NEG_Y, reach, filter, skipped)?;
+        if hit.point.y <= max_point_y {
+            return Some(hit);
+        }
+        if skipped.try_push(hit.collider).is_err() {
+            return None;
+        }
+    }
 }
 
 fn perched(body: &Body, gp: &GroundParams, feet: Vec3, point: Vec3, normal: Vec3) -> bool {

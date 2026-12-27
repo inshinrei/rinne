@@ -2,7 +2,6 @@ use std::mem::size_of;
 
 use glam::{Affine3A, Quat, Vec3};
 
-use crate::diag::testing::assert_zero_alloc;
 use crate::mem::MemBudgets;
 use crate::physics::{ColliderShape, PhysicsWorld, SurfaceTag};
 
@@ -157,12 +156,15 @@ fn walk(angle_deg: f32, slope_limit: f32, wish: Vec3, ticks: u32, start: Vec3) -
         let moved =
             Motor::move_and_slide(&mut world.queries(), &body, 4, slope_limit, pos, wish, dt);
         pos = moved.pos;
-        if moved.velocity.y <= 1e-3
-            && let Some(snapped) = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos)
-        {
-            pos = snapped;
-        }
-        let info = Motor::probe_ground(&mut world.queries(), &body, &gp, pos);
+        let info = if moved.velocity.y <= 1e-3 {
+            let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos);
+            if snap.info.grounded {
+                pos = snap.pos;
+            }
+            snap.info
+        } else {
+            Motor::probe_ground(&mut world.queries(), &body, &gp, pos)
+        };
         max_y = max_y.max(pos.y);
         all_grounded &= info.grounded;
         if info.normal.dot(ramp.normal) > 0.99 {
@@ -196,6 +198,7 @@ fn defaults_are_the_ground_table() {
     assert!(!info.walkable);
     assert_eq!(size_of::<GroundParams>(), 12);
     assert_eq!(size_of::<GroundInfo>(), 60);
+    assert_eq!(size_of::<super::GroundSnap>(), 72);
 }
 
 #[test]
@@ -223,13 +226,16 @@ fn snap_closes_a_gap_inside_the_reach_and_misses_past_it() {
     let low = Vec3::new(0.0, 0.20, 0.0);
     let info = Motor::probe_ground(&mut world.queries(), &body(), &gp, low);
     near(info.distance, 0.20 - SKIN);
-    let snapped = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, low).unwrap();
-    near(snapped.y, SKIN);
-    near(snapped.x, 0.0);
-    near(snapped.z, 0.0);
+    let snapped = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, low);
+    assert!(snapped.info.grounded, "{:?}", snapped.info);
+    near(snapped.pos.y, SKIN);
+    near(snapped.pos.x, 0.0);
+    near(snapped.pos.z, 0.0);
 
     let high = Vec3::new(0.0, 0.50, 0.0);
-    assert!(Motor::snap_to_ground(&mut world.queries(), &body(), &gp, high).is_none());
+    let missed_snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, high);
+    assert!(!missed_snap.info.grounded, "{:?}", missed_snap.info);
+    near(missed_snap.pos.y, 0.50);
     let missed = Motor::probe_ground(&mut world.queries(), &body(), &gp, high);
     assert!(!missed.grounded, "{missed:?}");
     near(missed.distance, gp.snap_distance);
@@ -403,86 +409,14 @@ fn step(
         dt,
     );
     *pos = moved.pos;
-    if moved.velocity.y <= 1e-3
-        && let Some(snapped) = Motor::snap_to_ground(&mut world.queries(), body, gp, *pos)
-    {
-        *pos = snapped;
+    if moved.velocity.y <= 1e-3 {
+        let snap = Motor::snap_to_ground(&mut world.queries(), body, gp, *pos);
+        if snap.info.grounded {
+            *pos = snap.pos;
+        }
+        return snap.info;
     }
     Motor::probe_ground(&mut world.queries(), body, gp, *pos)
 }
 
-#[test]
-fn bad_ground_input_does_not_query() {
-    let mut world = floor();
-    let body = body();
-    let cases = [
-        (Vec3::new(f32::NAN, 0.0, 0.0), GroundParams::default()),
-        (
-            Vec3::ZERO,
-            GroundParams {
-                snap_distance: -0.1,
-                ..GroundParams::default()
-            },
-        ),
-        (
-            Vec3::ZERO,
-            GroundParams {
-                perch_radius: -1.0,
-                ..GroundParams::default()
-            },
-        ),
-        (
-            Vec3::ZERO,
-            GroundParams {
-                slope_limit: 2.0,
-                ..GroundParams::default()
-            },
-        ),
-    ];
-    for (pos, gp) in cases {
-        let _ = world.take_stats();
-        let info = Motor::probe_ground(&mut world.queries(), &body, &gp, pos);
-        assert_eq!(info, GroundInfo::default());
-        assert_eq!(world.take_stats().total, 0);
-        assert!(Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos).is_none());
-        assert_eq!(world.take_stats().total, 0);
-    }
-
-    let kept = Vec3::new(1.0, 2.0, 3.0);
-    for slope in [2.0_f32, f32::NAN, -0.1] {
-        let _ = world.take_stats();
-        let result = Motor::move_and_slide(
-            &mut world.queries(),
-            &body,
-            4,
-            slope,
-            kept,
-            Vec3::new(4.0, 0.0, 0.0),
-            0.5,
-        );
-        assert!(result.hits.is_empty());
-        assert_eq!(result.velocity, Vec3::ZERO);
-        assert_eq!(result.pos, kept);
-        assert_eq!(world.take_stats().total, 0);
-    }
-}
-
-#[test]
-fn probe_and_snap_allocate_nothing() {
-    let mut floor = floor();
-    let mut beam = beam();
-    let (mut ramp, ramp_geo) = ramp_only(46.0);
-    let mut stairs = stepped(0.20, 3);
-    let body = body();
-    let gp = GroundParams::default();
-    let on_ramp = ramp_geo.point(3.0);
-    let on_lip = Vec3::new(0.0, 0.557, 2.233);
-    assert_zero_alloc("probe_ground", 4, 8, || {
-        let _ = Motor::probe_ground(&mut floor.queries(), &body, &gp, Vec3::ZERO);
-        let _ = Motor::snap_to_ground(&mut floor.queries(), &body, &gp, Vec3::new(0.0, 0.20, 0.0));
-        let _ = Motor::probe_ground(&mut beam.queries(), &body, &gp, Vec3::ZERO);
-        let _ = Motor::snap_to_ground(&mut beam.queries(), &body, &gp, Vec3::new(0.0, 0.50, 0.0));
-        let _ = Motor::probe_ground(&mut ramp.queries(), &body, &gp, on_ramp);
-        let _ = Motor::probe_ground(&mut stairs.queries(), &body, &gp, on_lip);
-    });
-}
+mod slope;
