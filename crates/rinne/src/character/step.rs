@@ -86,13 +86,8 @@ pub(super) fn attempt(
     if up.travel + SLACK < step.height {
         return None;
     }
-    // A vertical riser is swept at the contact, so a short tread is not
-    // cleared. A sloped face keeps the full step height.
-    let rise = if normal.y.abs() < HORIZONTAL {
-        (hit.point.y - feet.y + body.skin).clamp(body.skin, step.height)
-    } else {
-        step.height
-    };
+    // The sweep uses the contact lip so a short tread is not cleared.
+    let rise = (hit.point.y - feet.y + body.skin).clamp(body.skin, step.height);
     let forward = cast(
         q,
         shape,
