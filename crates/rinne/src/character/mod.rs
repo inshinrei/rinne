@@ -61,6 +61,7 @@ const _: () = assert!(size_of::<MoveResult>() == 288);
 pub struct Motor;
 
 impl Motor {
+    #[allow(clippy::too_many_arguments)]
     pub fn move_and_slide(
         q: &mut Queries<'_>,
         body: &Body,
@@ -71,7 +72,6 @@ impl Motor {
         mut velocity: Vec3,
         dt: f32,
     ) -> MoveResult {
-        let _ = step;
         if rejected(body, pos, velocity, dt, slope_limit) {
             return MoveResult {
                 pos: if pos.is_finite() { pos } else { Vec3::ZERO },
@@ -94,7 +94,7 @@ impl Motor {
         let mut planes = ArrayVec::<Vec3, 2>::new();
         let mut ignored = ArrayVec::<ColliderId, 4>::new();
         let mut hits = ArrayVec::new();
-        let stepped = false;
+        let mut stepped = false;
         let shape = capsule(body);
         for _ in 0..max_slides {
             let delta = velocity * time_left;
@@ -133,6 +133,23 @@ impl Motor {
             pos += dir * travel;
             if travel > 0.0 {
                 time_left = (time_left - travel / distance * time_left).max(0.0);
+            }
+            if let Some(landed) = step::attempt(
+                q,
+                body,
+                step,
+                slope_limit,
+                pos,
+                velocity,
+                time_left,
+                &hit,
+                normal,
+                &ignored,
+            ) {
+                pos = landed.pos;
+                time_left = landed.time_left;
+                stepped = true;
+                continue;
             }
             if planes.iter().any(|plane| plane.dot(normal) > 0.999) {
                 if travel == 0.0 {
@@ -468,5 +485,7 @@ fn floor_ramp(first: Vec3, second: Vec3, velocity: Vec3, slope_limit: f32) -> Op
 mod contact_tests;
 #[cfg(test)]
 mod ground_tests;
+#[cfg(test)]
+mod step_tests;
 #[cfg(test)]
 mod tests;
