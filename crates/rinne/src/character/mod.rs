@@ -6,8 +6,10 @@ use glam::{Quat, Vec3};
 use crate::physics::{ColliderId, ContactBuf, Queries, QueryFilter, QueryShape, ShapeHit};
 
 mod ground;
+mod step;
 
 pub use ground::{ANY_SLOPE, GroundInfo, GroundParams, GroundSnap};
+pub use step::Step;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Character {
@@ -51,7 +53,10 @@ pub struct MoveResult {
     pub pos: Vec3,
     pub velocity: Vec3,
     pub hits: ArrayVec<SlideHit, MAX_SLIDES>,
+    pub stepped: bool,
 }
+
+const _: () = assert!(size_of::<MoveResult>() == 288);
 
 pub struct Motor;
 
@@ -61,15 +66,18 @@ impl Motor {
         body: &Body,
         max_slides: u32,
         slope_limit: f32,
+        step: Step,
         mut pos: Vec3,
         mut velocity: Vec3,
         dt: f32,
     ) -> MoveResult {
+        let _ = step;
         if rejected(body, pos, velocity, dt, slope_limit) {
             return MoveResult {
                 pos: if pos.is_finite() { pos } else { Vec3::ZERO },
                 velocity: Vec3::ZERO,
                 hits: ArrayVec::new(),
+                stepped: false,
             };
         }
         if dt == 0.0 || velocity == Vec3::ZERO {
@@ -77,6 +85,7 @@ impl Motor {
                 pos,
                 velocity,
                 hits: ArrayVec::new(),
+                stepped: false,
             };
         }
 
@@ -85,6 +94,7 @@ impl Motor {
         let mut planes = ArrayVec::<Vec3, 2>::new();
         let mut ignored = ArrayVec::<ColliderId, 4>::new();
         let mut hits = ArrayVec::new();
+        let stepped = false;
         let shape = capsule(body);
         for _ in 0..max_slides {
             let delta = velocity * time_left;
@@ -152,6 +162,7 @@ impl Motor {
             pos,
             velocity,
             hits,
+            stepped,
         }
     }
 }

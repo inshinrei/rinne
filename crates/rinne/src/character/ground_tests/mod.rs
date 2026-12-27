@@ -5,7 +5,7 @@ use glam::{Affine3A, Quat, Vec3};
 use crate::mem::MemBudgets;
 use crate::physics::{ColliderShape, PhysicsWorld, SurfaceTag};
 
-use super::{ANY_SLOPE, Body, GroundInfo, GroundParams, Motor};
+use super::{ANY_SLOPE, Body, GroundInfo, GroundParams, Motor, Step};
 
 const RADIUS: f32 = 0.35;
 const HEIGHT: f32 = 1.8;
@@ -153,8 +153,16 @@ fn walk(angle_deg: f32, slope_limit: f32, wish: Vec3, ticks: u32, start: Vec3) -
     let dt = 1.0 / 120.0;
     for _ in 0..ticks {
         let _ = world.take_stats();
-        let moved =
-            Motor::move_and_slide(&mut world.queries(), &body, 4, slope_limit, pos, wish, dt);
+        let moved = Motor::move_and_slide(
+            &mut world.queries(),
+            &body,
+            4,
+            slope_limit,
+            Step::NONE,
+            pos,
+            wish,
+            dt,
+        );
         pos = moved.pos;
         let info = if moved.velocity.y <= 1e-3 {
             let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos);
@@ -404,6 +412,7 @@ fn step(
         body,
         4,
         gp.slope_limit,
+        Step::NONE,
         *pos,
         wish,
         dt,

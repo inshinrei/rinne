@@ -6,7 +6,7 @@ use crate::diag::testing::assert_zero_alloc;
 use crate::mem::MemBudgets;
 use crate::physics::{ColliderShape, PhysicsWorld, QueryStats, Sensor, SensorKind, SurfaceTag};
 
-use super::{ANY_SLOPE, Body, Character, Motor, MoveResult, SlideHit};
+use super::{ANY_SLOPE, Body, Character, Motor, MoveResult, SlideHit, Step};
 
 const RADIUS: f32 = 0.35;
 const HEIGHT: f32 = 1.8;
@@ -95,6 +95,7 @@ fn slide(
         &body(),
         max_slides,
         ANY_SLOPE,
+        Step::NONE,
         pos,
         velocity,
         dt,
@@ -122,8 +123,9 @@ fn slide_hit_is_32() {
 }
 
 #[test]
-fn move_result_is_284_bytes() {
-    assert_eq!(size_of::<MoveResult>(), 284);
+fn move_result_is_288_bytes() {
+    assert_eq!(size_of::<MoveResult>(), 288);
+    assert_eq!(size_of::<Step>(), 8);
 }
 
 #[test]
@@ -320,6 +322,7 @@ fn rejected_input_does_not_query() {
             &sample,
             4,
             ANY_SLOPE,
+            Step::NONE,
             pos,
             velocity,
             dt,
@@ -342,6 +345,7 @@ fn zero_dt_and_zero_velocity_do_not_query() {
         &body(),
         4,
         ANY_SLOPE,
+        Step::NONE,
         kept,
         velocity,
         0.0,
@@ -354,6 +358,7 @@ fn zero_dt_and_zero_velocity_do_not_query() {
         &body(),
         4,
         ANY_SLOPE,
+        Step::NONE,
         kept,
         Vec3::ZERO,
         0.5,
@@ -390,6 +395,7 @@ fn move_and_slide_allocates_nothing() {
             &body,
             4,
             ANY_SLOPE,
+            Step::NONE,
             Vec3::ZERO,
             Vec3::new(4.0, 0.0, 4.0),
             0.5,
@@ -399,6 +405,7 @@ fn move_and_slide_allocates_nothing() {
             &body,
             4,
             ANY_SLOPE,
+            Step::NONE,
             Vec3::ZERO,
             Vec3::new(4.0, 0.0, 4.0),
             1.0,

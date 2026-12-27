@@ -2,7 +2,7 @@ use glam::Vec3;
 
 use crate::diag::testing::assert_zero_alloc;
 
-use super::super::{GroundInfo, GroundParams, Motor};
+use super::super::{GroundInfo, GroundParams, Motor, Step};
 use super::{beam, body, cuboid, finish, floor, near, params, ramp_only, stepped, walk, world};
 
 #[test]
@@ -54,6 +54,7 @@ fn bad_ground_input_does_not_query() {
             &body,
             4,
             slope,
+            Step::NONE,
             kept,
             Vec3::new(4.0, 0.0, 0.0),
             0.5,
@@ -126,6 +127,7 @@ fn an_upward_velocity_keeps_a_steep_face() {
         &body(),
         4,
         46.0_f32.to_radians(),
+        Step::NONE,
         feet,
         Vec3::new(0.0, 5.0, 4.0),
         0.05,
@@ -142,6 +144,7 @@ fn a_steep_downhill_keeps_the_face() {
         &body(),
         4,
         46.0_f32.to_radians(),
+        Step::NONE,
         feet,
         Vec3::new(0.0, -1.0, 0.5),
         0.05,
@@ -163,6 +166,7 @@ fn a_resting_steep_face_does_not_launch() {
         &body(),
         4,
         46.0_f32.to_radians(),
+        Step::NONE,
         feet,
         Vec3::new(0.0, 0.0, 0.4),
         0.02,
@@ -263,6 +267,7 @@ fn a_downward_velocity_stops_at_a_floor_wall() {
             &body,
             4,
             gp.slope_limit,
+            Step::NONE,
             pos,
             wish,
             dt,

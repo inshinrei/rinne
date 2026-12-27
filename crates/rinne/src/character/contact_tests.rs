@@ -3,7 +3,7 @@ use glam::{Affine3A, Quat, Vec3};
 use crate::mem::MemBudgets;
 use crate::physics::{ColliderShape, PhysicsWorld, QueryStats, SurfaceTag};
 
-use super::{ANY_SLOPE, Body, Motor, MoveResult};
+use super::{ANY_SLOPE, Body, Motor, MoveResult, Step};
 
 const RADIUS: f32 = 0.35;
 const HEIGHT: f32 = 1.8;
@@ -71,6 +71,7 @@ fn slide(
         &body(),
         max_slides,
         ANY_SLOPE,
+        Step::NONE,
         pos,
         velocity,
         dt,
