@@ -262,6 +262,11 @@ impl Queries<'_> {
         tag_of(self.meta, id)
     }
 
+    pub(crate) fn collider_min_y(&self, id: ColliderId) -> Option<f32> {
+        let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
+        Some(self.colliders.get(handle)?.compute_aabb().mins.y)
+    }
+
     fn bump(&mut self, kind: Kind) {
         debug_assert!(self.stats.total < HARD_LIMIT);
         self.stats.total += 1;

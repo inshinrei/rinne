@@ -84,6 +84,12 @@ fn probe_and_snap_allocate_nothing() {
     let on_ramp = ramp_geo.point(3.0);
     let on_steep = steep_geo.point(3.0);
     let on_lip = Vec3::new(0.0, 0.557, 2.233);
+    let steep_info = Motor::probe_ground(&mut steep.queries(), &body, &gp, on_steep);
+    assert!(
+        steep_info.normal.dot(steep_geo.normal) > 0.99,
+        "{steep_info:?}"
+    );
+    assert!(!steep_info.grounded, "{steep_info:?}");
     assert_zero_alloc("probe_ground", 4, 8, || {
         let _ = Motor::probe_ground(&mut floor.queries(), &body, &gp, Vec3::ZERO);
         let _ = Motor::snap_to_ground(&mut floor.queries(), &body, &gp, Vec3::new(0.0, 0.20, 0.0));
@@ -100,11 +106,15 @@ fn probe_and_snap_allocate_nothing() {
 #[test]
 fn a_downward_velocity_still_climbs_a_walkable_ramp() {
     let limit = 46.0_f32.to_radians();
-    let wish = Vec3::new(0.0, -0.5, 4.0);
-    let climbed = walk(30.0, limit, wish, 360, Vec3::ZERO);
-    assert!(climbed.max_y > 0.5, "{}", climbed.max_y);
-    let blocked = walk(47.0, limit, wish, 360, Vec3::ZERO);
-    assert!(blocked.max_y <= 0.05, "{}", blocked.max_y);
+    for down in [-0.5_f32, -5.0, -10.0] {
+        let wish = Vec3::new(0.0, down, 4.0);
+        for angle in [20.0_f32, 40.0, 46.0] {
+            let climbed = walk(angle, limit, wish, 360, Vec3::ZERO);
+            assert!(climbed.max_y > 0.5, "{angle} at {down}: {}", climbed.max_y);
+        }
+        let blocked = walk(47.0, limit, wish, 360, Vec3::ZERO);
+        assert!(blocked.max_y <= 0.05, "{down}: {}", blocked.max_y);
+    }
 }
 
 #[test]
@@ -223,8 +233,50 @@ fn a_ceiling_is_not_the_ground() {
     near(info.normal.y, 1.0);
     assert!(info.point.y < 0.35, "{info:?}");
     let stats = world.take_stats();
-    assert!(stats.shape_casts >= 2, "{stats:?}");
+    assert_eq!(stats.shape_casts, 1, "{stats:?}");
     assert_eq!(stats.contacts, 0, "{stats:?}");
+}
+
+#[test]
+fn a_downward_velocity_stops_at_a_floor_wall() {
+    let mut world = world();
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, -0.5, 0.0),
+        Vec3::new(8.0, 0.5, 8.0),
+    );
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 1.0, 2.0),
+        Vec3::new(4.0, 2.0, 0.5),
+    );
+    finish(&mut world);
+    let body = body();
+    let gp = params(46.0);
+    let mut pos = Vec3::new(0.0, super::SKIN, 0.0);
+    let wish = Vec3::new(0.0, -0.5, 4.0);
+    let dt = 1.0 / 120.0;
+    for _ in 0..180 {
+        let _ = world.take_stats();
+        let moved = Motor::move_and_slide(
+            &mut world.queries(),
+            &body,
+            4,
+            gp.slope_limit,
+            pos,
+            wish,
+            dt,
+        );
+        pos = moved.pos;
+        if moved.velocity.y <= 1e-3 {
+            let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos);
+            if snap.info.grounded {
+                pos = snap.pos;
+            }
+        }
+    }
+    assert!(pos.z + body.radius <= 1.5 + 1e-2, "{pos}");
+    assert!(pos.y < 0.15, "{pos}");
 }
 
 #[test]

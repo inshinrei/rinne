@@ -382,6 +382,7 @@ fn rejected(body: &Body, pos: Vec3, velocity: Vec3, dt: f32, slope_limit: f32) -
 }
 
 fn clip_velocity(velocity: Vec3, planes: &[Vec3], slope_limit: f32) -> Vec3 {
+    let velocity = along_walkable(velocity, planes, slope_limit);
     match planes {
         [normal] => clip_plane(velocity, *normal),
         [first, second] => {
@@ -402,6 +403,21 @@ fn clip_velocity(velocity: Vec3, planes: &[Vec3], slope_limit: f32) -> Vec3 {
             }
         }
         _ => velocity,
+    }
+}
+
+fn along_walkable(velocity: Vec3, planes: &[Vec3], slope_limit: f32) -> Vec3 {
+    let horizontal = Vec3::new(velocity.x, 0.0, velocity.z);
+    if velocity.y >= 0.0 || horizontal.length_squared() <= 1e-8 {
+        return velocity;
+    }
+    if planes
+        .iter()
+        .any(|plane| clears_slope(plane.y, slope_limit))
+    {
+        horizontal
+    } else {
+        velocity
     }
 }
 

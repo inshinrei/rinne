@@ -77,26 +77,21 @@ impl Motor {
             return GroundInfo::default();
         }
         let shape = capsule(body);
-        let lift = cast_lift(body);
-        let center = pos + Vec3::Y * (body.height * 0.5 + lift);
         let filter = QueryFilter {
             exclude_sensors: true,
             only_tags: None,
         };
-        let reach = gp.snap_distance + body.skin + lift;
-        let mut skipped = ArrayVec::<ColliderId, 4>::new();
-        let Some(hit) = cast_down(
-            q,
+        let cast = Seek {
+            feet: pos,
+            snap: gp.snap_distance,
             shape,
-            center,
-            reach,
             filter,
-            &mut skipped,
-            pos.y + body.radius,
-        ) else {
+            skip: None,
+        };
+        let Some(found) = seek(q, body, &cast) else {
             return missed(pos, gp.snap_distance);
         };
-        let info = ground_hit(q, shape, center, body, gp, pos, &hit);
+        let info = ground_hit(q, shape, body, gp, pos, &found);
         let steep = !clears_slope(info.normal.y, gp.slope_limit) && info.normal.y > WALL_Y;
         if info.grounded || steep {
             return info;
@@ -104,21 +99,14 @@ impl Motor {
         let Some(id) = info.collider else {
             return info;
         };
-        if skipped.try_push(id).is_err() {
-            return info;
-        }
-        let Some(lower) = cast_down(
-            q,
-            shape,
-            center,
-            reach,
-            filter,
-            &mut skipped,
-            pos.y + body.radius,
-        ) else {
+        let again = Seek {
+            skip: Some(id),
+            ..cast
+        };
+        let Some(lower) = seek(q, body, &again) else {
             return info;
         };
-        let stepped = ground_hit(q, shape, center, body, gp, pos, &lower);
+        let stepped = ground_hit(q, shape, body, gp, pos, &lower);
         if stepped.grounded { stepped } else { info }
     }
 
@@ -146,18 +134,23 @@ fn missed(pos: Vec3, snap_distance: f32) -> GroundInfo {
     }
 }
 
+struct Found {
+    hit: ShapeHit,
+    center: Vec3,
+    lift: f32,
+}
+
 fn ground_hit(
     q: &mut Queries<'_>,
     shape: QueryShape,
-    center: Vec3,
     body: &Body,
     gp: &GroundParams,
     pos: Vec3,
-    hit: &ShapeHit,
+    found: &Found,
 ) -> GroundInfo {
-    let lift = cast_lift(body);
-    let distance = (hit.toi - body.skin - lift).max(0.0);
-    let normal = ground_normal(q, shape, center, body.skin, hit).unwrap_or(Vec3::ZERO);
+    let hit = &found.hit;
+    let distance = (hit.toi - body.skin - found.lift).max(0.0);
+    let normal = ground_normal(q, shape, found.center, body.skin, hit).unwrap_or(Vec3::ZERO);
     let walkable =
         clears_slope(normal.y, gp.slope_limit) && perched(body, gp, pos, hit.point, normal);
     GroundInfo {
@@ -189,24 +182,69 @@ fn cast_lift(body: &Body) -> f32 {
     body.radius * (1.0 - LIFT_COS) / LIFT_COS + body.skin
 }
 
-fn cast_down(
-    q: &mut Queries<'_>,
+fn lift_for(body: &Body, normal_y: f32) -> f32 {
+    let cos = normal_y.max(LIFT_COS);
+    (body.radius * (1.0 - cos) / cos + body.skin).min(cast_lift(body))
+}
+
+struct Seek {
+    feet: Vec3,
+    snap: f32,
     shape: QueryShape,
-    center: Vec3,
-    reach: f32,
     filter: QueryFilter,
-    skipped: &mut ArrayVec<ColliderId, 4>,
-    max_point_y: f32,
-) -> Option<ShapeHit> {
-    loop {
-        let hit = q.shape_cast_excluding(shape, center, Vec3::NEG_Y, reach, filter, skipped)?;
-        if hit.point.y <= max_point_y {
-            return Some(hit);
-        }
-        if skipped.try_push(hit.collider).is_err() {
+    skip: Option<ColliderId>,
+}
+
+fn seek(q: &mut Queries<'_>, body: &Body, cast: &Seek) -> Option<Found> {
+    let mut origin = cast.feet + Vec3::Y * (body.height + cast_lift(body) + body.skin);
+    let mut skipped = ArrayVec::<ColliderId, 8>::new();
+    if let Some(id) = cast.skip {
+        skipped.try_push(id).ok()?;
+    }
+    let ceiling = cast.feet.y + body.radius;
+    for _ in 0..skipped.capacity() + 1 {
+        let max = origin.y - cast.feet.y + cast.snap;
+        if max <= body.skin {
             return None;
         }
+        let Some(hit) = q.raycast(origin, Vec3::NEG_Y, max, cast.filter) else {
+            return cast_found(q, body, cast, 1.0, cast.feet.y, &skipped);
+        };
+        let overhead =
+            Some(hit.collider) == cast.skip || hit.normal.y <= 0.0 || hit.point.y > ceiling;
+        if !overhead {
+            return cast_found(q, body, cast, hit.normal.y, hit.point.y, &skipped);
+        }
+        if !skipped.contains(&hit.collider) && skipped.try_push(hit.collider).is_err() {
+            return None;
+        }
+        let below = q.collider_min_y(hit.collider).unwrap_or(hit.point.y) - body.skin;
+        if below >= origin.y {
+            return None;
+        }
+        origin.y = below;
     }
+    None
+}
+
+fn cast_found(
+    q: &mut Queries<'_>,
+    body: &Body,
+    cast: &Seek,
+    normal_y: f32,
+    surface_y: f32,
+    skipped: &[ColliderId],
+) -> Option<Found> {
+    let sunk = (surface_y - cast.feet.y).max(0.0);
+    let lift = lift_for(body, normal_y) + sunk;
+    let center = cast.feet + Vec3::Y * (body.height * 0.5 + lift);
+    let reach = cast.snap + body.skin + lift;
+    let hit =
+        q.shape_cast_excluding(cast.shape, center, Vec3::NEG_Y, reach, cast.filter, skipped)?;
+    if hit.normal.y <= 0.0 || skipped.contains(&hit.collider) {
+        return None;
+    }
+    Some(Found { hit, center, lift })
 }
 
 fn perched(body: &Body, gp: &GroundParams, feet: Vec3, point: Vec3, normal: Vec3) -> bool {
