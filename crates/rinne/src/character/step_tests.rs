@@ -420,6 +420,30 @@ fn a_sensor_above_the_tread_does_not_block_the_step() {
 }
 
 #[test]
+fn a_steep_landing_past_a_lip_stays_down() {
+    let mut world = world();
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 0.075, 0.925),
+        Vec3::new(1.0, 0.075, 0.075),
+    );
+    let angle = 50.0_f32.to_radians();
+    let rot = Quat::from_rotation_x(-angle);
+    let half = Vec3::new(1.0, 0.02, 0.08);
+    let front = rot * Vec3::new(0.0, half.y, -half.z);
+    let center = Vec3::new(0.0, 0.15, 1.0) - front;
+    world.add_static(
+        ColliderShape::Cuboid { half },
+        Affine3A::from_rotation_translation(rot, center),
+        SurfaceTag::default(),
+    );
+    finish(&mut world);
+    let (result, _) = slide(&mut world, step_up(0.35));
+    assert!(!result.stepped, "{:?}", result.pos);
+    assert!(result.pos.y < 0.05, "{:?}", result.pos);
+}
+
+#[test]
 fn step_up_allocates_nothing() {
     let mut climbed_on = z1_box(0.35);
     let mut blocked = stair(0.40);
