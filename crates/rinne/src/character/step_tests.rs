@@ -136,6 +136,7 @@ fn boxes_at_25_and_35_cm_are_stepped_onto() {
         let mut world = z1_box(height);
         let (result, _) = slide(&mut world, step_up(0.35));
         climbed(&result, height, FRONT + 2.0);
+        assert!((result.pos.z - END_Z).abs() < 0.02, "{:?}", result.pos);
     }
 }
 
@@ -242,7 +243,7 @@ fn slanted_ceiling() -> PhysicsWorld {
     let half = Vec3::new(2.0, 0.1, 2.0);
     world.add_static(
         ColliderShape::Cuboid { half },
-        Affine3A::from_rotation_translation(rot, Vec3::new(0.0, 2.4, 1.5)),
+        Affine3A::from_rotation_translation(rot, Vec3::new(0.0, 2.3, 1.5)),
         SurfaceTag::default(),
     );
     finish(&mut world);
@@ -421,24 +422,34 @@ fn a_sensor_above_the_tread_does_not_block_the_step() {
 
 #[test]
 fn a_steep_landing_past_a_lip_stays_down() {
+    // The pad starts past the lip-height sweep, so the down cast is the one
+    // that meets the 50° face.
     let mut world = world();
     cuboid(
         &mut world,
         Vec3::new(0.0, 0.075, 0.925),
         Vec3::new(1.0, 0.075, 0.075),
     );
-    let angle = 50.0_f32.to_radians();
-    let rot = Quat::from_rotation_x(-angle);
-    let half = Vec3::new(1.0, 0.02, 0.08);
-    let front = rot * Vec3::new(0.0, half.y, -half.z);
-    let center = Vec3::new(0.0, 0.15, 1.0) - front;
+    let rot = Quat::from_rotation_x(-50.0_f32.to_radians());
     world.add_static(
-        ColliderShape::Cuboid { half },
-        Affine3A::from_rotation_translation(rot, center),
+        ColliderShape::Cuboid {
+            half: Vec3::new(1.0, 0.02, 1.2),
+        },
+        Affine3A::from_rotation_translation(rot, Vec3::new(0.0, 0.15, 2.4)),
         SurfaceTag::default(),
     );
     finish(&mut world);
-    let (result, _) = slide(&mut world, step_up(0.35));
+    let _ = world.take_stats();
+    let result = Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        4,
+        slope_limit(),
+        step_up(0.35),
+        Vec3::new(0.0, 0.0, START_Z),
+        Vec3::new(0.0, 0.0, SPEED),
+        (2.2 - START_Z) / SPEED,
+    );
     assert!(!result.stepped, "{:?}", result.pos);
     assert!(result.pos.y < 0.05, "{:?}", result.pos);
 }
