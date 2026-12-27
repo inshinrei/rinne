@@ -204,6 +204,55 @@ fn floor_beside(angle: f32, gap: f32) -> (crate::physics::PhysicsWorld, super::R
     (world, ramp)
 }
 
+fn slope_sheet(angle: f32, behind: bool) -> (crate::physics::PhysicsWorld, super::Ramp) {
+    let ramp = super::Ramp::rising(angle);
+    let feet = ramp.point(3.0);
+    let across = Vec3::X * 1.5;
+    let along = ramp.axis * 3.0;
+    let mut world = world();
+    world.add_static(
+        ColliderShape::TriMesh {
+            verts: vec![
+                feet - along - across,
+                feet + along - across,
+                feet + along + across,
+                feet - along + across,
+            ],
+            idx: vec![[0, 1, 2], [0, 2, 3]],
+        },
+        Affine3A::IDENTITY,
+        SurfaceTag::default(),
+    );
+    if behind {
+        cuboid(
+            &mut world,
+            Vec3::new(feet.x, feet.y - 0.35, feet.z),
+            Vec3::new(4.0, 0.2, 4.0),
+        );
+    }
+    finish(&mut world);
+    (world, ramp)
+}
+
+#[test]
+fn an_87_to_89_degree_sheet_keeps_the_slope() {
+    for angle in [87.0_f32, 88.0, 89.0] {
+        for behind in [false, true] {
+            let (mut world, ramp) = slope_sheet(angle, behind);
+            let feet = ramp.point(3.0);
+            let info = Motor::probe_ground(&mut world.queries(), &body(), &params(46.0), feet);
+            assert!(info.collider.is_some(), "{angle} behind {behind} {info:?}");
+            assert!(
+                info.normal.dot(ramp.normal) > 0.99,
+                "{angle} behind {behind} {info:?} vs {}",
+                ramp.normal
+            );
+            assert!(!info.grounded, "{angle} behind {behind} {info:?}");
+            assert!(info.point.y < feet.y + 0.35, "{angle} {info:?}");
+        }
+    }
+}
+
 #[test]
 fn an_86_to_89_degree_face_stays_with_or_without_a_floor() {
     for angle in [86.0_f32, 87.0, 88.0, 89.0] {
