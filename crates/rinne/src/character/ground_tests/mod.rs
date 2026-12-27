@@ -419,5 +419,6 @@ fn step(
     Motor::probe_ground(&mut world.queries(), body, gp, *pos)
 }
 
+mod cover;
 mod overhead;
 mod slope;

@@ -254,12 +254,7 @@ fn seek(q: &mut Queries<'_>, body: &Body, cast: &Seek) -> Option<Found> {
 }
 
 fn under_hit(q: &Queries<'_>, hit: &RayHit, skin: f32) -> f32 {
-    let exit = q
-        .cuboid_vertical_span(hit.collider, hit.normal)
-        .map(|span| hit.point.y - span)
-        .or_else(|| q.collider_min_y(hit.collider))
-        .unwrap_or(hit.point.y);
-    exit - skin
+    q.overhead_exit(hit.collider, hit.point, hit.normal) - skin
 }
 
 fn cast_found(
