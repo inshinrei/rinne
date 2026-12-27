@@ -1,8 +1,8 @@
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Quat, Vec3};
 
 use crate::diag::testing::assert_zero_alloc;
 use crate::mem::MemBudgets;
-use crate::physics::{ColliderShape, PhysicsWorld, QueryStats, SurfaceTag};
+use crate::physics::{ColliderShape, PhysicsWorld, QueryStats, Sensor, SensorKind, SurfaceTag};
 
 use super::{Body, Motor, MoveResult, Step};
 
@@ -97,7 +97,7 @@ fn slide(world: &mut PhysicsWorld, step: Step) -> (MoveResult, QueryStats) {
 
 fn stands_on(pos: Vec3, rise: f32, far: f32) {
     assert!(
-        pos.y + 1e-3 >= rise && pos.y <= rise + SKIN + 1e-3,
+        pos.y >= rise + SKIN * 0.5 && pos.y <= rise + SKIN + 1e-3,
         "{pos} rise {rise}"
     );
     assert!(pos.z > FRONT && pos.z < far, "{pos}");
@@ -193,35 +193,261 @@ fn a_step_adds_at_most_three_queries() {
     );
 }
 
+fn ceiling(under: f32) -> PhysicsWorld {
+    let mut world = world();
+    place_box(&mut world, 0.25);
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, under + 0.1, 1.0),
+        Vec3::new(2.0, 0.1, 2.0),
+    );
+    finish(&mut world);
+    world
+}
+
+fn overhang() -> PhysicsWorld {
+    let mut world = world();
+    place_box(&mut world, 0.25);
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 2.15, 2.0),
+        Vec3::new(2.0, 0.1, 1.0),
+    );
+    finish(&mut world);
+    world
+}
+
+fn slot(half_w: f32) -> PhysicsWorld {
+    let mut world = world();
+    place_box(&mut world, 0.25);
+    cuboid(
+        &mut world,
+        Vec3::new(-(half_w + 0.15), 1.5, 2.0),
+        Vec3::new(0.15, 1.5, 1.0),
+    );
+    cuboid(
+        &mut world,
+        Vec3::new(half_w + 0.15, 1.5, 2.0),
+        Vec3::new(0.15, 1.5, 1.0),
+    );
+    finish(&mut world);
+    world
+}
+
+fn slanted_ceiling() -> PhysicsWorld {
+    let mut world = world();
+    place_box(&mut world, 0.25);
+    let angle = 20.0_f32.to_radians();
+    let rot = Quat::from_rotation_x(angle);
+    let half = Vec3::new(2.0, 0.1, 2.0);
+    world.add_static(
+        ColliderShape::Cuboid { half },
+        Affine3A::from_rotation_translation(rot, Vec3::new(0.0, 2.4, 1.5)),
+        SurfaceTag::default(),
+    );
+    finish(&mut world);
+    world
+}
+
+fn mesh_ceiling(under: f32) -> PhysicsWorld {
+    let mut world = world();
+    place_box(&mut world, 0.25);
+    world.add_static(
+        ColliderShape::TriMesh {
+            verts: vec![
+                Vec3::new(-2.0, under, -1.0),
+                Vec3::new(2.0, under, -1.0),
+                Vec3::new(2.0, under, 3.0),
+                Vec3::new(-2.0, under, 3.0),
+            ],
+            idx: vec![[0, 2, 1], [0, 3, 2]],
+        },
+        Affine3A::IDENTITY,
+        SurfaceTag::default(),
+    );
+    finish(&mut world);
+    world
+}
+
+fn one_slide(world: &mut PhysicsWorld, step: Step) -> MoveResult {
+    let _ = world.take_stats();
+    Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        4,
+        slope_limit(),
+        step,
+        Vec3::new(0.0, 0.0, START_Z),
+        Vec3::new(0.0, 0.0, SPEED),
+        (END_Z - START_Z) / SPEED,
+    )
+}
+
+#[test]
+fn a_millimetre_over_the_step_stays_down() {
+    for rise in [0.3505_f32, 0.351] {
+        let mut world = stair(rise);
+        let (result, _) = slide(&mut world, step_up(0.35));
+        stayed(&result);
+    }
+}
+
+#[test]
+fn a_downward_approach_steps_and_drops_vertical_speed() {
+    let mut world = world();
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, -0.5, 0.0),
+        Vec3::new(4.0, 0.5, 4.0),
+    );
+    place_box(&mut world, 0.25);
+    finish(&mut world);
+    let _ = world.take_stats();
+    let result = Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        4,
+        slope_limit(),
+        step_up(0.35),
+        Vec3::new(0.0, SKIN, START_Z),
+        Vec3::new(0.0, -5.0, SPEED),
+        (END_Z - START_Z) / SPEED,
+    );
+    assert!(result.stepped, "{:?}", result.pos);
+    assert!(result.velocity.y.abs() < 0.05, "{:?}", result.velocity);
+    stands_on(result.pos, 0.25, FRONT + 2.0);
+}
+
+#[test]
+fn a_steep_ramp_is_not_a_step() {
+    for angle in [60.0_f32, 80.0] {
+        let mut world = world();
+        cuboid(
+            &mut world,
+            Vec3::new(0.0, -0.5, 4.0),
+            Vec3::new(4.0, 0.5, 8.0),
+        );
+        let rot = Quat::from_rotation_x(-angle.to_radians());
+        let half = Vec3::new(2.0, 0.25, 3.0);
+        let low = Vec3::new(0.0, 0.0, 1.0);
+        let center = low - rot * Vec3::new(0.0, half.y, -half.z);
+        world.add_static(
+            ColliderShape::Cuboid { half },
+            Affine3A::from_rotation_translation(rot, center),
+            SurfaceTag::default(),
+        );
+        finish(&mut world);
+        let _ = world.take_stats();
+        let result = Motor::move_and_slide(
+            &mut world.queries(),
+            &body(),
+            4,
+            slope_limit(),
+            step_up(0.35),
+            Vec3::new(0.0, SKIN, 0.2),
+            Vec3::new(0.0, -5.0, SPEED),
+            0.3,
+        );
+        assert!(!result.stepped, "{angle} {:?}", result.pos);
+        assert!(result.pos.y < 0.3, "{angle} {:?}", result.pos);
+    }
+}
+
+fn sloped_top(angle_deg: f32) -> PhysicsWorld {
+    let mut world = world();
+    let angle = angle_deg.to_radians();
+    let rot = Quat::from_rotation_x(-angle);
+    let half = Vec3::new(0.5, 0.05, 1.0);
+    let front = rot * Vec3::new(0.0, half.y, -half.z);
+    let center = Vec3::new(0.0, 0.25, FRONT) - front;
+    world.add_static(
+        ColliderShape::Cuboid { half },
+        Affine3A::from_rotation_translation(rot, center),
+        SurfaceTag::default(),
+    );
+    finish(&mut world);
+    world
+}
+
+#[test]
+fn a_10_degree_top_is_climbed_and_a_20_degree_top_is_not() {
+    let mut gentle = sloped_top(10.0);
+    let (climbed_on, _) = slide(&mut gentle, step_up(0.35));
+    assert!(climbed_on.stepped, "{:?}", climbed_on.pos);
+    assert!(climbed_on.pos.y > 0.25, "{:?}", climbed_on.pos);
+    assert!(
+        climbed_on.pos.z > FRONT && climbed_on.pos.z < FRONT + 2.0,
+        "{:?}",
+        climbed_on.pos
+    );
+
+    let mut steep = sloped_top(20.0);
+    let (blocked, _) = slide(&mut steep, step_up(0.35));
+    assert!(!blocked.stepped, "{:?}", blocked.pos);
+    assert!(blocked.pos.y < 0.05, "{:?}", blocked.pos);
+}
+
+#[test]
+fn a_wall_on_the_tread_still_lands_in_front_of_it() {
+    let mut world = world();
+    place_box(&mut world, 0.25);
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 1.25, 1.4),
+        Vec3::new(1.0, 1.0, 0.05),
+    );
+    finish(&mut world);
+    let (result, _) = slide(&mut world, step_up(0.35));
+    assert!(result.stepped, "{:?}", result.pos);
+    assert!(result.pos.y > 0.2, "{:?}", result.pos);
+    assert!(result.pos.z < 1.2, "{:?}", result.pos);
+}
+
+#[test]
+fn a_sensor_above_the_tread_does_not_block_the_step() {
+    let mut world = world();
+    place_box(&mut world, 0.25);
+    world.add_sensor(Sensor {
+        kind: SensorKind::Zone(1),
+        shape: ColliderShape::Cuboid {
+            half: Vec3::new(1.0, 0.05, 1.0),
+        },
+        pose: Affine3A::from_translation(Vec3::new(0.0, 2.2, 2.0)),
+    });
+    finish(&mut world);
+    let (result, _) = slide(&mut world, step_up(0.35));
+    climbed(&result, 0.25, FRONT + 2.0);
+}
+
 #[test]
 fn step_up_allocates_nothing() {
     let mut climbed_on = z1_box(0.35);
     let mut blocked = stair(0.40);
-    let body = body();
-    let limit = slope_limit();
+    let mut low = ceiling(2.15);
+    let mut high = ceiling(2.17);
+    let mut lip = overhang();
+    let mut narrow = slot(0.30);
+    let mut wide = slot(0.36);
+    let mut mesh_low = mesh_ceiling(2.15);
+    let mut mesh_high = mesh_ceiling(2.17);
+    let mut slant = slanted_ceiling();
     let up = step_up(0.35);
     assert_zero_alloc("step", 4, 8, || {
-        let result = Motor::move_and_slide(
-            &mut climbed_on.queries(),
-            &body,
-            4,
-            limit,
-            up,
-            Vec3::new(0.0, 0.0, START_Z),
-            Vec3::new(0.0, 0.0, SPEED),
-            (END_Z - START_Z) / SPEED,
+        assert!(one_slide(&mut climbed_on, up).stepped);
+        assert!(!one_slide(&mut blocked, up).stepped);
+        assert!(!one_slide(&mut low, up).stepped);
+        assert!(one_slide(&mut high, up).stepped);
+        assert!(!one_slide(&mut lip, up).stepped);
+        let through = one_slide(&mut narrow, up);
+        assert!(through.stepped, "{:?}", through.pos);
+        assert!(one_slide(&mut wide, up).stepped);
+        assert!(!one_slide(&mut mesh_low, up).stepped);
+        assert!(one_slide(&mut mesh_high, up).stepped);
+        let slanted = one_slide(&mut slant, up);
+        assert!(
+            slanted.stepped,
+            "slant {:?} vy={}",
+            slanted.pos, slanted.velocity.y
         );
-        assert!(result.stepped);
-        let result = Motor::move_and_slide(
-            &mut blocked.queries(),
-            &body,
-            4,
-            limit,
-            up,
-            Vec3::new(0.0, 0.0, START_Z),
-            Vec3::new(0.0, 0.0, SPEED),
-            (END_Z - START_Z) / SPEED,
-        );
-        assert!(!result.stepped);
     });
 }
