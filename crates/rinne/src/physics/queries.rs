@@ -267,6 +267,19 @@ impl Queries<'_> {
         Some(self.colliders.get(handle)?.compute_aabb().mins.y)
     }
 
+    pub(crate) fn cuboid_vertical_span(&self, id: ColliderId, normal: Vec3) -> Option<f32> {
+        let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
+        let collider = self.colliders.get(handle)?;
+        let cuboid = collider.shape().as_cuboid()?;
+        let rotation = collider.position().rotation;
+        let quat = Quat::from_xyzw(rotation.x, rotation.y, rotation.z, rotation.w);
+        let ny = normal.y.abs();
+        if ny < 1e-3 || normal.dot(quat * Vec3::Y) < 0.99 {
+            return None;
+        }
+        Some(cuboid.half_extents.y * 2.0 / ny)
+    }
+
     fn bump(&mut self, kind: Kind) {
         debug_assert!(self.stats.total < HARD_LIMIT);
         self.stats.total += 1;

@@ -3,7 +3,7 @@ use std::mem::size_of;
 use arrayvec::ArrayVec;
 use glam::Vec3;
 
-use crate::physics::{ColliderId, Queries, QueryFilter, QueryShape, ShapeHit, SurfaceTag};
+use crate::physics::{ColliderId, Queries, QueryFilter, QueryShape, RayHit, ShapeHit, SurfaceTag};
 
 use super::{
     Body, Motor, body_rejected, capsule, clears_slope, contact_normal, in_shell, plane_of,
@@ -92,7 +92,7 @@ impl Motor {
             return missed(pos, gp.snap_distance);
         };
         let info = ground_hit(q, shape, body, gp, pos, &found);
-        let steep = !clears_slope(info.normal.y, gp.slope_limit) && info.normal.y > WALL_Y;
+        let steep = !clears_slope(info.normal.y, gp.slope_limit) && info.normal.y > 1e-3;
         if info.grounded || steep {
             return info;
         }
@@ -175,8 +175,32 @@ fn probe_ok(body: &Body, gp: &GroundParams, pos: Vec3) -> bool {
         && gp.perch_radius >= 0.0
 }
 
-const WALL_Y: f32 = 0.05;
 const LIFT_COS: f32 = 0.05;
+const CAST_MIN_Y: f32 = 1e-4;
+
+struct Face {
+    normal: Vec3,
+    point: Vec3,
+    collider: Option<ColliderId>,
+}
+
+impl Face {
+    fn flat(feet: Vec3) -> Self {
+        Self {
+            normal: Vec3::Y,
+            point: feet,
+            collider: None,
+        }
+    }
+
+    fn ray(hit: &RayHit) -> Self {
+        Self {
+            normal: hit.normal,
+            point: hit.point,
+            collider: Some(hit.collider),
+        }
+    }
+}
 
 fn cast_lift(body: &Body) -> f32 {
     body.radius * (1.0 - LIFT_COS) / LIFT_COS + body.skin
@@ -208,17 +232,19 @@ fn seek(q: &mut Queries<'_>, body: &Body, cast: &Seek) -> Option<Found> {
             return None;
         }
         let Some(hit) = q.raycast(origin, Vec3::NEG_Y, max, cast.filter) else {
-            return cast_found(q, body, cast, 1.0, cast.feet.y, &skipped);
+            return cast_found(q, body, cast, Face::flat(cast.feet), &skipped);
         };
-        let overhead =
-            Some(hit.collider) == cast.skip || hit.normal.y <= 0.0 || hit.point.y > ceiling;
+        if Some(hit.collider) == cast.skip {
+            return cast_found(q, body, cast, Face::flat(cast.feet), &skipped);
+        }
+        let overhead = hit.normal.y <= 0.0 || hit.point.y > ceiling;
         if !overhead {
-            return cast_found(q, body, cast, hit.normal.y, hit.point.y, &skipped);
+            return cast_found(q, body, cast, Face::ray(&hit), &skipped);
         }
         if !skipped.contains(&hit.collider) && skipped.try_push(hit.collider).is_err() {
             return None;
         }
-        let below = q.collider_min_y(hit.collider).unwrap_or(hit.point.y) - body.skin;
+        let below = under_hit(q, &hit, body.skin);
         if below >= origin.y {
             return None;
         }
@@ -227,22 +253,38 @@ fn seek(q: &mut Queries<'_>, body: &Body, cast: &Seek) -> Option<Found> {
     None
 }
 
+fn under_hit(q: &Queries<'_>, hit: &RayHit, skin: f32) -> f32 {
+    let exit = q
+        .cuboid_vertical_span(hit.collider, hit.normal)
+        .map(|span| hit.point.y - span)
+        .or_else(|| q.collider_min_y(hit.collider))
+        .unwrap_or(hit.point.y);
+    exit - skin
+}
+
 fn cast_found(
     q: &mut Queries<'_>,
     body: &Body,
     cast: &Seek,
-    normal_y: f32,
-    surface_y: f32,
+    face: Face,
     skipped: &[ColliderId],
 ) -> Option<Found> {
-    let sunk = (surface_y - cast.feet.y).max(0.0);
-    let lift = lift_for(body, normal_y) + sunk;
+    let sunk = (face.point.y - cast.feet.y).max(0.0);
+    let lift = lift_for(body, face.normal.y) + sunk;
     let center = cast.feet + Vec3::Y * (body.height * 0.5 + lift);
     let reach = cast.snap + body.skin + lift;
-    let hit =
+    let mut hit =
         q.shape_cast_excluding(cast.shape, center, Vec3::NEG_Y, reach, cast.filter, skipped)?;
-    if hit.normal.y <= 0.0 || skipped.contains(&hit.collider) {
+    if hit.normal.y <= CAST_MIN_Y || skipped.contains(&hit.collider) {
         return None;
+    }
+    let above = hit.point.y > cast.feet.y + body.radius;
+    let flatter = hit.normal.y > face.normal.y + 1e-3;
+    if above && flatter && face.collider == Some(hit.collider) {
+        hit.normal = face.normal;
+        hit.point = face.point;
+        hit.toi = lift + body.skin;
+        hit.started_penetrating = false;
     }
     Some(Found { hit, center, lift })
 }
