@@ -6,7 +6,7 @@ use crate::diag::testing::assert_zero_alloc;
 use crate::mem::MemBudgets;
 use crate::physics::{ColliderShape, PhysicsWorld, QueryStats, Sensor, SensorKind, SurfaceTag};
 
-use super::{Body, Character, Motor, MoveResult, SlideHit};
+use super::{ANY_SLOPE, Body, Character, Motor, MoveResult, SlideHit};
 
 const RADIUS: f32 = 0.35;
 const HEIGHT: f32 = 1.8;
@@ -90,8 +90,15 @@ fn slide(
     dt: f32,
     max_slides: u32,
 ) -> (MoveResult, QueryStats) {
-    let result =
-        Motor::move_and_slide(&mut world.queries(), &body(), max_slides, pos, velocity, dt);
+    let result = Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        max_slides,
+        ANY_SLOPE,
+        pos,
+        velocity,
+        dt,
+    );
     (result, world.take_stats())
 }
 
@@ -308,7 +315,15 @@ fn rejected_input_does_not_query() {
     ];
     for (pos, velocity, dt, sample) in samples {
         let _ = world.take_stats();
-        let result = Motor::move_and_slide(&mut world.queries(), &sample, 4, pos, velocity, dt);
+        let result = Motor::move_and_slide(
+            &mut world.queries(),
+            &sample,
+            4,
+            ANY_SLOPE,
+            pos,
+            velocity,
+            dt,
+        );
         assert!(result.hits.is_empty());
         assert_eq!(result.velocity, Vec3::ZERO);
         let want = if pos.is_finite() { pos } else { Vec3::ZERO };
@@ -322,11 +337,27 @@ fn zero_dt_and_zero_velocity_do_not_query() {
     let mut world = wall();
     let kept = Vec3::new(1.0, 2.0, 3.0);
     let velocity = Vec3::new(4.0, 0.0, 0.0);
-    let still = Motor::move_and_slide(&mut world.queries(), &body(), 4, kept, velocity, 0.0);
+    let still = Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        4,
+        ANY_SLOPE,
+        kept,
+        velocity,
+        0.0,
+    );
     assert_eq!(still.pos, kept);
     assert_eq!(still.velocity, velocity);
     assert!(still.hits.is_empty());
-    let stopped = Motor::move_and_slide(&mut world.queries(), &body(), 4, kept, Vec3::ZERO, 0.5);
+    let stopped = Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        4,
+        ANY_SLOPE,
+        kept,
+        Vec3::ZERO,
+        0.5,
+    );
     assert_eq!(stopped.pos, kept);
     assert_eq!(stopped.velocity, Vec3::ZERO);
     assert!(stopped.hits.is_empty());
@@ -358,6 +389,7 @@ fn move_and_slide_allocates_nothing() {
             &mut wall.queries(),
             &body,
             4,
+            ANY_SLOPE,
             Vec3::ZERO,
             Vec3::new(4.0, 0.0, 4.0),
             0.5,
@@ -366,6 +398,7 @@ fn move_and_slide_allocates_nothing() {
             &mut crease.queries(),
             &body,
             4,
+            ANY_SLOPE,
             Vec3::ZERO,
             Vec3::new(4.0, 0.0, 4.0),
             1.0,

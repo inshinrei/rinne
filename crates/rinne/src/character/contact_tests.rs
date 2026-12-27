@@ -3,7 +3,7 @@ use glam::{Affine3A, Quat, Vec3};
 use crate::mem::MemBudgets;
 use crate::physics::{ColliderShape, PhysicsWorld, QueryStats, SurfaceTag};
 
-use super::{Body, Motor, MoveResult};
+use super::{ANY_SLOPE, Body, Motor, MoveResult};
 
 const RADIUS: f32 = 0.35;
 const HEIGHT: f32 = 1.8;
@@ -66,8 +66,15 @@ fn slide(
     dt: f32,
     max_slides: u32,
 ) -> (MoveResult, QueryStats) {
-    let result =
-        Motor::move_and_slide(&mut world.queries(), &body(), max_slides, pos, velocity, dt);
+    let result = Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        max_slides,
+        ANY_SLOPE,
+        pos,
+        velocity,
+        dt,
+    );
     (result, world.take_stats())
 }
 

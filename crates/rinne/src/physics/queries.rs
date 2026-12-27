@@ -262,6 +262,26 @@ impl Queries<'_> {
         tag_of(self.meta, id)
     }
 
+    pub(crate) fn overhead_exit(&self, id: ColliderId, point: Vec3, normal: Vec3) -> f32 {
+        let handle = ColliderHandle::from_raw_parts(id.index(), id.generation());
+        let Some(collider) = self.colliders.get(handle) else {
+            return point.y;
+        };
+        if let Some(cuboid) = collider.shape().as_cuboid() {
+            let rot = collider.position().rotation;
+            let quat = Quat::from_xyzw(rot.x, rot.y, rot.z, rot.w);
+            let ny = normal.y.abs();
+            if ny >= 1e-3 && normal.dot(quat * Vec3::Y) >= 0.99 {
+                return point.y - cuboid.half_extents.y * 2.0 / ny;
+            }
+            return collider.compute_aabb().mins.y;
+        }
+        let inside = point - normal * 1e-3;
+        let ray = Ray::new(vec3_to_vector(inside), vec3_to_vector(Vec3::NEG_Y));
+        let shape = collider.shape();
+        let toi = shape.cast_ray(collider.position(), &ray, 32.0, false);
+        inside.y - toi.unwrap_or(inside.y - point.y)
+    }
     fn bump(&mut self, kind: Kind) {
         debug_assert!(self.stats.total < HARD_LIMIT);
         self.stats.total += 1;
