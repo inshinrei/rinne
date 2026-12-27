@@ -24,7 +24,7 @@ Position = **feet** (capsule bottom). Crouch shrinks the capsule from the top; f
 5. `Motor::move_and_slide` (skipped in curve-driven Traversal except for a validation overlap).
 6. Post: ground probe + snap, landing detection, timers, emit `MovementEvent`s, write `LocomotionPose`.
 
-R-042 (main `3c35859`, PR #39) ships the collide-and-slide motor: it returns position, velocity, and up to two recorded plane hits. R-043 adds `probe_ground`, `snap_to_ground`, and the slope limit on that motor. A face is ground when its normal clears the cosine and the perch test passes. The shipped perch test drops the downhill part of the offset first. `snap_to_ground` returns the feet and the `GroundInfo` from one probe. A negative `y` on a walkable plane is dropped when the horizontal wish is not zero, and a floor plus a lower ramp the horizontal motion opposes clips against the ramp. `(0, -0.5, 4)`, `(0, -5, 4)`, and `(0, -10, 4)` climb 20°, 40°, and 46°, and stop at 47°. A floor and a wall still stop `(0, -0.5, 4)`. Depenetration, step-up, and the rest of the tick above are still the planned behavior. The parkour tick does not call the motor or the probe yet. See `modules/character.md`.
+R-042 (main `3c35859`, PR #39) ships the collide-and-slide motor: it returns position, velocity, and up to two recorded plane hits. R-043 (main `ac29654`, PR #40) adds `probe_ground`, `snap_to_ground`, and the slope limit on that motor. A face is ground when its normal clears the cosine and the perch test passes. The shipped perch test drops the downhill part of the offset first. `snap_to_ground` returns the feet and the `GroundInfo` from one probe. A negative `y` on a walkable plane is dropped when the horizontal wish is not zero, and a floor plus a lower ramp the horizontal motion opposes clips against the ramp. `(0, -0.5, 4)`, `(0, -5, 4)`, and `(0, -10, 4)` climb 20°, 40°, and 46°, and stop at 47°. A floor and a wall still stop `(0, -0.5, 4)`. R-044 adds the step. A grounded walk onto a lip of at most 0.35 m sweeps up, forward, and down, and keeps the horizontal speed. A 0.40 m lip stops the walk. `Step::NONE` and an airborne body do not step. Depenetration and the rest of the tick above are still the planned behavior. The parkour tick does not call the motor or the probe yet. See `modules/character.md`.
 
 ## 3. State machine
 
@@ -187,7 +187,7 @@ Each move: **Entry** · **Detection** (exact queries; origin = feet `p`, forward
 - Level tag `Narrow` on a collider. Grounded on it: `wishspeed = beam_speed`, no sprint, no slide. Perch radius reduced to 0 (so you fall if the capsule centre leaves the beam). Balance wobble is animation-only (`LocomotionPose.balance`).
 
 ### 5.14 Step-up / stairs
-- Not a state. Motor: when grounded and a horizontal hit has `hit.y - p.y ≤ step_height`: sweep up `step_height`, forward remaining motion, down `step_height + skin`; accept if landing normal walkable (Q3 `PM_StepSlideMove`, Unreal `StepUp`). Then ground snap (Jolt `StickToFloor`) keeps you glued going down stairs.
+- Not a state. Motor: when grounded and a horizontal hit has `hit.y - p.y ≤ step_height`: sweep up `step_height`, forward remaining motion, down `step_height + skin`; accept if landing normal walkable (Q3 `PM_StepSlideMove`, Unreal `StepUp`). Then ground snap (Jolt `StickToFloor`) keeps you glued going down stairs. R-044 ships that sweep inside `move_and_slide`. Ground snap on the way down stays with `snap_to_ground`.
 
 ### 5.15 Air dash (0.4, our own design; no air dash seen in the reference clips)
 A short, straight, fast burst in the air. Reads as a committed move: the gap-closer and the wall-run starter.
@@ -232,7 +232,7 @@ One generic move for swing bar, vertical pole, zipline and pipe slide: the chara
 | Slope up/down transitions | Ground snap `snap_distance` down after move when last tick was grounded and not jumping |
 | Crests at speed | Leave the ground if `v·n_new > crest_launch_speed` (otherwise snap) |
 | Creases (two walls / wall+floor) | Clip against first plane, then if second hit: move along `cross(n1, n2)`; third → stop (Q3 crease handling) |
-| Ledge edge (capsule half off) | Perch: grounded if the hit point's horizontal distance from axis ≤ `radius - perch_radius`; otherwise you slide off the edge (Unreal perch) |
+| Ledge edge (capsule half off) | Perch: grounded if the hit point's horizontal distance from axis ≤ `radius - perch_radius` (since R-043, after removing the component along the slope; see `modules/character.md`); otherwise you slide off the edge (Unreal perch) |
 | Ceilings | Rising + head hit → `v.y = 0`. Uncrouch/standing blocked by headroom overlap. Slide under low ceilings continues; exit to crouch |
 | Penetration / stuck | Each tick start: contact query (parry contacts) for overlaps deeper than skin; push out along summed normals, ≤ 4 iterations, ≤ `depen_max_per_tick`. If still overlapping for `stuck_ticks` → teleport to last safe pos |
 | Last safe position | Ring buffer of grounded, non-overlapping positions every 0.5 s; used by unstuck and the "reset" key |
