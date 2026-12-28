@@ -24,6 +24,11 @@ const _: () = assert!(size_of::<Step>() == 8);
 const HORIZONTAL: f32 = 0.3;
 const FLAT: f32 = 0.9;
 const SLACK: f32 = 1e-4;
+// Parry's contact fallback allocates when a cast starts within 1e-4 of a face.
+const CLEAR: f32 = 2.0e-4;
+// A horizontal step cast starts this far back so it does not begin inside
+// a corner. Parry allocates on that start. The reported travel stays put.
+const APPROACH: f32 = 0.20;
 
 pub(super) struct Landed {
     pub pos: Vec3,
@@ -67,21 +72,24 @@ pub(super) fn attempt(
         only_tags: None,
     };
     let center = feet + Vec3::Y * (body.height * 0.5);
-    // The up sweep goes one skin past the step. A ceiling in that skin
-    // stops the rise short. Parry runs EPA, and allocates, when a sweep
-    // starts within 1e-4 of a surface. The down sweep starts one skin
-    // above the rise and the landing subtracts that skin.
+    // The up sweep starts just off the floor. A body standing on a face is
+    // inside the band where Parry's contact fallback allocates. The sweep
+    // still covers the step plus one skin, and a ceiling in that skin stops it.
     let up = cast(
         q,
         shape,
-        center,
+        center + Vec3::Y * CLEAR - dir * APPROACH,
         Vec3::Y,
-        step.height + body.skin,
+        step.height + body.skin - CLEAR,
         body.skin,
         filter,
         ignored,
     );
-    if up.travel + SLACK < step.height {
+    // A short tread overlaps the next riser, so the up sweep starts inside
+    // that face. A horizontal normal is the riser. A downward normal is a ceiling.
+    let side_overlap =
+        up.travel <= 1e-3 && up.normal.is_some_and(|normal| normal.y.abs() < HORIZONTAL);
+    if !side_overlap && up.travel + CLEAR + SLACK < step.height {
         return None;
     }
     // The sweep uses the contact lip so a short tread is not cleared.
@@ -109,17 +117,17 @@ pub(super) fn attempt(
         return None;
     }
     let raised = rise + body.skin;
-    // The search looks past a short wish. Land on the lip. A flat top still
-    // drops from the end of the search, where a slope past that lip shows up.
+    // The search looks past a short wish. A flat top still drops from the
+    // end of the search, where a slope past that lip shows up.
     let face = (hit.point - feet).dot(dir).max(0.0);
-    let forward_travel = (face + body.skin).clamp(0.0, clearance);
+    let mount = (face + body.skin).clamp(0.0, clearance);
     // A long clear search still has to see a slope past the lip. A search
     // that ends on the lip drops there, so the cast does not start in a
     // ceiling or the next riser.
-    let down_at = if clearance > forward_travel + body.radius {
+    let down_at = if clearance > mount + body.radius {
         clearance
     } else {
-        forward_travel
+        mount
     };
     let down = cast(
         q,
@@ -140,23 +148,84 @@ pub(super) fn attempt(
     }
     let mut y = feet.y + raised - down.travel;
     if normal.y.abs() < HORIZONTAL {
-        y = y.max(hit.point.y);
+        // One skin above the lip. Flush with the tread, the next sweep
+        // starts in the band where a shape cast allocates.
+        y = y.max(hit.point.y + body.skin);
     }
     // The cap is the tread under the feet. A capsule on a short lip hangs
     // below that tread, so a feet-relative cap reads a legal rise as too high.
     if y <= feet.y || y > support + step.height + body.skin + SLACK {
         return None;
     }
-    // The lip is short of the rest of this wish. Spending the tick here keeps
-    // the slide from taking another cast.
+    let lip = Vec3::new(feet.x + dir.x * mount, y, feet.z + dir.z * mount);
+    // A long tick reaches the lip. A short tick takes the blocking face
+    // only, so a later tread sampled by the search is not the body height.
+    let span = (lip - feet).length();
+    let along = wished.min(mount);
+    let pos = if span <= wished {
+        lip
+    } else {
+        let step_y = feet.y + rise;
+        Vec3::new(
+            feet.x + dir.x * along,
+            step_y.max(hit.point.y + body.skin),
+            feet.z + dir.z * along,
+        )
+    };
+    // Spending the tick keeps the slide from taking another cast.
     Some(Landed {
-        pos: Vec3::new(
-            feet.x + dir.x * forward_travel,
-            y,
-            feet.z + dir.z * forward_travel,
-        ),
+        pos,
         time_left: 0.0,
     })
+}
+
+pub(super) fn hold(
+    q: &mut Queries<'_>,
+    body: &Body,
+    step: Step,
+    pos: &mut Vec3,
+    ignored: &[ColliderId],
+) -> bool {
+    let feet = *pos;
+    if !step.grounded || !step.height.is_finite() || step.height <= 0.0 {
+        return false;
+    }
+    let shape = capsule(body);
+    let filter = QueryFilter {
+        exclude_sensors: true,
+        only_tags: None,
+    };
+    // The cast starts a full step above the feet, so a lip we have dipped
+    // under is still in the sweep. The floor under a standing body is not.
+    let down = cast(
+        q,
+        shape,
+        feet + Vec3::Y * (body.height * 0.5 + step.height),
+        Vec3::NEG_Y,
+        step.height + body.skin,
+        body.skin,
+        filter,
+        ignored,
+    );
+    let Some(normal) = down.normal else {
+        return false;
+    };
+    if normal.y < 0.0 || down.travel <= 1e-3 {
+        return false;
+    }
+    // Snap perches on a lip corner and leaves the feet a few centimetres
+    // under that surface. A higher tread is the next step. Leave it for
+    // the blocked sweep.
+    let stand = down.point.y + body.skin;
+    let rise = stand - feet.y;
+    let reach = body.radius * 0.6;
+    let dip = body.radius - (body.radius * body.radius - reach * reach).max(0.0).sqrt();
+    let along = Vec3::new(down.point.x - feet.x, 0.0, down.point.z - feet.z).length();
+    if rise <= 1e-3 || rise > dip + body.skin + 1e-3 || along > reach {
+        return false;
+    }
+    pos.y = stand;
+    true
 }
 
 fn wants_step(step: Step, support: f32, hit: &ShapeHit, normal: Vec3) -> bool {
@@ -219,7 +288,17 @@ fn cast(
     filter: QueryFilter,
     ignored: &[ColliderId],
 ) -> Cast {
-    let Some(hit) = q.shape_cast_excluding(shape, from, dir, distance, filter, ignored) else {
+    // A horizontal sweep starts a shell back so a tick that ended in a
+    // corner is cast from outside it. The reported travel stays put.
+    let back = if dir.y.abs() < 0.5 { APPROACH } else { 0.0 };
+    let Some(hit) = q.shape_cast_excluding(
+        shape,
+        from - dir * back,
+        dir,
+        distance + back,
+        filter,
+        ignored,
+    ) else {
         return Cast {
             travel: distance,
             normal: None,
@@ -227,10 +306,11 @@ fn cast(
             point: Vec3::ZERO,
         };
     };
-    let travel = if hit.started_penetrating {
+    let toi = hit.toi - back;
+    let travel = if hit.started_penetrating && toi <= 1e-4 {
         0.0
     } else {
-        (hit.toi - skin).clamp(0.0, distance)
+        (toi - skin).clamp(0.0, distance)
     };
     let normal = plane_of(q, hit.collider, hit.normal, dir, in_shell(&hit, skin));
     Cast {

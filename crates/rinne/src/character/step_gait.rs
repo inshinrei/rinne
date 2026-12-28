@@ -96,7 +96,9 @@ fn walk(world: &mut PhysicsWorld, hz: f32, ticks: u32) -> (Vec3, u32) {
         pos = moved.pos;
         if moved.velocity.y <= 1e-3 {
             let snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, pos);
-            if snap.info.grounded {
+            // A step leaves the feet on the lip. A deeper snap drops the
+            // capsule into the next riser, and the following cast allocates.
+            if snap.info.grounded && pos.y - snap.pos.y <= SKIN + 1e-3 {
                 pos = snap.pos;
             }
         }
@@ -275,7 +277,7 @@ fn on_tread(pos: Vec3, rise: f32) {
 #[test]
 fn a_120_hz_walk_climbs_a_35_cm_stair() {
     let mut world = stair(0.35, 0.30);
-    let (pos, stepped) = walk(&mut world, 120.0, 18);
+    let (pos, stepped) = walk(&mut world, 120.0, 28);
     assert!(stepped >= 1, "{pos}");
     on_tread(pos, 0.35);
 }
@@ -283,7 +285,7 @@ fn a_120_hz_walk_climbs_a_35_cm_stair() {
 #[test]
 fn a_60_hz_walk_climbs_a_35_cm_stair() {
     let mut world = stair(0.35, 0.30);
-    let (pos, stepped) = walk(&mut world, 60.0, 10);
+    let (pos, stepped) = walk(&mut world, 60.0, 14);
     assert!(stepped >= 1, "{pos}");
     on_tread(pos, 0.35);
 }
@@ -352,33 +354,48 @@ fn a_low_sensor_over_the_lip_does_not_block_the_step() {
 
 #[test]
 fn a_step_tick_lands_on_the_lip() {
-    for (hz, speed, ticks) in [(120.0_f32, 4.0, 40_u32), (60.0, 8.0, 20)] {
+    for (hz, speed, ticks) in [(120.0_f32, 4.0, 48_u32), (60.0, 8.0, 24)] {
         let mut world = long_box(0.35);
         let step = Step {
             height: 0.35,
             grounded: true,
         };
+        let gp = GroundParams::default();
+        let wish = speed / hz;
         let mut pos = Vec3::new(0.0, SKIN, 0.2);
-        let mut jump = 0.0_f32;
+        let mut max_step = 0.0_f32;
+        let mut stepped = 0_u32;
         for _ in 0..ticks {
             let _ = world.take_stats();
             let moved = Motor::move_and_slide(
                 &mut world.queries(),
                 &body(),
                 4,
-                GroundParams::default().slope_limit,
+                gp.slope_limit,
                 step,
                 pos,
                 Vec3::new(0.0, 0.0, speed),
                 1.0 / hz,
             );
             if moved.stepped {
-                jump = (moved.pos.z - pos.z).abs();
-                break;
+                max_step = max_step.max((moved.pos.z - pos.z).abs());
+                stepped += 1;
             }
             pos = moved.pos;
+            if moved.velocity.y <= 1e-3 {
+                let snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, pos);
+                if snap.info.grounded {
+                    pos = snap.pos;
+                }
+            }
         }
-        assert!(jump > 0.30 && jump < 0.42, "{hz} {jump}");
+        assert!(stepped >= 1, "{hz} {pos}");
+        assert!(max_step <= wish + 1e-3, "{hz} step {max_step} wish {wish}");
+        assert!(
+            pos.y > 0.35 + SKIN * 0.5 && pos.y < 0.35 + SKIN + 0.02,
+            "{hz} {pos}"
+        );
+        assert!(pos.z > 1.02 && pos.z < 4.5, "{hz} {pos}");
     }
 }
 

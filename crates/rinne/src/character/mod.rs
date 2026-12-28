@@ -120,6 +120,7 @@ impl Motor {
             let Sweep::Blocked { hit, normal } = sweep else {
                 if matches!(sweep, Sweep::Clear) {
                     pos += dir * distance;
+                    stepped |= step::hold(q, body, step, &mut pos, &ignored);
                 } else {
                     velocity = Vec3::ZERO;
                 }
