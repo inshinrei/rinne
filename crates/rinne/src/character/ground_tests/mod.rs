@@ -165,7 +165,7 @@ fn walk(angle_deg: f32, slope_limit: f32, wish: Vec3, ticks: u32, start: Vec3) -
         );
         pos = moved.pos;
         let info = if moved.velocity.y <= 1e-3 {
-            let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos);
+            let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos, wish);
             if snap.info.grounded {
                 pos = snap.pos;
             }
@@ -234,14 +234,14 @@ fn snap_closes_a_gap_inside_the_reach_and_misses_past_it() {
     let low = Vec3::new(0.0, 0.20, 0.0);
     let info = Motor::probe_ground(&mut world.queries(), &body(), &gp, low);
     near(info.distance, 0.20 - SKIN);
-    let snapped = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, low);
+    let snapped = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, low, Vec3::ZERO);
     assert!(snapped.info.grounded, "{:?}", snapped.info);
     near(snapped.pos.y, SKIN);
     near(snapped.pos.x, 0.0);
     near(snapped.pos.z, 0.0);
 
     let high = Vec3::new(0.0, 0.50, 0.0);
-    let missed_snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, high);
+    let missed_snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, high, Vec3::ZERO);
     assert!(!missed_snap.info.grounded, "{:?}", missed_snap.info);
     near(missed_snap.pos.y, 0.50);
     let missed = Motor::probe_ground(&mut world.queries(), &body(), &gp, high);
@@ -419,7 +419,7 @@ fn step(
     );
     *pos = moved.pos;
     if moved.velocity.y <= 1e-3 {
-        let snap = Motor::snap_to_ground(&mut world.queries(), body, gp, *pos);
+        let snap = Motor::snap_to_ground(&mut world.queries(), body, gp, *pos, wish);
         if snap.info.grounded {
             *pos = snap.pos;
         }

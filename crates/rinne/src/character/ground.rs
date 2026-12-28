@@ -73,6 +73,16 @@ impl Motor {
         gp: &GroundParams,
         pos: Vec3,
     ) -> GroundInfo {
+        Self::probe_along(q, body, gp, pos, Vec3::ZERO)
+    }
+
+    fn probe_along(
+        q: &mut Queries<'_>,
+        body: &Body,
+        gp: &GroundParams,
+        pos: Vec3,
+        travel: Vec3,
+    ) -> GroundInfo {
         if !probe_ok(body, gp, pos) {
             return GroundInfo::default();
         }
@@ -107,7 +117,14 @@ impl Motor {
             return info;
         };
         let stepped = ground_hit(q, shape, body, gp, pos, &lower);
-        if stepped.grounded { stepped } else { info }
+        // A lip in front of the travel is the step being climbed. The floor
+        // under that search is the surface the body left. A lip behind the
+        // travel is an edge already passed, and the lower hit is the next tread.
+        if stepped.grounded && keeps_lower(pos, found.hit.point, travel) {
+            stepped
+        } else {
+            info
+        }
     }
 
     pub fn snap_to_ground(
@@ -115,15 +132,36 @@ impl Motor {
         body: &Body,
         gp: &GroundParams,
         pos: Vec3,
+        travel: Vec3,
     ) -> GroundSnap {
-        let info = Self::probe_ground(q, body, gp, pos);
+        let info = Self::probe_along(q, body, gp, pos, travel);
         let pos = if info.grounded {
-            pos - Vec3::Y * info.distance
+            let dropped = pos.y - info.distance;
+            // A flat lip sits on the side of the capsule. The raw distance
+            // plants the feet below that lip and into the riser. Stop one
+            // skin above the contact. A point under the feet keeps the drop.
+            let along = Vec3::new(info.point.x - pos.x, 0.0, info.point.z - pos.z).length();
+            let y = if info.normal.y > 0.99 && along > body.skin {
+                dropped.max(info.point.y + body.skin)
+            } else {
+                dropped
+            };
+            Vec3::new(pos.x, y, pos.z)
         } else {
             pos
         };
         GroundSnap { pos, info }
     }
+}
+
+fn keeps_lower(feet: Vec3, lip: Vec3, travel: Vec3) -> bool {
+    let horiz = Vec3::new(travel.x, 0.0, travel.z);
+    let span = horiz.length();
+    if span <= 1e-6 {
+        return true;
+    }
+    let to_lip = Vec3::new(lip.x - feet.x, 0.0, lip.z - feet.z);
+    to_lip.dot(horiz) <= 1e-3 * span
 }
 
 fn missed(pos: Vec3, snap_distance: f32) -> GroundInfo {

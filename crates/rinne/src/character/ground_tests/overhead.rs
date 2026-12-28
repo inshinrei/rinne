@@ -344,7 +344,7 @@ fn snap_stays_put_on_a_shifted_beam() {
     assert!(!info.grounded, "{info:?}");
     assert!(info.collider.is_some(), "{info:?}");
     assert!(info.distance > 0.05, "{info:?}");
-    let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, feet);
+    let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, feet, Vec3::ZERO);
     assert!((snap.pos.y - feet.y).abs() < 1e-4, "{:?}", snap.pos);
 }
 

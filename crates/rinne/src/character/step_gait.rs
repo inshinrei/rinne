@@ -69,14 +69,18 @@ fn long_box(height: f32) -> PhysicsWorld {
 }
 
 fn walk(world: &mut PhysicsWorld, hz: f32, ticks: u32) -> (Vec3, u32) {
+    pace(world, hz, SPEED, ticks, SKIN)
+}
+
+fn pace(world: &mut PhysicsWorld, hz: f32, speed: f32, ticks: u32, start_y: f32) -> (Vec3, u32) {
     let step = Step {
         height: 0.35,
         grounded: true,
     };
     let dt = 1.0 / hz;
-    let wish = Vec3::new(0.0, 0.0, SPEED);
+    let wish = Vec3::new(0.0, 0.0, speed);
     let gp = GroundParams::default();
-    let mut pos = Vec3::new(0.0, SKIN, 0.2);
+    let mut pos = Vec3::new(0.0, start_y, 0.2);
     let mut stepped = 0u32;
     for _ in 0..ticks {
         let _ = world.take_stats();
@@ -95,10 +99,8 @@ fn walk(world: &mut PhysicsWorld, hz: f32, ticks: u32) -> (Vec3, u32) {
         }
         pos = moved.pos;
         if moved.velocity.y <= 1e-3 {
-            let snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, pos);
-            // A step leaves the feet on the lip. A deeper snap drops the
-            // capsule into the next riser, and the following cast allocates.
-            if snap.info.grounded && pos.y - snap.pos.y <= SKIN + 1e-3 {
+            let snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, pos, wish);
+            if snap.info.grounded {
                 pos = snap.pos;
             }
         }
@@ -135,9 +137,15 @@ fn flight(rise: f32, run: f32, solid: bool) -> PhysicsWorld {
 
 fn climbed_flight(pos: Vec3, rise: f32, run: f32, stepped: u32) {
     let top = rise * 8.0;
-    assert!(stepped >= 8, "{pos} stepped {stepped}");
-    assert!(pos.y > top && pos.y < top + 0.04, "{pos}");
-    assert!(pos.z > 1.0 + run * 8.0, "{pos}");
+    assert!(
+        stepped >= 8,
+        "rise {rise} run {run} {pos} stepped {stepped}"
+    );
+    assert!(
+        pos.y > top && pos.y < top + 0.04,
+        "rise {rise} run {run} {pos}"
+    );
+    assert!(pos.z > 1.0 + run * 8.0, "rise {rise} run {run} {pos}");
 }
 
 #[test]
@@ -164,6 +172,52 @@ fn a_15_cm_stair_is_climbed_at_60_hz() {
     let mut world = flight(0.15, 0.30, true);
     let (pos, stepped) = walk(&mut world, 60.0, 80);
     climbed_flight(pos, 0.15, 0.30, stepped);
+}
+
+#[test]
+fn a_slow_flight_climbs_under_a_full_snap() {
+    for hz in [60.0_f32, 120.0] {
+        let mut world = flight(0.15, 0.30, true);
+        let ticks = (6.0 * hz) as u32;
+        let (pos, stepped) = pace(&mut world, hz, 1.0, ticks, SKIN);
+        climbed_flight(pos, 0.15, 0.30, stepped);
+    }
+    for (hz, speed, rise, run, solid) in [
+        (60.0_f32, 4.0, 0.35, 0.25, true),
+        (120.0, 8.0, 0.35, 0.25, true),
+        (60.0, 8.0, 0.35, 0.30, true),
+        (60.0, 1.0, 0.35, 0.25, false),
+        (60.0, 8.0, 0.35, 0.25, false),
+    ] {
+        let mut world = flight(rise, run, solid);
+        let ticks = (6.0 * hz / speed) as u32;
+        let (pos, stepped) = pace(&mut world, hz, speed, ticks, SKIN);
+        climbed_flight(pos, rise, run, stepped);
+    }
+}
+
+#[test]
+fn a_slow_15_cm_flight_allocates_nothing() {
+    let mut world = flight(0.15, 0.30, true);
+    assert_zero_alloc("slow", 1, 1, || {
+        let (pos, stepped) = pace(&mut world, 60.0, 1.0, (6.0 * 60.0) as u32, SKIN);
+        climbed_flight(pos, 0.15, 0.30, stepped);
+    });
+}
+
+#[test]
+fn a_floor_start_stays_down_above_the_step() {
+    for height in [0.3505_f32, 0.36, 0.40] {
+        let mut world = long_box(height);
+        let (pos, stepped) = pace(&mut world, 120.0, SPEED, 40, 0.0);
+        assert!(pos.y < 0.05, "{height} {pos} stepped {stepped}");
+        if height > 0.39 {
+            assert_eq!(stepped, 0, "{pos}");
+        }
+    }
+    let mut world = long_box(0.35);
+    let (pos, stepped) = pace(&mut world, 120.0, SPEED, 40, 0.0);
+    assert!(stepped >= 1 && pos.y > 0.35, "{pos} stepped {stepped}");
 }
 
 #[test]
@@ -383,7 +437,13 @@ fn a_step_tick_lands_on_the_lip() {
             }
             pos = moved.pos;
             if moved.velocity.y <= 1e-3 {
-                let snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, pos);
+                let snap = Motor::snap_to_ground(
+                    &mut world.queries(),
+                    &body(),
+                    &gp,
+                    pos,
+                    Vec3::new(0.0, 0.0, speed),
+                );
                 if snap.info.grounded {
                     pos = snap.pos;
                 }

@@ -49,7 +49,9 @@ pub(super) fn attempt(
     ignored: &[ColliderId],
 ) -> Option<Landed> {
     let support = tread_under(q, body, step, slope_limit, feet, hit, normal);
-    if !wants_step(step, support, hit, normal) {
+    // A resting block stores the capsule center. That point is not on the lip.
+    let witnessed = (hit.point - (feet + Vec3::Y * (body.height * 0.5))).length_squared() > 1e-6;
+    if !wants_step(step, support, hit, normal, witnessed) {
         return None;
     }
     let horizontal = Vec3::new(velocity.x, 0.0, velocity.z);
@@ -119,7 +121,13 @@ pub(super) fn attempt(
     let raised = rise + body.skin;
     // The search looks past a short wish. A flat top still drops from the
     // end of the search, where a slope past that lip shows up.
-    let face = (hit.point - feet).dot(dir).max(0.0);
+    // The center has no horizontal reach. The raised sweep stopped on the
+    // face in front, so the down cast samples that stop.
+    let face = if witnessed {
+        (hit.point - feet).dot(dir).max(0.0)
+    } else {
+        clearance
+    };
     let mount = (face + body.skin).clamp(0.0, clearance);
     // A long clear search still has to see a slope past the lip. A search
     // that ends on the lip drops there, so the cast does not start in a
@@ -147,7 +155,7 @@ pub(super) fn attempt(
         return None;
     }
     let mut y = feet.y + raised - down.travel;
-    if normal.y.abs() < HORIZONTAL {
+    if witnessed && normal.y.abs() < HORIZONTAL {
         // One skin above the lip. Flush with the tread, the next sweep
         // starts in the band where a shape cast allocates.
         y = y.max(hit.point.y + body.skin);
@@ -166,11 +174,14 @@ pub(super) fn attempt(
         lip
     } else {
         let step_y = feet.y + rise;
-        Vec3::new(
-            feet.x + dir.x * along,
-            step_y.max(hit.point.y + body.skin),
-            feet.z + dir.z * along,
-        )
+        // The center is a body height above the feet. Using it as a lip
+        // launches the capsule. The rise already carries that step.
+        let stand = if witnessed {
+            step_y.max(hit.point.y + body.skin)
+        } else {
+            step_y
+        };
+        Vec3::new(feet.x + dir.x * along, stand, feet.z + dir.z * along)
     };
     // Spending the tick keeps the slide from taking another cast.
     Some(Landed {
@@ -221,19 +232,25 @@ pub(super) fn hold(
     let reach = body.radius * 0.6;
     let dip = body.radius - (body.radius * body.radius - reach * reach).max(0.0).sqrt();
     let along = Vec3::new(down.point.x - feet.x, 0.0, down.point.z - feet.z).length();
-    if rise <= 1e-3 || rise > dip + body.skin + 1e-3 || along > reach {
+    // The floor under the feet is not a lip. A rise of one skin is that
+    // floor, and counting it steps a flat walk.
+    if along <= body.skin
+        || rise <= body.skin + 1e-3
+        || rise > dip + body.skin + 1e-3
+        || along > reach
+    {
         return false;
     }
     pos.y = stand;
     true
 }
 
-fn wants_step(step: Step, support: f32, hit: &ShapeHit, normal: Vec3) -> bool {
+fn wants_step(step: Step, support: f32, hit: &ShapeHit, normal: Vec3, witnessed: bool) -> bool {
     step.grounded
         && step.height.is_finite()
         && step.height > 0.0
         && normal.y.abs() < HORIZONTAL
-        && hit.point.y - support <= step.height + SLACK
+        && (!witnessed || hit.point.y - support <= step.height + SLACK)
 }
 
 fn tread_under(

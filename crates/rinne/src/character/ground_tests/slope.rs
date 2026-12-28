@@ -38,7 +38,7 @@ fn bad_ground_input_does_not_query() {
         let info = Motor::probe_ground(&mut world.queries(), &body, &gp, pos);
         assert_eq!(info, GroundInfo::default());
         assert_eq!(world.take_stats().total, 0);
-        let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos);
+        let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos, Vec3::ZERO);
         assert!(!snap.info.grounded);
         if pos.is_finite() {
             assert_eq!(snap.pos, pos);
@@ -93,12 +93,24 @@ fn probe_and_snap_allocate_nothing() {
     assert!(!steep_info.grounded, "{steep_info:?}");
     assert_zero_alloc("probe_ground", 4, 8, || {
         let _ = Motor::probe_ground(&mut floor.queries(), &body, &gp, Vec3::ZERO);
-        let _ = Motor::snap_to_ground(&mut floor.queries(), &body, &gp, Vec3::new(0.0, 0.20, 0.0));
+        let _ = Motor::snap_to_ground(
+            &mut floor.queries(),
+            &body,
+            &gp,
+            Vec3::new(0.0, 0.20, 0.0),
+            Vec3::ZERO,
+        );
         let _ = Motor::probe_ground(&mut beam.queries(), &body, &gp, Vec3::ZERO);
-        let _ = Motor::snap_to_ground(&mut beam.queries(), &body, &gp, Vec3::new(0.0, 0.50, 0.0));
+        let _ = Motor::snap_to_ground(
+            &mut beam.queries(),
+            &body,
+            &gp,
+            Vec3::new(0.0, 0.50, 0.0),
+            Vec3::ZERO,
+        );
         let _ = Motor::probe_ground(&mut ramp.queries(), &body, &gp, on_ramp);
         let _ = Motor::probe_ground(&mut steep.queries(), &body, &gp, on_steep);
-        let _ = Motor::snap_to_ground(&mut steep.queries(), &body, &gp, on_steep);
+        let _ = Motor::snap_to_ground(&mut steep.queries(), &body, &gp, on_steep, Vec3::ZERO);
         let _ = Motor::probe_ground(&mut stairs.queries(), &body, &gp, on_lip);
         let _ = Motor::probe_ground(&mut ceiling.queries(), &body, &gp, Vec3::ZERO);
     });
@@ -274,7 +286,7 @@ fn a_downward_velocity_stops_at_a_floor_wall() {
         );
         pos = moved.pos;
         if moved.velocity.y <= 1e-3 {
-            let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos);
+            let snap = Motor::snap_to_ground(&mut world.queries(), &body, &gp, pos, wish);
             if snap.info.grounded {
                 pos = snap.pos;
             }
@@ -292,6 +304,7 @@ fn snap_reuses_the_probe() {
         &body(),
         &params(46.0),
         Vec3::new(0.0, 0.20, 0.0),
+        Vec3::ZERO,
     );
     assert!(snap.info.grounded, "{:?}", snap.info);
     near(snap.pos.y, super::SKIN);
