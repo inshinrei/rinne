@@ -136,7 +136,11 @@ fn boxes_at_25_and_35_cm_are_stepped_onto() {
         let mut world = z1_box(height);
         let (result, _) = slide(&mut world, step_up(0.35));
         climbed(&result, height, FRONT + 2.0);
-        assert!((result.pos.z - END_Z).abs() < 0.02, "{:?}", result.pos);
+        assert!(
+            result.pos.z > FRONT && result.pos.z < FRONT + 0.08,
+            "{:?}",
+            result.pos
+        );
     }
 }
 

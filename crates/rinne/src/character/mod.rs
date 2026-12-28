@@ -185,6 +185,7 @@ impl Motor {
 }
 
 const OPPOSE: f32 = 1e-4;
+const CORNER: f32 = 0.1;
 const SHELL: f32 = 0.05;
 
 enum Sweep {
@@ -241,6 +242,11 @@ fn sweep_block(q: &mut Queries<'_>, cast: &SweepIn<'_>) -> Sweep {
             return Sweep::Halt;
         };
         if cast.dir.dot(normal) < -OPPOSE {
+            return Sweep::Blocked { hit, normal };
+        }
+        // A side-face snap blocks when the raw normal opposes by at least 0.1.
+        if normal.y.abs() < 0.3 && cast.dir.dot(hit.normal) < -CORNER {
+            let normal = hit.normal;
             return Sweep::Blocked { hit, normal };
         }
         if skipped.contains(&hit.collider) || skipped.try_push(hit.collider).is_err() {

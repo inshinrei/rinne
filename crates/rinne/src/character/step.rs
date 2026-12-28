@@ -54,10 +54,8 @@ pub(super) fn attempt(
     }
     let dir = horizontal / speed;
     let wished = speed * time_left;
-    // A 120 Hz tick at 4 m/s is a few centimeters. The capsule is still a
-    // radius short of the lip, so the forward sweep reaches at least
-    // radius + skin and the feet come down on the tread. Time is spent
-    // against the wish, not that probe.
+    // A short tick leaves the capsule a radius short of the lip. The search
+    // still reaches radius + skin. The landing below stops on the lip.
     let distance = wished.max(body.radius + body.skin);
     if !wished.is_finite() || !distance.is_finite() || distance < 1e-6 {
         return None;
@@ -98,11 +96,10 @@ pub(super) fn attempt(
         filter,
         ignored,
     );
-    // A corner whose normal still points up is the next lip, not the tread
-    // under the capsule. Landing a radius short of that corner meets the
-    // tread. A flat top keeps the full probe. A vertical riser needs one
-    // more skin of room or the down sweep hits the face.
-    let forward_travel = landing_reach(&forward, dir, feet, distance, body.radius, body.skin)?;
+    // Clearance is how far the search may look. A flat top keeps that
+    // distance. A vertical riser stops one skin short of the next face.
+    // The body lands on the lip, not at this distance.
+    let clearance = landing_reach(&forward, dir, feet, distance, body.radius, body.skin)?;
     // A face that already clears the slope is a ramp behind the curb, not
     // the next riser. The slide keeps that face. A stair corner is steeper.
     if let Some(shape_normal) = forward.shape_normal
@@ -112,10 +109,22 @@ pub(super) fn attempt(
         return None;
     }
     let raised = rise + body.skin;
+    // The search looks past a short wish. Land on the lip. A flat top still
+    // drops from the end of the search, where a slope past that lip shows up.
+    let face = (hit.point - feet).dot(dir).max(0.0);
+    let forward_travel = (face + body.skin).clamp(0.0, clearance);
+    // A long clear search still has to see a slope past the lip. A search
+    // that ends on the lip drops there, so the cast does not start in a
+    // ceiling or the next riser.
+    let down_at = if clearance > forward_travel + body.radius {
+        clearance
+    } else {
+        forward_travel
+    };
     let down = cast(
         q,
         shape,
-        center + Vec3::Y * raised + dir * forward_travel,
+        center + Vec3::Y * raised + dir * down_at,
         Vec3::NEG_Y,
         rise + body.skin,
         body.skin,
@@ -138,15 +147,15 @@ pub(super) fn attempt(
     if y <= feet.y || y > support + step.height + body.skin + SLACK {
         return None;
     }
-    let along = forward_travel.min(wished);
-    let time_left = (time_left - along / wished * time_left).max(0.0);
+    // The lip is short of the rest of this wish. Spending the tick here keeps
+    // the slide from taking another cast.
     Some(Landed {
         pos: Vec3::new(
             feet.x + dir.x * forward_travel,
             y,
             feet.z + dir.z * forward_travel,
         ),
-        time_left,
+        time_left: 0.0,
     })
 }
 

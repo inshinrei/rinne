@@ -3,9 +3,9 @@ use glam::{Affine3A, Vec3};
 use crate::diag::testing::assert_zero_alloc;
 
 use crate::mem::MemBudgets;
-use crate::physics::{ColliderShape, PhysicsWorld, SurfaceTag};
+use crate::physics::{ColliderShape, PhysicsWorld, Sensor, SensorKind, SurfaceTag};
 
-use super::{Body, GroundParams, Motor, Step};
+use super::{Body, GroundParams, Motor, MoveResult, Step};
 
 const RADIUS: f32 = 0.35;
 const HEIGHT: f32 = 1.8;
@@ -169,6 +169,8 @@ fn stair_flights_allocate_nothing() {
     let mut short = flight(0.15, 0.30, true);
     let mut narrow = flight(0.35, 0.25, true);
     let mut mid = flight(0.18, 0.30, true);
+    let mut tight = flight(0.15, 0.25, true);
+    let mut gapped = flight(0.15, 0.25, false);
     assert_zero_alloc("stairs", 1, 1, || {
         let (pos, stepped) = walk(&mut short, 120.0, 120);
         climbed_flight(pos, 0.15, 0.30, stepped);
@@ -176,6 +178,89 @@ fn stair_flights_allocate_nothing() {
         climbed_flight(pos, 0.35, 0.25, stepped);
         let (pos, stepped) = walk(&mut mid, 120.0, 100);
         climbed_flight(pos, 0.18, 0.30, stepped);
+        let (pos, stepped) = walk(&mut tight, 120.0, 160);
+        climbed_flight(pos, 0.15, 0.25, stepped);
+        let (pos, stepped) = walk(&mut gapped, 120.0, 160);
+        climbed_flight(pos, 0.15, 0.25, stepped);
+    });
+}
+
+fn approach(world: &mut PhysicsWorld) -> MoveResult {
+    let _ = world.take_stats();
+    Motor::move_and_slide(
+        &mut world.queries(),
+        &body(),
+        4,
+        GroundParams::default().slope_limit,
+        Step {
+            height: 0.35,
+            grounded: true,
+        },
+        Vec3::new(0.0, 0.0, 0.2),
+        Vec3::new(0.0, 0.0, SPEED),
+        0.85 / SPEED,
+    )
+}
+
+fn slot_from_half(half_w: f32) -> PhysicsWorld {
+    let mut world = world();
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 0.125, 2.0),
+        Vec3::new(0.5, 0.125, 1.0),
+    );
+    let zc = 1.75;
+    let zh = 1.25;
+    for sign in [-1.0_f32, 1.0] {
+        cuboid(
+            &mut world,
+            Vec3::new(sign * (half_w + 0.15), 1.5, zc),
+            Vec3::new(0.15, 1.5, zh),
+        );
+    }
+    finish(&mut world);
+    world
+}
+
+fn overhang_at_lip() -> PhysicsWorld {
+    let mut world = world();
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 0.125, 2.0),
+        Vec3::new(0.5, 0.125, 1.0),
+    );
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 2.15, 2.2),
+        Vec3::new(2.0, 0.1, 1.0),
+    );
+    finish(&mut world);
+    world
+}
+
+#[test]
+fn a_narrow_slot_and_a_deep_overhang_allocate_nothing() {
+    let mut tight = slot_from_half(0.30);
+    let mut mid = slot_from_half(0.34);
+    let mut wide = slot_from_half(0.36);
+    let mut overhang = overhang_at_lip();
+    assert_zero_alloc("slot", 4, 8, || {
+        let stopped = approach(&mut tight);
+        assert!(!stopped.stepped, "{:?}", stopped.pos);
+        assert!(stopped.pos.z < 0.45, "{:?}", stopped.pos);
+        let refused = approach(&mut mid);
+        assert!(!refused.stepped, "{:?}", refused.pos);
+        assert!(refused.pos.y < 0.05, "{:?}", refused.pos);
+        let climbed = approach(&mut wide);
+        assert!(climbed.stepped, "{:?}", climbed.pos);
+        assert!(
+            climbed.pos.z > 1.0 && climbed.pos.z < 1.08,
+            "{:?}",
+            climbed.pos
+        );
+        let under = approach(&mut overhang);
+        assert!(under.stepped, "{:?}", under.pos);
+        assert!(under.pos.z > 1.0 && under.pos.z < 1.08, "{:?}", under.pos);
     });
 }
 
@@ -239,8 +324,62 @@ fn a_diagonal_step_keeps_its_side() {
         (1.05 - 0.2) / SPEED,
     );
     assert!(moved.stepped, "{:?}", moved.pos);
-    assert!(moved.pos.x > 0.01, "{:?}", moved.pos);
+    assert!(moved.pos.x > 0.08 && moved.pos.x < 0.13, "{:?}", moved.pos);
     assert!(moved.pos.z > 1.0 && moved.pos.z < 1.3, "{:?}", moved.pos);
+}
+
+#[test]
+fn a_low_sensor_over_the_lip_does_not_block_the_step() {
+    let mut world = world();
+    cuboid(
+        &mut world,
+        Vec3::new(0.0, 0.125, 2.0),
+        Vec3::new(0.5, 0.125, 1.0),
+    );
+    world.add_sensor(Sensor {
+        kind: SensorKind::Zone(1),
+        shape: ColliderShape::Cuboid {
+            half: Vec3::new(1.0, 0.05, 0.8),
+        },
+        pose: Affine3A::from_translation(Vec3::new(0.0, 1.95, 0.8)),
+    });
+    finish(&mut world);
+    let moved = approach(&mut world);
+    assert!(moved.stepped, "{:?}", moved.pos);
+    assert!(moved.pos.y > 0.25, "{:?}", moved.pos);
+    assert!(moved.pos.z > 1.0 && moved.pos.z < 1.08, "{:?}", moved.pos);
+}
+
+#[test]
+fn a_step_tick_lands_on_the_lip() {
+    for (hz, speed, ticks) in [(120.0_f32, 4.0, 40_u32), (60.0, 8.0, 20)] {
+        let mut world = long_box(0.35);
+        let step = Step {
+            height: 0.35,
+            grounded: true,
+        };
+        let mut pos = Vec3::new(0.0, SKIN, 0.2);
+        let mut jump = 0.0_f32;
+        for _ in 0..ticks {
+            let _ = world.take_stats();
+            let moved = Motor::move_and_slide(
+                &mut world.queries(),
+                &body(),
+                4,
+                GroundParams::default().slope_limit,
+                step,
+                pos,
+                Vec3::new(0.0, 0.0, speed),
+                1.0 / hz,
+            );
+            if moved.stepped {
+                jump = (moved.pos.z - pos.z).abs();
+                break;
+            }
+            pos = moved.pos;
+        }
+        assert!(jump > 0.30 && jump < 0.42, "{hz} {jump}");
+    }
 }
 
 #[test]
