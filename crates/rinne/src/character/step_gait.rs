@@ -69,10 +69,17 @@ fn long_box(height: f32) -> PhysicsWorld {
 }
 
 fn walk(world: &mut PhysicsWorld, hz: f32, ticks: u32) -> (Vec3, u32) {
-    pace(world, hz, SPEED, ticks, SKIN)
+    let (pos, stepped, _, _) = pace(world, hz, SPEED, ticks, SKIN);
+    (pos, stepped)
 }
 
-fn pace(world: &mut PhysicsWorld, hz: f32, speed: f32, ticks: u32, start_y: f32) -> (Vec3, u32) {
+fn pace(
+    world: &mut PhysicsWorld,
+    hz: f32,
+    speed: f32,
+    ticks: u32,
+    start_y: f32,
+) -> (Vec3, u32, f32, f32) {
     let step = Step {
         height: 0.35,
         grounded: true,
@@ -82,6 +89,8 @@ fn pace(world: &mut PhysicsWorld, hz: f32, speed: f32, ticks: u32, start_y: f32)
     let gp = GroundParams::default();
     let mut pos = Vec3::new(0.0, start_y, 0.2);
     let mut stepped = 0u32;
+    let mut peak = start_y;
+    let mut max_step = 0.0_f32;
     for _ in 0..ticks {
         let _ = world.take_stats();
         let moved = Motor::move_and_slide(
@@ -96,16 +105,19 @@ fn pace(world: &mut PhysicsWorld, hz: f32, speed: f32, ticks: u32, start_y: f32)
         );
         if moved.stepped {
             stepped += 1;
+            max_step = max_step.max((moved.pos.z - pos.z).abs());
         }
         pos = moved.pos;
+        peak = peak.max(pos.y);
         if moved.velocity.y <= 1e-3 {
             let snap = Motor::snap_to_ground(&mut world.queries(), &body(), &gp, pos, wish);
             if snap.info.grounded {
                 pos = snap.pos;
             }
         }
+        peak = peak.max(pos.y);
     }
-    (pos, stepped)
+    (pos, stepped, peak, max_step)
 }
 
 fn flight(rise: f32, run: f32, solid: bool) -> PhysicsWorld {
@@ -179,7 +191,7 @@ fn a_slow_flight_climbs_under_a_full_snap() {
     for hz in [60.0_f32, 120.0] {
         let mut world = flight(0.15, 0.30, true);
         let ticks = (6.0 * hz) as u32;
-        let (pos, stepped) = pace(&mut world, hz, 1.0, ticks, SKIN);
+        let (pos, stepped, _, _) = pace(&mut world, hz, 1.0, ticks, SKIN);
         climbed_flight(pos, 0.15, 0.30, stepped);
     }
     for (hz, speed, rise, run, solid) in [
@@ -195,8 +207,34 @@ fn a_slow_flight_climbs_under_a_full_snap() {
     ] {
         let mut world = flight(rise, run, solid);
         let ticks = (6.0 * hz / speed) as u32;
-        let (pos, stepped) = pace(&mut world, hz, speed, ticks, SKIN);
+        let (pos, stepped, _, _) = pace(&mut world, hz, speed, ticks, SKIN);
         climbed_flight(pos, rise, run, stepped);
+    }
+}
+
+#[test]
+fn a_slow_short_tread_stays_within_a_skin_of_the_top() {
+    for solid in [false, true] {
+        for (hz, rise, run) in [
+            (120.0_f32, 0.15, 0.20),
+            (120.0, 0.15, 0.25),
+            (60.0, 0.18, 0.25),
+            (120.0, 0.18, 0.25),
+            (60.0, 0.25, 0.25),
+            (120.0, 0.25, 0.25),
+            (60.0, 0.25, 0.30),
+            (120.0, 0.25, 0.30),
+        ] {
+            let mut world = flight(rise, run, solid);
+            let ticks = (6.0 * hz) as u32;
+            let (pos, stepped, peak, _) = pace(&mut world, hz, 1.0, ticks, SKIN);
+            climbed_flight(pos, rise, run, stepped);
+            let top = rise * 8.0 + SKIN;
+            assert!(
+                peak <= top + 1e-3,
+                "{hz} {rise} {run} {solid} peak {peak} top {top} {pos}"
+            );
+        }
     }
 }
 
@@ -204,7 +242,7 @@ fn a_slow_flight_climbs_under_a_full_snap() {
 fn a_slow_15_cm_flight_allocates_nothing() {
     let mut world = flight(0.15, 0.30, true);
     assert_zero_alloc("slow", 1, 1, || {
-        let (pos, stepped) = pace(&mut world, 60.0, 1.0, (6.0 * 60.0) as u32, SKIN);
+        let (pos, stepped, _, _) = pace(&mut world, 60.0, 1.0, (6.0 * 60.0) as u32, SKIN);
         climbed_flight(pos, 0.15, 0.30, stepped);
     });
 }
@@ -213,14 +251,14 @@ fn a_slow_15_cm_flight_allocates_nothing() {
 fn a_floor_start_stays_down_above_the_step() {
     for height in [0.3505_f32, 0.36, 0.40] {
         let mut world = long_box(height);
-        let (pos, stepped) = pace(&mut world, 120.0, SPEED, 40, 0.0);
+        let (pos, stepped, _, _) = pace(&mut world, 120.0, SPEED, 40, 0.0);
         assert!(pos.y < 0.05, "{height} {pos} stepped {stepped}");
         if height > 0.39 {
             assert_eq!(stepped, 0, "{pos}");
         }
     }
     let mut world = long_box(0.35);
-    let (pos, stepped) = pace(&mut world, 120.0, SPEED, 40, 0.0);
+    let (pos, stepped, _, _) = pace(&mut world, 120.0, SPEED, 40, 0.0);
     assert!(stepped >= 1 && pos.y > 0.35, "{pos} stepped {stepped}");
 }
 
@@ -366,7 +404,7 @@ fn a_60_hz_walk_stops_at_a_40_cm_stair() {
     assert!(pos.z < 0.8, "{pos}");
     for (hz, ticks) in [(60.0_f32, 50u32), (120.0, 80)] {
         let mut slow = stair(0.40, 0.30);
-        let (pos, stepped) = pace(&mut slow, hz, 1.0, ticks, SKIN);
+        let (pos, stepped, _, _) = pace(&mut slow, hz, 1.0, ticks, SKIN);
         assert_eq!(stepped, 0, "{hz} {pos}");
         assert!(pos.y < 0.05, "{hz} {pos}");
         assert!(pos.z < 0.8, "{hz} {pos}");
@@ -421,45 +459,8 @@ fn a_low_sensor_over_the_lip_does_not_block_the_step() {
 fn a_step_tick_lands_on_the_lip() {
     for (hz, speed, ticks) in [(120.0_f32, 4.0, 48_u32), (60.0, 8.0, 24)] {
         let mut world = long_box(0.35);
-        let step = Step {
-            height: 0.35,
-            grounded: true,
-        };
-        let gp = GroundParams::default();
+        let (pos, stepped, _, max_step) = pace(&mut world, hz, speed, ticks, SKIN);
         let wish = speed / hz;
-        let mut pos = Vec3::new(0.0, SKIN, 0.2);
-        let mut max_step = 0.0_f32;
-        let mut stepped = 0_u32;
-        for _ in 0..ticks {
-            let _ = world.take_stats();
-            let moved = Motor::move_and_slide(
-                &mut world.queries(),
-                &body(),
-                4,
-                gp.slope_limit,
-                step,
-                pos,
-                Vec3::new(0.0, 0.0, speed),
-                1.0 / hz,
-            );
-            if moved.stepped {
-                max_step = max_step.max((moved.pos.z - pos.z).abs());
-                stepped += 1;
-            }
-            pos = moved.pos;
-            if moved.velocity.y <= 1e-3 {
-                let snap = Motor::snap_to_ground(
-                    &mut world.queries(),
-                    &body(),
-                    &gp,
-                    pos,
-                    Vec3::new(0.0, 0.0, speed),
-                );
-                if snap.info.grounded {
-                    pos = snap.pos;
-                }
-            }
-        }
         assert!(stepped >= 1, "{hz} {pos}");
         assert!(max_step <= wish + 1e-3, "{hz} step {max_step} wish {wish}");
         assert!(

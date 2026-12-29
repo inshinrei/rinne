@@ -172,20 +172,19 @@ pub(super) fn attempt(
         return None;
     }
     let lip = Vec3::new(feet.x + dir.x * mount, y, feet.z + dir.z * mount);
-    // A long tick reaches the lip. A short tick takes the blocking face
-    // only, so a later tread sampled by the search is not the body height.
+    // A long tick reaches the lip. A witnessed short tick takes the blocking
+    // face, so a later tread in that search is not the body height. A missing
+    // witness stores the capsule center, and that center is not a lip. The
+    // down cast already found the tread, so the short tick stands there.
     let span = (lip - feet).length();
     let along = wished.min(mount);
     let pos = if span <= wished {
         lip
     } else {
-        let step_y = feet.y + rise;
-        // The center is a body height above the feet. Using it as a lip
-        // launches the capsule. The rise already carries that step.
         let stand = if witnessed {
-            step_y.max(hit.point.y + body.skin)
+            (feet.y + rise).max(hit.point.y + body.skin)
         } else {
-            step_y
+            y
         };
         Vec3::new(feet.x + dir.x * along, stand, feet.z + dir.z * along)
     };
