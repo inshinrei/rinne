@@ -188,6 +188,10 @@ fn a_slow_flight_climbs_under_a_full_snap() {
         (60.0, 8.0, 0.35, 0.30, true),
         (60.0, 1.0, 0.35, 0.25, false),
         (60.0, 8.0, 0.35, 0.25, false),
+        (60.0, 1.0, 0.25, 0.30, true),
+        (120.0, 1.0, 0.25, 0.30, true),
+        (60.0, 1.0, 0.25, 0.30, false),
+        (120.0, 1.0, 0.25, 0.30, false),
     ] {
         let mut world = flight(rise, run, solid);
         let ticks = (6.0 * hz / speed) as u32;
@@ -360,6 +364,10 @@ fn a_60_hz_walk_stops_at_a_40_cm_stair() {
     assert_eq!(stepped, 0, "{pos}");
     assert!(pos.y < 0.05, "{pos}");
     assert!(pos.z < 0.8, "{pos}");
+    let mut slow = stair(0.40, 0.30);
+    let (pos, stepped) = pace(&mut slow, 60.0, 1.0, 50, SKIN);
+    assert_eq!(stepped, 0, "{pos}");
+    assert!(pos.y < 0.05, "{pos}");
 }
 
 #[test]

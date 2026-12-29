@@ -121,10 +121,13 @@ pub(super) fn attempt(
     let raised = rise + body.skin;
     // The search looks past a short wish. A flat top still drops from the
     // end of the search, where a slope past that lip shows up.
-    // The center has no horizontal reach. The raised sweep stopped on the
-    // face in front, so the down cast samples that stop.
+    // The center has no horizontal reach. The raised sweep's stop is the
+    // face in front. A miss leaves that stop at the far end of the search,
+    // on the next riser. Half a radius still covers the lip under the body.
     let face = if witnessed {
         (hit.point - feet).dot(dir).max(0.0)
+    } else if forward.shape_normal.is_none() {
+        (body.radius * 0.5 - body.skin).max(0.0)
     } else {
         clearance
     };
