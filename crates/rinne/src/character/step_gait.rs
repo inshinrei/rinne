@@ -364,10 +364,13 @@ fn a_60_hz_walk_stops_at_a_40_cm_stair() {
     assert_eq!(stepped, 0, "{pos}");
     assert!(pos.y < 0.05, "{pos}");
     assert!(pos.z < 0.8, "{pos}");
-    let mut slow = stair(0.40, 0.30);
-    let (pos, stepped) = pace(&mut slow, 60.0, 1.0, 50, SKIN);
-    assert_eq!(stepped, 0, "{pos}");
-    assert!(pos.y < 0.05, "{pos}");
+    for (hz, ticks) in [(60.0_f32, 50u32), (120.0, 80)] {
+        let mut slow = stair(0.40, 0.30);
+        let (pos, stepped) = pace(&mut slow, hz, 1.0, ticks, SKIN);
+        assert_eq!(stepped, 0, "{hz} {pos}");
+        assert!(pos.y < 0.05, "{hz} {pos}");
+        assert!(pos.z < 0.8, "{hz} {pos}");
+    }
 }
 
 #[test]

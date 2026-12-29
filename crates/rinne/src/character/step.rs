@@ -121,12 +121,13 @@ pub(super) fn attempt(
     let raised = rise + body.skin;
     // The search looks past a short wish. A flat top still drops from the
     // end of the search, where a slope past that lip shows up.
-    // The center has no horizontal reach. The raised sweep's stop is the
-    // face in front. A miss leaves that stop at the far end of the search,
-    // on the next riser. Half a radius still covers the lip under the body.
+    // The center has no horizontal reach. A hit on the raised sweep is the
+    // face in front. A miss has no face there. The down cast stays half a
+    // radius ahead, including when the search runs past that station.
+    let missed = !witnessed && forward.shape_normal.is_none();
     let face = if witnessed {
         (hit.point - feet).dot(dir).max(0.0)
-    } else if forward.shape_normal.is_none() {
+    } else if missed {
         (body.radius * 0.5 - body.skin).max(0.0)
     } else {
         clearance
@@ -134,8 +135,10 @@ pub(super) fn attempt(
     let mount = (face + body.skin).clamp(0.0, clearance);
     // A long clear search still has to see a slope past the lip. A search
     // that ends on the lip drops there, so the cast does not start in a
-    // ceiling or the next riser.
-    let down_at = if clearance > mount + body.radius {
+    // ceiling or the next riser. A missed sweep keeps the half-radius station.
+    let down_at = if missed {
+        mount
+    } else if clearance > mount + body.radius {
         clearance
     } else {
         mount
