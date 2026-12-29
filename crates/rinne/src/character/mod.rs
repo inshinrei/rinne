@@ -6,8 +6,10 @@ use glam::{Quat, Vec3};
 use crate::physics::{ColliderId, ContactBuf, Queries, QueryFilter, QueryShape, ShapeHit};
 
 mod ground;
+mod step;
 
 pub use ground::{ANY_SLOPE, GroundInfo, GroundParams, GroundSnap};
+pub use step::Step;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Character {
@@ -51,16 +53,21 @@ pub struct MoveResult {
     pub pos: Vec3,
     pub velocity: Vec3,
     pub hits: ArrayVec<SlideHit, MAX_SLIDES>,
+    pub stepped: bool,
 }
+
+const _: () = assert!(size_of::<MoveResult>() == 288);
 
 pub struct Motor;
 
 impl Motor {
+    #[allow(clippy::too_many_arguments)]
     pub fn move_and_slide(
         q: &mut Queries<'_>,
         body: &Body,
         max_slides: u32,
         slope_limit: f32,
+        step: Step,
         mut pos: Vec3,
         mut velocity: Vec3,
         dt: f32,
@@ -70,6 +77,7 @@ impl Motor {
                 pos: if pos.is_finite() { pos } else { Vec3::ZERO },
                 velocity: Vec3::ZERO,
                 hits: ArrayVec::new(),
+                stepped: false,
             };
         }
         if dt == 0.0 || velocity == Vec3::ZERO {
@@ -77,6 +85,7 @@ impl Motor {
                 pos,
                 velocity,
                 hits: ArrayVec::new(),
+                stepped: false,
             };
         }
 
@@ -85,6 +94,7 @@ impl Motor {
         let mut planes = ArrayVec::<Vec3, 2>::new();
         let mut ignored = ArrayVec::<ColliderId, 4>::new();
         let mut hits = ArrayVec::new();
+        let mut stepped = false;
         let shape = capsule(body);
         for _ in 0..max_slides {
             let delta = velocity * time_left;
@@ -110,6 +120,7 @@ impl Motor {
             let Sweep::Blocked { hit, normal } = sweep else {
                 if matches!(sweep, Sweep::Clear) {
                     pos += dir * distance;
+                    stepped |= step::hold(q, body, step, &mut pos, &ignored);
                 } else {
                     velocity = Vec3::ZERO;
                 }
@@ -123,6 +134,23 @@ impl Motor {
             pos += dir * travel;
             if travel > 0.0 {
                 time_left = (time_left - travel / distance * time_left).max(0.0);
+            }
+            if let Some(landed) = step::attempt(
+                q,
+                body,
+                step,
+                slope_limit,
+                pos,
+                velocity,
+                time_left,
+                &hit,
+                normal,
+                &ignored,
+            ) {
+                pos = landed.pos;
+                time_left = landed.time_left;
+                stepped = true;
+                continue;
             }
             if planes.iter().any(|plane| plane.dot(normal) > 0.999) {
                 if travel == 0.0 {
@@ -152,11 +180,13 @@ impl Motor {
             pos,
             velocity,
             hits,
+            stepped,
         }
     }
 }
 
 const OPPOSE: f32 = 1e-4;
+const CORNER: f32 = 0.1;
 const SHELL: f32 = 0.05;
 
 enum Sweep {
@@ -213,6 +243,11 @@ fn sweep_block(q: &mut Queries<'_>, cast: &SweepIn<'_>) -> Sweep {
             return Sweep::Halt;
         };
         if cast.dir.dot(normal) < -OPPOSE {
+            return Sweep::Blocked { hit, normal };
+        }
+        // A side-face snap blocks when the raw normal opposes by at least 0.1.
+        if normal.y.abs() < 0.3 && cast.dir.dot(hit.normal) < -CORNER {
+            let normal = hit.normal;
             return Sweep::Blocked { hit, normal };
         }
         if skipped.contains(&hit.collider) || skipped.try_push(hit.collider).is_err() {
@@ -457,5 +492,9 @@ fn floor_ramp(first: Vec3, second: Vec3, velocity: Vec3, slope_limit: f32) -> Op
 mod contact_tests;
 #[cfg(test)]
 mod ground_tests;
+#[cfg(test)]
+mod step_gait;
+#[cfg(test)]
+mod step_tests;
 #[cfg(test)]
 mod tests;

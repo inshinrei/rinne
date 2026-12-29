@@ -4,7 +4,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
 use glam::{Affine3A, Quat, Vec3};
 
-use rinne::character::{ANY_SLOPE, Body, GroundInfo, GroundParams, Motor};
+use rinne::character::{ANY_SLOPE, Body, GroundInfo, GroundParams, Motor, Step};
 use rinne::diag::Diagnostics;
 use rinne::mem::{FrameArena, MemBudgets, Pool};
 use rinne::physics::{
@@ -236,6 +236,7 @@ fn bench_slide(
                 black_box(&body),
                 black_box(4u32),
                 black_box(ANY_SLOPE),
+                black_box(Step::NONE),
                 black_box(start),
                 black_box(velocity),
                 black_box(dt),
