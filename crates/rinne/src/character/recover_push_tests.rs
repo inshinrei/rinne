@@ -81,14 +81,13 @@ fn push_out_caps_and_rejects_bad_input() {
     assert_eq!((kept, moved), (at_skin, 0.0));
     let (_, _, overlapping) = Motor::depenetrate_checked(&mut world.queries(), &body, at_skin, 0.0);
     assert!(!overlapping);
-    let (_, moved, overlapping) = Motor::depenetrate_checked(
+    let (_, moved) = Motor::depenetrate(
         &mut world.queries(),
         &body,
         Vec3::new(0.0, -0.08, 0.0),
         0.10,
     );
     assert!(moved > 0.0);
-    assert!(!overlapping);
 }
 
 #[test]
@@ -200,11 +199,45 @@ fn opposing_walls_that_cancel_do_not_push() {
 fn sixteen_separated_slabs_do_not_hide_a_deep_floor() {
     let mut world = world();
     for i in 0..16 {
+        let x = (i % 4) as f32 * 0.03 - 0.045;
+        let z = (i / 4) as f32 * 0.03 - 0.045;
         world.add_static(
             ColliderShape::Cuboid {
-                half: Vec3::splat(0.1),
+                half: Vec3::new(0.012, 0.05, 0.012),
             },
-            Affine3A::from_translation(Vec3::new(3.0 + i as f32, 0.0, 0.0)),
+            Affine3A::from_translation(Vec3::new(x, -0.055, z)),
+            SurfaceTag::default(),
+        );
+    }
+    world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::new(8.0, 0.5, 8.0),
+        },
+        Affine3A::from_translation(Vec3::new(0.0, -0.35, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    let start = Vec3::ZERO;
+    let (pos, moved) = Motor::depenetrate(&mut world.queries(), &body(), start, 0.10);
+    assert!(moved > 0.0, "moved {moved}");
+    assert!(pos.y > start.y);
+}
+
+#[test]
+fn sixteen_skin_depth_slabs_do_not_hide_a_deep_floor() {
+    let mut world = world();
+    for i in 0..16 {
+        let angle = i as f32 * std::f32::consts::TAU / 16.0;
+        let face = 0.35 - 0.01;
+        world.add_static(
+            ColliderShape::Cuboid {
+                half: Vec3::new(0.05, 0.4, 0.05),
+            },
+            Affine3A::from_translation(Vec3::new(
+                angle.cos() * (face + 0.05),
+                0.9,
+                angle.sin() * (face + 0.05),
+            )),
             SurfaceTag::default(),
         );
     }

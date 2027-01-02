@@ -186,6 +186,21 @@ fn shallow_capsule_contacts_match_parry() {
 }
 
 #[test]
+fn contacts_keep_a_depth_within_skin() {
+    let mut world = floor();
+    let mut contacts = ContactBuf::new();
+    world.queries().contacts(
+        capsule(),
+        center_at(-0.01),
+        Quat::IDENTITY,
+        0.0,
+        &mut contacts,
+    );
+    assert_eq!(contacts.len(), 1);
+    assert!(contacts[0].depth > 0.0 && contacts[0].depth <= 0.02);
+}
+
+#[test]
 fn full_core_buffer_keeps_the_lowest_ids() {
     let mut out = CoreBuf::new();
     for index in (1..=16).rev() {

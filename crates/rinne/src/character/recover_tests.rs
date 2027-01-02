@@ -22,6 +22,26 @@ fn world() -> PhysicsWorld {
     })
 }
 
+fn slot() -> PhysicsWorld {
+    let mut world = floor();
+    world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::new(0.2, 1.0, 2.0),
+        },
+        Affine3A::from_translation(Vec3::new(-0.5, 1.0, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::new(0.2, 1.0, 2.0),
+        },
+        Affine3A::from_translation(Vec3::new(0.5, 1.0, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    world
+}
+
 fn floor() -> PhysicsWorld {
     let mut world = world();
     world.add_static(
@@ -348,4 +368,64 @@ fn kill_y_equality_and_bad_dt_do_not_respawn() {
         false,
     );
     assert!(zero.0.y > sunk.y);
+}
+
+#[test]
+fn a_canceling_slot_respawns_at_the_safe_position() {
+    let mut world = slot();
+    let body = body();
+    let mut recover = Recover::default();
+    let mut pos = Vec3::new(2.0, 0.0, 0.0);
+    for _ in 0..61 {
+        pos = tick_recover(
+            &mut world.queries(),
+            &body,
+            &mut recover,
+            pos,
+            Vec3::ZERO,
+            DT,
+            false,
+        )
+        .0;
+        let _ = world.take_stats();
+    }
+    let safe = recover.safe.last().expect("safe");
+    pos = Vec3::ZERO;
+    for _ in 0..30 {
+        pos = tick_recover(
+            &mut world.queries(),
+            &body,
+            &mut recover,
+            pos,
+            Vec3::ZERO,
+            DT,
+            false,
+        )
+        .0;
+        let _ = world.take_stats();
+    }
+    assert_eq!(pos, safe);
+}
+
+#[test]
+fn a_canceling_slot_is_not_recorded_as_safe() {
+    let mut world = slot();
+    let body = body();
+    let mut recover = Recover::default();
+    let mut pos = Vec3::ZERO;
+    for _ in 0..61 {
+        pos = tick_recover(
+            &mut world.queries(),
+            &body,
+            &mut recover,
+            pos,
+            Vec3::ZERO,
+            DT,
+            false,
+        )
+        .0;
+        let _ = world.take_stats();
+    }
+    assert_eq!(pos, Vec3::ZERO);
+    assert_eq!(recover.safe.last(), None);
 }

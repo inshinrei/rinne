@@ -1,4 +1,4 @@
-use glam::{Quat, Vec3};
+use glam::Vec3;
 
 use crate::physics::{ContactBuf, CoreBuf, Queries};
 
@@ -35,6 +35,7 @@ impl Motor {
                 break;
             }
             let Some((dir, depth)) = push_of(&hits, body.skin) else {
+                overlapping = hits.iter().any(|hit| hit.depth > body.skin);
                 settled = true;
                 break;
             };
@@ -61,7 +62,7 @@ fn still_overlapping(q: &mut Queries<'_>, body: &Body, pos: Vec3) -> bool {
 
 fn query(q: &mut Queries<'_>, body: &Body, pos: Vec3, hits: &mut ContactBuf, core: &mut CoreBuf) {
     let center = pos + Vec3::Y * (body.height * 0.5);
-    q.contacts_and_core(capsule(body), center, Quat::IDENTITY, 0.0, hits, core);
+    q.contacts_deeper_than(capsule(body), center, 0.0, body.skin, hits, core);
 }
 
 fn push_of(hits: &ContactBuf, skin: f32) -> Option<(Vec3, f32)> {

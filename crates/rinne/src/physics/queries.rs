@@ -4,15 +4,13 @@ use rapier3d::parry::query::{
     DefaultQueryDispatcher, ShapeCastOptions, ShapeCastStatus, contact, intersection_test,
 };
 use rapier3d::parry::shape::{Shape, ShapeType};
-use rapier3d::prelude::{
-    BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, QueryFilter as RapierFilter,
-    QueryFilterFlags, Ray, RigidBodySet,
-};
+use rapier3d::prelude::{BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, Ray, RigidBodySet};
 
 use super::Meta;
 use super::capsule::{CapsuleHit, capsule_hit};
 use super::convert::{pose_from, query_shape, vec3_to_vector, vector_to_vec3};
 use super::keep::{keep_contact, keep_core, keep_sensor};
+use super::query_help::{flags_for, id_of, scene_filter, tag_matches, unit_dir};
 use super::types::{
     ColliderId, Contact, ContactBuf, CoreBuf, QueryFilter, QueryScratch, QueryShape, QueryStats,
     RayHit, SensorBuf, SensorKind, ShapeHit, SurfaceTag, finite_quat, finite_vec,
@@ -250,6 +248,41 @@ impl Queries<'_> {
         }
     }
 
+    pub(crate) fn contacts_deeper_than(
+        &mut self,
+        shape: QueryShape,
+        at: Vec3,
+        prediction: f32,
+        min_depth: f32,
+        out: &mut ContactBuf,
+        core: &mut CoreBuf,
+    ) {
+        self.bump(Kind::Contact);
+        out.clear();
+        core.clear();
+        if !finite_vec(at) || !prediction.is_finite() {
+            return;
+        }
+        let stack = query_shape(shape);
+        let pose = pose_from(at, Quat::IDENTITY);
+        let filter = QueryFilter {
+            exclude_sensors: true,
+            only_tags: None,
+        };
+        self.collect(stack.as_shape(), pose, prediction, filter, false);
+        let count = self.scratch.candidates.len();
+        for slot in 0..count {
+            let index = self.scratch.candidates[slot];
+            match self.contact_at(index, stack.as_shape(), &pose, prediction) {
+                Some(CapsuleHit::Surface(hit)) if hit.depth > min_depth || hit.depth <= 0.0 => {
+                    keep_contact(out, hit)
+                }
+                Some(CapsuleHit::Core(id)) => keep_core(core, id),
+                _ => continue,
+            }
+        }
+    }
+
     pub fn sensors_at(&mut self, shape: QueryShape, at: Vec3, out: &mut SensorBuf) {
         self.bump(Kind::Sensor);
         out.clear();
@@ -433,66 +466,4 @@ fn nearest_face(normal: Vec3, dir: Vec3) -> Option<Vec3> {
     face
 }
 
-pub(crate) fn tag_of(meta: &[Meta], id: ColliderId) -> SurfaceTag {
-    let Some(slot) = meta.get(id.index() as usize) else {
-        return SurfaceTag::default();
-    };
-    if !slot.live() || slot.generation != id.generation() {
-        return SurfaceTag::default();
-    }
-    slot.tag
-}
-
-fn id_of(meta: &[Meta], handle: ColliderHandle) -> Option<ColliderId> {
-    let (index, generation) = handle.into_raw_parts();
-    let slot = meta.get(index as usize)?;
-    if !slot.live() || slot.generation != generation {
-        return None;
-    }
-    Some(ColliderId::new(index, generation))
-}
-
-fn tag_matches(meta: &[Meta], handle: ColliderHandle, want: Option<SurfaceTag>) -> bool {
-    let Some(want) = want else {
-        return true;
-    };
-    let (index, generation) = handle.into_raw_parts();
-    let Some(slot) = meta.get(index as usize) else {
-        return false;
-    };
-    slot.live() && slot.generation == generation && slot.tag == want
-}
-
-fn unit_dir(origin: Vec3, dir: Vec3, max: f32) -> Option<Vec3> {
-    if !finite_vec(origin) || !finite_vec(dir) || !max.is_finite() || max < 0.0 {
-        return None;
-    }
-    let len_sq = dir.length_squared();
-    if len_sq == 0.0 {
-        return None;
-    }
-    let unit = dir / len_sq.sqrt();
-    if unit.is_finite() { Some(unit) } else { None }
-}
-
-fn flags_for(filter: &QueryFilter, sensors_only: bool) -> QueryFilterFlags {
-    if sensors_only {
-        QueryFilterFlags::EXCLUDE_SOLIDS
-    } else if filter.exclude_sensors {
-        QueryFilterFlags::EXCLUDE_SENSORS
-    } else {
-        QueryFilterFlags::empty()
-    }
-}
-
-fn scene_filter<'a>(
-    flags: QueryFilterFlags,
-    use_pred: bool,
-    pred: &'a dyn Fn(ColliderHandle, &Collider) -> bool,
-) -> RapierFilter<'a> {
-    RapierFilter {
-        flags,
-        predicate: use_pred.then_some(pred),
-        ..RapierFilter::default()
-    }
-}
+pub(crate) use super::query_help::tag_of;

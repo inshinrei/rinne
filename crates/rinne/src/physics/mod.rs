@@ -2,6 +2,7 @@ mod capsule;
 mod convert;
 mod keep;
 mod queries;
+mod query_help;
 mod types;
 
 #[cfg(test)]
@@ -30,7 +31,7 @@ pub use types::{
     QueryStats, RayHit, Sensor, SensorBuf, SensorKind, ShapeHit, SurfaceTag,
 };
 
-use queries::tag_of;
+use query_help::tag_of;
 
 pub(crate) use convert::convex_hull_ok;
 
