@@ -10,6 +10,8 @@ mod alloc;
 #[cfg(test)]
 mod capsule_tests;
 #[cfg(test)]
+mod query_help_tests;
+#[cfg(test)]
 mod tests;
 
 use std::mem::{size_of, take};

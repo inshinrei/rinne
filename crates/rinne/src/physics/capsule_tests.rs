@@ -186,6 +186,77 @@ fn shallow_capsule_contacts_match_parry() {
 }
 
 #[test]
+fn depen_query_drops_depth_at_or_below_skin() {
+    let mut world = floor();
+    let mut out = ContactBuf::new();
+    let mut core = CoreBuf::new();
+    world.queries().contacts_and_core(
+        capsule(),
+        center_at(-0.02),
+        Quat::IDENTITY,
+        0.0,
+        &mut out,
+        &mut core,
+    );
+    assert_eq!(out.len(), 1);
+    let skin = out[0].depth;
+    world.queries().contacts_deeper_than(
+        capsule(),
+        center_at(-0.02),
+        0.0,
+        skin,
+        &mut out,
+        &mut core,
+    );
+    assert!(out.is_empty(), "depth {skin}");
+    world.queries().contacts_deeper_than(
+        capsule(),
+        center_at(-0.05),
+        0.0,
+        0.02,
+        &mut out,
+        &mut core,
+    );
+    assert_eq!(out.len(), 1);
+    assert!(out[0].depth > 0.02);
+}
+
+#[test]
+fn depen_query_rejects_non_finite_input() {
+    let mut world = floor();
+    let mut out = ContactBuf::new();
+    let mut core = CoreBuf::new();
+    world.queries().contacts_deeper_than(
+        capsule(),
+        center_at(-0.05),
+        0.0,
+        0.02,
+        &mut out,
+        &mut core,
+    );
+    assert_eq!(out.len(), 1);
+    world.queries().contacts_deeper_than(
+        capsule(),
+        Vec3::new(f32::NAN, 0.0, 0.0),
+        0.0,
+        0.02,
+        &mut out,
+        &mut core,
+    );
+    assert!(out.is_empty());
+    assert!(core.is_empty());
+    world.queries().contacts_deeper_than(
+        capsule(),
+        center_at(-0.05),
+        f32::NAN,
+        0.02,
+        &mut out,
+        &mut core,
+    );
+    assert!(out.is_empty());
+}
+
+#[test]
 fn contacts_keep_a_depth_within_skin() {
     let mut world = floor();
     let mut contacts = ContactBuf::new();

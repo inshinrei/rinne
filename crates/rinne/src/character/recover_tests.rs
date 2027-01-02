@@ -429,3 +429,42 @@ fn a_canceling_slot_is_not_recorded_as_safe() {
     assert_eq!(pos, Vec3::ZERO);
     assert_eq!(recover.safe.last(), None);
 }
+
+#[test]
+fn a_floor_push_that_settles_near_skin_does_not_respawn() {
+    let mut world = floor();
+    let body = body();
+    let mut recover = Recover::default();
+    let mut pos = Vec3::ZERO;
+    for _ in 0..61 {
+        pos = tick_recover(
+            &mut world.queries(),
+            &body,
+            &mut recover,
+            pos,
+            Vec3::ZERO,
+            DT,
+            false,
+        )
+        .0;
+        let _ = world.take_stats();
+    }
+    let safe = recover.safe.last().expect("safe");
+    pos = Vec3::new(0.0, -0.08, 0.0);
+    for _ in 0..30 {
+        pos = tick_recover(
+            &mut world.queries(),
+            &body,
+            &mut recover,
+            pos,
+            Vec3::ZERO,
+            DT,
+            false,
+        )
+        .0;
+        let _ = world.take_stats();
+    }
+    assert_ne!(pos, safe);
+    assert!(pos.y > -0.03, "y {}", pos.y);
+    assert_eq!(recover.stuck, 0);
+}

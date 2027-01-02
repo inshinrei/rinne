@@ -81,13 +81,14 @@ fn push_out_caps_and_rejects_bad_input() {
     assert_eq!((kept, moved), (at_skin, 0.0));
     let (_, _, overlapping) = Motor::depenetrate_checked(&mut world.queries(), &body, at_skin, 0.0);
     assert!(!overlapping);
-    let (_, moved) = Motor::depenetrate(
+    let (_, moved, overlapping) = Motor::depenetrate_checked(
         &mut world.queries(),
         &body,
         Vec3::new(0.0, -0.08, 0.0),
         0.10,
     );
     assert!(moved > 0.0);
+    assert!(!overlapping);
 }
 
 #[test]
@@ -253,4 +254,83 @@ fn sixteen_skin_depth_slabs_do_not_hide_a_deep_floor() {
     let (pos, moved) = Motor::depenetrate(&mut world.queries(), &body(), start, 0.10);
     assert!(moved > 0.0, "moved {moved}");
     assert!(pos.y > start.y);
+}
+
+#[test]
+fn sixteen_touching_slabs_do_not_hide_a_deep_floor() {
+    let mut top = 0.0_f32;
+    let mut found = false;
+    for _ in 0..80 {
+        let depth = underfoot_depth(top);
+        if depth == 0.0 {
+            found = true;
+            break;
+        }
+        if depth < 0.0 {
+            top += 1.0e-6;
+        } else {
+            top -= depth;
+        }
+    }
+    assert!(found, "top {top} depth {}", underfoot_depth(top));
+    let mut world = world();
+    for _ in 0..16 {
+        world.add_static(
+            ColliderShape::Cuboid {
+                half: Vec3::new(0.2, 0.05, 0.2),
+            },
+            Affine3A::from_translation(Vec3::new(0.0, top - 0.05, 0.0)),
+            SurfaceTag::default(),
+        );
+    }
+    world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::new(8.0, 0.5, 8.0),
+        },
+        Affine3A::from_translation(Vec3::new(0.0, -0.35, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    let start = Vec3::ZERO;
+    let (pos, moved) = Motor::depenetrate(&mut world.queries(), &body(), start, 0.10);
+    assert!(moved > 0.0, "moved {moved}");
+    assert!(pos.y > start.y);
+}
+
+fn underfoot_depth(top: f32) -> f32 {
+    let mut world = world();
+    world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::new(0.2, 0.05, 0.2),
+        },
+        Affine3A::from_translation(Vec3::new(0.0, top - 0.05, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    let mut hits = crate::physics::ContactBuf::new();
+    let body = body();
+    world.queries().contacts(
+        crate::physics::QueryShape::Capsule {
+            radius: body.radius,
+            half_height: body.height * 0.5 - body.radius,
+        },
+        Vec3::Y * (body.height * 0.5),
+        glam::Quat::IDENTITY,
+        0.0,
+        &mut hits,
+    );
+    hits.first().map(|hit| hit.depth).unwrap_or(-1.0)
+}
+
+#[test]
+fn floor_pushes_from_just_past_skin_do_not_stay_overlapping() {
+    let mut world = floor();
+    let body = body();
+    for step in 0..40 {
+        let y = -0.022 - step as f32 * (0.038 / 39.0);
+        let (_, _, overlapping) =
+            Motor::depenetrate_checked(&mut world.queries(), &body, Vec3::new(0.0, y, 0.0), 0.10);
+        assert!(!overlapping, "start {y}");
+        let _ = world.take_stats();
+    }
 }

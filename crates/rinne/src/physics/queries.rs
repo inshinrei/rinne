@@ -274,9 +274,7 @@ impl Queries<'_> {
         for slot in 0..count {
             let index = self.scratch.candidates[slot];
             match self.contact_at(index, stack.as_shape(), &pose, prediction) {
-                Some(CapsuleHit::Surface(hit)) if hit.depth > min_depth || hit.depth <= 0.0 => {
-                    keep_contact(out, hit)
-                }
+                Some(CapsuleHit::Surface(hit)) if hit.depth > min_depth => keep_contact(out, hit),
                 Some(CapsuleHit::Core(id)) => keep_core(core, id),
                 _ => continue,
             }
