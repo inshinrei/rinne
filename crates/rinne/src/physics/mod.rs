@@ -1,9 +1,16 @@
+mod capsule;
 mod convert;
+mod keep;
 mod queries;
+mod query_help;
 mod types;
 
 #[cfg(test)]
 mod alloc;
+#[cfg(test)]
+mod capsule_tests;
+#[cfg(test)]
+mod query_help_tests;
 #[cfg(test)]
 mod tests;
 
@@ -22,11 +29,11 @@ use types::{finite_quat, finite_vec};
 
 pub use queries::Queries;
 pub use types::{
-    ColliderId, ColliderShape, Contact, ContactBuf, QueryFilter, QueryScratch, QueryShape,
+    ColliderId, ColliderShape, Contact, ContactBuf, CoreBuf, QueryFilter, QueryScratch, QueryShape,
     QueryStats, RayHit, Sensor, SensorBuf, SensorKind, ShapeHit, SurfaceTag,
 };
 
-use queries::tag_of;
+use query_help::tag_of;
 
 pub(crate) use convert::convex_hull_ok;
 

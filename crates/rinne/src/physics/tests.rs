@@ -277,13 +277,13 @@ fn contacts_skip_sensors() {
 fn full_contact_buffer_keeps_the_lowest_ids() {
     let mut out = ContactBuf::new();
     for index in (1..=16).rev() {
-        super::queries::keep_contact(&mut out, contact(index));
+        super::keep::keep_contact(&mut out, contact(index));
     }
-    super::queries::keep_contact(&mut out, contact(0));
+    super::keep::keep_contact(&mut out, contact(0));
     assert_eq!(out.len(), 16);
     assert_eq!(out[0].collider, ColliderId::new(0, 1));
     assert!(out.iter().all(|hit| hit.collider != ColliderId::new(16, 1)));
-    super::queries::keep_contact(&mut out, contact(17));
+    super::keep::keep_contact(&mut out, contact(17));
     assert_eq!(out[0].collider, ColliderId::new(0, 1));
     assert!(out.iter().all(|hit| hit.collider != ColliderId::new(17, 1)));
 }

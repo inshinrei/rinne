@@ -4,16 +4,16 @@ use rapier3d::parry::query::{
     DefaultQueryDispatcher, ShapeCastOptions, ShapeCastStatus, contact, intersection_test,
 };
 use rapier3d::parry::shape::{Shape, ShapeType};
-use rapier3d::prelude::{
-    BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, QueryFilter as RapierFilter,
-    QueryFilterFlags, Ray, RigidBodySet,
-};
+use rapier3d::prelude::{BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, Ray, RigidBodySet};
 
 use super::Meta;
+use super::capsule::{CapsuleHit, capsule_hit};
 use super::convert::{pose_from, query_shape, vec3_to_vector, vector_to_vec3};
+use super::keep::{keep_contact, keep_core, keep_sensor};
+use super::query_help::{flags_for, id_of, scene_filter, tag_matches, unit_dir};
 use super::types::{
-    ColliderId, Contact, ContactBuf, QueryFilter, QueryScratch, QueryShape, QueryStats, RayHit,
-    SensorBuf, SensorKind, ShapeHit, SurfaceTag, finite_quat, finite_vec,
+    ColliderId, Contact, ContactBuf, CoreBuf, QueryFilter, QueryScratch, QueryShape, QueryStats,
+    RayHit, SensorBuf, SensorKind, ShapeHit, SurfaceTag, finite_quat, finite_vec,
 };
 
 const HARD_LIMIT: u32 = 128;
@@ -212,30 +212,72 @@ impl Queries<'_> {
         prediction: f32,
         out: &mut ContactBuf,
     ) {
+        self.contacts_and_core(shape, at, rot, prediction, out, &mut CoreBuf::new());
+    }
+
+    pub fn contacts_and_core(
+        &mut self,
+        shape: QueryShape,
+        at: Vec3,
+        rot: Quat,
+        prediction: f32,
+        out: &mut ContactBuf,
+        core: &mut CoreBuf,
+    ) {
         self.bump(Kind::Contact);
         out.clear();
+        core.clear();
         if !finite_vec(at) || !finite_quat(rot) || !prediction.is_finite() {
             return;
         }
         let stack = query_shape(shape);
         let pose = pose_from(at, rot);
-        self.collect(
-            stack.as_shape(),
-            pose,
-            prediction,
-            QueryFilter {
-                exclude_sensors: true,
-                only_tags: None,
-            },
-            false,
-        );
+        let filter = QueryFilter {
+            exclude_sensors: true,
+            only_tags: None,
+        };
+        self.collect(stack.as_shape(), pose, prediction, filter, false);
         let count = self.scratch.candidates.len();
         for slot in 0..count {
             let index = self.scratch.candidates[slot];
-            let Some(hit) = self.contact_at(index, stack.as_shape(), &pose, prediction) else {
-                continue;
-            };
-            keep_contact(out, hit);
+            match self.contact_at(index, stack.as_shape(), &pose, prediction) {
+                Some(CapsuleHit::Surface(hit)) => keep_contact(out, hit),
+                Some(CapsuleHit::Core(id)) => keep_core(core, id),
+                None => continue,
+            }
+        }
+    }
+
+    pub(crate) fn contacts_deeper_than(
+        &mut self,
+        shape: QueryShape,
+        at: Vec3,
+        prediction: f32,
+        min_depth: f32,
+        out: &mut ContactBuf,
+        core: &mut CoreBuf,
+    ) {
+        self.bump(Kind::Contact);
+        out.clear();
+        core.clear();
+        if !finite_vec(at) || !prediction.is_finite() {
+            return;
+        }
+        let stack = query_shape(shape);
+        let pose = pose_from(at, Quat::IDENTITY);
+        let filter = QueryFilter {
+            exclude_sensors: true,
+            only_tags: None,
+        };
+        self.collect(stack.as_shape(), pose, prediction, filter, false);
+        let count = self.scratch.candidates.len();
+        for slot in 0..count {
+            let index = self.scratch.candidates[slot];
+            match self.contact_at(index, stack.as_shape(), &pose, prediction) {
+                Some(CapsuleHit::Surface(hit)) if hit.depth > min_depth => keep_contact(out, hit),
+                Some(CapsuleHit::Core(id)) => keep_core(core, id),
+                _ => continue,
+            }
         }
     }
 
@@ -327,13 +369,24 @@ impl Queries<'_> {
         shape: &dyn Shape,
         pose: &Pose,
         prediction: f32,
-    ) -> Option<Contact> {
+    ) -> Option<CapsuleHit> {
         let meta = self.meta.get(index as usize)?;
         if !meta.live() {
             return None;
         }
         let handle = ColliderHandle::from_raw_parts(index, meta.generation);
         let collider = self.colliders.get(handle)?;
+        let id = ColliderId::new(index, meta.generation);
+        if let Some(capsule) = shape.as_capsule() {
+            return capsule_hit(
+                capsule,
+                pose,
+                collider.position(),
+                collider.shape(),
+                prediction,
+                id,
+            );
+        }
         let hit = contact(
             pose,
             shape,
@@ -342,11 +395,11 @@ impl Queries<'_> {
             prediction,
         )
         .ok()??;
-        Some(Contact {
+        Some(CapsuleHit::Surface(Contact {
             normal: vector_to_vec3(hit.normal2),
             depth: -hit.dist,
-            collider: ColliderId::new(index, meta.generation),
-        })
+            collider: id,
+        }))
     }
 
     pub(crate) fn cuboid_face(&self, id: ColliderId, normal: Vec3, dir: Vec3) -> Option<Vec3> {
@@ -411,90 +464,4 @@ fn nearest_face(normal: Vec3, dir: Vec3) -> Option<Vec3> {
     face
 }
 
-pub(crate) fn tag_of(meta: &[Meta], id: ColliderId) -> SurfaceTag {
-    let Some(slot) = meta.get(id.index() as usize) else {
-        return SurfaceTag::default();
-    };
-    if !slot.live() || slot.generation != id.generation() {
-        return SurfaceTag::default();
-    }
-    slot.tag
-}
-
-fn id_of(meta: &[Meta], handle: ColliderHandle) -> Option<ColliderId> {
-    let (index, generation) = handle.into_raw_parts();
-    let slot = meta.get(index as usize)?;
-    if !slot.live() || slot.generation != generation {
-        return None;
-    }
-    Some(ColliderId::new(index, generation))
-}
-
-fn tag_matches(meta: &[Meta], handle: ColliderHandle, want: Option<SurfaceTag>) -> bool {
-    let Some(want) = want else {
-        return true;
-    };
-    let (index, generation) = handle.into_raw_parts();
-    let Some(slot) = meta.get(index as usize) else {
-        return false;
-    };
-    slot.live() && slot.generation == generation && slot.tag == want
-}
-
-fn unit_dir(origin: Vec3, dir: Vec3, max: f32) -> Option<Vec3> {
-    if !finite_vec(origin) || !finite_vec(dir) || !max.is_finite() || max < 0.0 {
-        return None;
-    }
-    let len_sq = dir.length_squared();
-    if len_sq == 0.0 {
-        return None;
-    }
-    let unit = dir / len_sq.sqrt();
-    if unit.is_finite() { Some(unit) } else { None }
-}
-
-fn flags_for(filter: &QueryFilter, sensors_only: bool) -> QueryFilterFlags {
-    if sensors_only {
-        QueryFilterFlags::EXCLUDE_SOLIDS
-    } else if filter.exclude_sensors {
-        QueryFilterFlags::EXCLUDE_SENSORS
-    } else {
-        QueryFilterFlags::empty()
-    }
-}
-
-fn scene_filter<'a>(
-    flags: QueryFilterFlags,
-    use_pred: bool,
-    pred: &'a dyn Fn(ColliderHandle, &Collider) -> bool,
-) -> RapierFilter<'a> {
-    RapierFilter {
-        flags,
-        predicate: use_pred.then_some(pred),
-        ..RapierFilter::default()
-    }
-}
-
-pub(crate) fn keep_contact(out: &mut ContactBuf, hit: Contact) {
-    let full = out.len() == out.capacity();
-    if full && hit.collider >= out[out.len() - 1].collider {
-        return;
-    }
-    if full {
-        out.pop();
-    }
-    out.push(hit);
-    out.sort_unstable_by_key(|item| item.collider);
-}
-
-fn keep_sensor(out: &mut SensorBuf, hit: (ColliderId, SensorKind)) {
-    let full = out.len() == out.capacity();
-    if full && hit.0 >= out[out.len() - 1].0 {
-        return;
-    }
-    if full {
-        out.pop();
-    }
-    out.push(hit);
-    out.sort_unstable_by_key(|item| item.0);
-}
+pub(crate) use super::query_help::tag_of;
