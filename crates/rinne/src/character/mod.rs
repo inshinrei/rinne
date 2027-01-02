@@ -425,6 +425,8 @@ fn rejected(body: &Body, pos: Vec3, velocity: Vec3, dt: f32, slope_limit: f32) -
 }
 
 #[cfg(test)]
+mod clip_boundary_tests;
+#[cfg(test)]
 mod contact_tests;
 #[cfg(test)]
 mod depen_tests;

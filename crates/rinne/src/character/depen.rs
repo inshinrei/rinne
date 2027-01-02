@@ -86,3 +86,25 @@ fn push_of(hits: &ContactBuf, skin: f32) -> Option<(Vec3, f32)> {
     }
     Some((sum / len, deepest))
 }
+
+#[cfg(test)]
+mod tests {
+    use glam::Vec3;
+
+    use super::push_of;
+    use crate::physics::{ColliderId, Contact, ContactBuf};
+
+    #[test]
+    fn a_contact_with_excess_exactly_one_epsilon_returns_a_push() {
+        let mut hits = ContactBuf::new();
+        hits.try_push(Contact {
+            normal: Vec3::Y,
+            depth: 1.0e-6,
+            collider: ColliderId::new(0, 1),
+        })
+        .expect("slot");
+        let (dir, excess) = push_of(&hits, 0.0).expect("push");
+        assert!(dir.dot(Vec3::Y) > 0.99, "{dir}");
+        assert_eq!(excess, 1.0e-6);
+    }
+}

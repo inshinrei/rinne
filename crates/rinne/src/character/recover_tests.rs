@@ -468,3 +468,32 @@ fn a_floor_push_that_settles_near_skin_does_not_respawn() {
     assert!(pos.y > -0.03, "y {}", pos.y);
     assert_eq!(recover.stuck, 0);
 }
+
+#[test]
+fn a_cleared_fourth_push_does_not_count_as_stuck() {
+    let mut world = world();
+    world.add_static(
+        ColliderShape::Sphere { r: 0.57981116 },
+        Affine3A::from_translation(Vec3::new(-0.70152915, 0.9, -0.5476481)),
+        SurfaceTag::default(),
+    );
+    world.add_static(
+        ColliderShape::Cuboid {
+            half: Vec3::new(0.16209294, 1.0, 0.16209294),
+        },
+        Affine3A::from_translation(Vec3::new(-0.30246896, 0.9, 0.37241322)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    let mut recover = Recover::default();
+    let _ = tick_recover(
+        &mut world.queries(),
+        &body(),
+        &mut recover,
+        Vec3::ZERO,
+        Vec3::ZERO,
+        DT,
+        false,
+    );
+    assert_eq!(recover.stuck, 0);
+}

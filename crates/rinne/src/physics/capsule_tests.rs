@@ -257,6 +257,30 @@ fn depen_query_rejects_non_finite_input() {
 }
 
 #[test]
+fn a_ball_just_off_the_capsule_core_is_core_inside() {
+    let mut world = world();
+    let ball_r = 0.2;
+    world.add_static(
+        ColliderShape::Sphere { r: ball_r },
+        Affine3A::from_translation(Vec3::new(ball_r + 5.0e-7, 0.0, 0.0)),
+        SurfaceTag::default(),
+    );
+    world.update_queries();
+    let mut out = ContactBuf::new();
+    let mut core = CoreBuf::new();
+    world.queries().contacts_and_core(
+        capsule(),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        0.0,
+        &mut out,
+        &mut core,
+    );
+    assert!(out.is_empty());
+    assert_eq!(core.len(), 1);
+}
+
+#[test]
 fn contacts_keep_a_depth_within_skin() {
     let mut world = floor();
     let mut contacts = ContactBuf::new();

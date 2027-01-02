@@ -89,6 +89,15 @@ fn push_out_caps_and_rejects_bad_input() {
     );
     assert!(moved > 0.0);
     assert!(!overlapping);
+    let start = Vec3::new(0.0, -0.08, 0.0);
+    assert_eq!(
+        Motor::depenetrate_checked(&mut world.queries(), &body, start, 0.0),
+        (start, 0.0, true)
+    );
+    assert_eq!(
+        Motor::depenetrate_checked(&mut world.queries(), &body, start, -0.1),
+        (start, 0.0, false)
+    );
 }
 
 #[test]
