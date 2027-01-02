@@ -234,7 +234,7 @@ One generic move for swing bar, vertical pole, zipline and pipe slide: the chara
 | Creases (two walls / wall+floor) | Clip against first plane, then if second hit: move along `cross(n1, n2)`; third → stop (Q3 crease handling) |
 | Ledge edge (capsule half off) | Perch: grounded if the hit point's horizontal distance from axis ≤ `radius - perch_radius` (since R-043, after removing the component along the slope; see `modules/character.md`); otherwise you slide off the edge (Unreal perch) |
 | Ceilings | Rising + head hit → `v.y = 0`. Uncrouch/standing blocked by headroom overlap. Slide under low ceilings continues; exit to crouch |
-| Penetration / stuck | Each tick start: contact query (parry contacts) for overlaps deeper than skin; push out along summed normals, ≤ 4 iterations, ≤ `depen_max_per_tick`. If still overlapping for `stuck_ticks` → teleport to last safe pos |
+| Penetration / stuck | Each tick start: contact query (parry contacts) for overlaps deeper than skin; push out along normals weighted by depth minus skin, ≤ 4 iterations, ≤ `depen_max_per_tick`. If still overlapping for `stuck_ticks` → teleport to last safe pos |
 | Last safe position | Ring buffer of grounded, non-overlapping positions every 0.5 s; used by unstuck and the "reset" key |
 | Falling out of the world | `y < kill_y` → respawn at last safe pos |
 | Tunnelling | Impossible by construction: all motion is a shape cast |

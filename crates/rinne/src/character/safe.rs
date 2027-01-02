@@ -5,20 +5,19 @@ use glam::Vec3;
 use crate::physics::Queries;
 
 use super::GroundParams;
-use super::depen::overlapping;
 use super::{Body, Motor};
 
 pub const DEPEN_MAX: f32 = 0.10;
 pub const STUCK_TICKS: u32 = 30;
 pub const KILL_Y: f32 = -50.0;
 const SAFE_PERIOD: f32 = 0.5;
-const RING: usize = 8;
+const RING: u8 = 8;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct SafePositions {
-    ring: [Vec3; RING],
-    next: usize,
+    ring: [Vec3; 8],
     timer: f32,
+    next: u8,
     len: u8,
 }
 
@@ -30,19 +29,19 @@ pub struct Recover {
 
 const _: () = assert!(size_of::<Vec3>() == 12);
 const _: () = assert!(align_of::<Vec3>() == 4);
-const _: () = assert!(size_of::<SafePositions>() == 112);
-const _: () = assert!(align_of::<SafePositions>() == 8);
-const _: () = assert!(size_of::<SafePositions>() == 12 * RING + size_of::<usize>() + 4 + 1 + 3);
-const _: () = assert!(size_of::<Recover>() == 120);
-const _: () = assert!(align_of::<Recover>() == 8);
-const _: () = assert!(size_of::<Recover>() == size_of::<SafePositions>() + 4 + 4);
+const _: () = assert!(size_of::<SafePositions>() == 104);
+const _: () = assert!(align_of::<SafePositions>() == 4);
+const _: () = assert!(size_of::<SafePositions>() == 12 * 8 + 4 + 1 + 1 + 2);
+const _: () = assert!(size_of::<Recover>() == 108);
+const _: () = assert!(align_of::<Recover>() == 4);
+const _: () = assert!(size_of::<Recover>() == size_of::<SafePositions>() + 4);
 
 impl Default for SafePositions {
     fn default() -> Self {
         Self {
-            ring: [Vec3::ZERO; RING],
-            next: 0,
+            ring: [Vec3::ZERO; 8],
             timer: 0.0,
+            next: 0,
             len: 0,
         }
     }
@@ -58,13 +57,13 @@ impl SafePositions {
         } else {
             self.next - 1
         };
-        Some(self.ring[index])
+        Some(self.ring[index as usize])
     }
 
-    fn push(&mut self, pos: Vec3) {
-        self.ring[self.next] = pos;
+    pub(super) fn push(&mut self, pos: Vec3) {
+        self.ring[self.next as usize] = pos;
         self.next = (self.next + 1) % RING;
-        self.len = self.len.saturating_add(1).min(RING as u8);
+        self.len = self.len.saturating_add(1).min(RING);
     }
 }
 
@@ -83,13 +82,11 @@ pub fn tick_recover(
     if !dt.is_finite() || dt < 0.0 {
         return (pos, vel);
     }
-    let (pos, _) = Motor::depenetrate(q, body, pos, DEPEN_MAX);
-    if overlapping(q, body, pos) {
+    let (pos, _, overlapping) = Motor::depenetrate_checked(q, body, pos, DEPEN_MAX);
+    if overlapping {
         recover.stuck = recover.stuck.saturating_add(1);
         if recover.stuck >= STUCK_TICKS {
-            let spawned = respawn(recover, pos, vel);
-            recover.stuck = 0;
-            return spawned;
+            return respawn(recover, pos, vel);
         }
     } else {
         recover.stuck = 0;
@@ -98,7 +95,7 @@ pub fn tick_recover(
     if recover.safe.timer >= SAFE_PERIOD {
         recover.safe.timer = 0.0;
         let ground = Motor::probe_ground(q, body, &GroundParams::default(), pos);
-        if ground.grounded && !overlapping(q, body, pos) {
+        if ground.grounded && !overlapping {
             recover.safe.push(pos);
         }
     }
@@ -106,6 +103,7 @@ pub fn tick_recover(
 }
 
 fn respawn(recover: &mut Recover, pos: Vec3, vel: Vec3) -> (Vec3, Vec3) {
+    recover.stuck = 0;
     match recover.safe.last() {
         Some(safe) => (safe, Vec3::ZERO),
         None => (pos, vel),

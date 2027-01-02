@@ -1,5 +1,5 @@
 use rapier3d::parry::math::Pose;
-use rapier3d::parry::query::{ClosestPoints, closest_points, contact};
+use rapier3d::parry::query::{ClosestPoints, closest_points};
 use rapier3d::parry::shape::{Capsule, Shape};
 
 use super::convert::vector_to_vec3;
@@ -19,29 +19,29 @@ pub(crate) fn capsule_hit(
     collider: ColliderId,
 ) -> Option<CapsuleHit> {
     let radius = capsule.radius;
-    let segment = &capsule.segment;
     let max = radius + prediction.max(0.0);
-    match closest_points(pose, segment, other_pose, other, max).ok()? {
-        ClosestPoints::Intersecting => return Some(CapsuleHit::Core(collider)),
-        ClosestPoints::Disjoint => return None,
-        ClosestPoints::WithinMargin(_, _) => {}
+    match closest_points(pose, &capsule.segment, other_pose, other, max).ok()? {
+        ClosestPoints::Intersecting => Some(CapsuleHit::Core(collider)),
+        ClosestPoints::Disjoint => None,
+        ClosestPoints::WithinMargin(on_segment, on_shape) => {
+            let delta = on_segment - on_shape;
+            let dist = delta.length();
+            if !dist.is_finite() || dist <= 1.0e-6 {
+                return Some(CapsuleHit::Core(collider));
+            }
+            let depth = radius - dist;
+            if depth < -prediction {
+                return None;
+            }
+            let normal = vector_to_vec3(delta / dist);
+            if !normal.is_finite() || normal.length() < 1.0e-6 {
+                return None;
+            }
+            Some(CapsuleHit::Surface(Contact {
+                normal,
+                depth,
+                collider,
+            }))
+        }
     }
-    let hit = contact(pose, segment, other_pose, other, max).ok()??;
-    let dist = hit.dist;
-    if !dist.is_finite() || dist <= 1.0e-6 {
-        return Some(CapsuleHit::Core(collider));
-    }
-    let depth = radius - dist;
-    if depth < -prediction {
-        return None;
-    }
-    let normal = vector_to_vec3(hit.normal2);
-    if !normal.is_finite() || normal.length() < 1.0e-6 {
-        return None;
-    }
-    Some(CapsuleHit::Surface(Contact {
-        normal,
-        depth,
-        collider,
-    }))
 }

@@ -431,6 +431,10 @@ mod depen_tests;
 #[cfg(test)]
 mod ground_tests;
 #[cfg(test)]
+mod recover_push_tests;
+#[cfg(test)]
+mod recover_tests;
+#[cfg(test)]
 mod step_gait;
 #[cfg(test)]
 mod step_tests;

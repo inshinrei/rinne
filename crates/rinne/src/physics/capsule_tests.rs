@@ -5,7 +5,7 @@ use crate::diag::testing::assert_zero_alloc;
 use crate::mem::MemBudgets;
 
 use super::convert::{pose_from, query_shape};
-use super::{ColliderShape, ContactBuf, CoreBuf, PhysicsWorld, QueryShape, SurfaceTag};
+use super::{ColliderId, ColliderShape, ContactBuf, CoreBuf, PhysicsWorld, QueryShape, SurfaceTag};
 
 const RADIUS: f32 = 0.35;
 const HALF: f32 = 0.55;
@@ -94,48 +94,129 @@ fn center_at(feet_y: f32) -> Vec3 {
 }
 
 fn parry_contact(world: &PhysicsWorld, at: Vec3) -> Option<(Vec3, f32)> {
+    parry_hit(world, at, false)
+}
+
+fn parry_segment(world: &PhysicsWorld, at: Vec3) -> Option<(Vec3, f32)> {
+    parry_hit(world, at, true)
+}
+
+fn parry_hit(world: &PhysicsWorld, at: Vec3, segment: bool) -> Option<(Vec3, f32)> {
     let stack = query_shape(capsule());
     let pose = pose_from(at, Quat::IDENTITY);
     let handle = world.colliders.iter().next()?.0;
     let collider = world.colliders.get(handle)?;
+    let core = rapier3d::parry::shape::Segment::new(
+        rapier3d::parry::math::Vector::new(0.0, -HALF, 0.0),
+        rapier3d::parry::math::Vector::new(0.0, HALF, 0.0),
+    );
+    let shape: &dyn rapier3d::parry::shape::Shape = if segment { &core } else { stack.as_shape() };
+    let prediction = if segment { RADIUS + 0.02 } else { 0.02 };
     let hit = contact(
         &pose,
-        stack.as_shape(),
+        shape,
         collider.position(),
         collider.shape(),
-        0.02,
+        prediction,
     )
     .ok()??;
+    let depth = if segment {
+        RADIUS - hit.dist
+    } else {
+        -hit.dist
+    };
     Some((
         Vec3::new(hit.normal2.x, hit.normal2.y, hit.normal2.z),
-        -hit.dist,
+        depth,
     ))
+}
+
+fn assert_match(world: &mut PhysicsWorld, at: Vec3) {
+    assert_against(world, at, false);
+}
+
+fn assert_segment_match(world: &mut PhysicsWorld, at: Vec3) {
+    assert_against(world, at, true);
+}
+
+fn assert_against(world: &mut PhysicsWorld, at: Vec3, segment: bool) {
+    let mut out = ContactBuf::new();
+    let mut core = CoreBuf::new();
+    world
+        .queries()
+        .contacts_and_core(capsule(), at, Quat::IDENTITY, 0.02, &mut out, &mut core);
+    assert!(core.is_empty(), "{at}");
+    let (want_n, want_d) = if segment {
+        parry_segment(world, at)
+    } else {
+        parry_contact(world, at)
+    }
+    .unwrap_or_else(|| panic!("parry contact {at} segment {segment}"));
+    assert_eq!(out.len(), 1, "{at}");
+    assert!(
+        (out[0].normal - want_n).length() < 1.0e-4,
+        "{at} n {} vs {want_n}",
+        out[0].normal
+    );
+    assert!(
+        (out[0].depth - want_d).abs() < 1.0e-4,
+        "{at} {} vs {want_d}",
+        out[0].depth
+    );
 }
 
 #[test]
 fn shallow_capsule_contacts_match_parry() {
-    let mut world = floor();
-    let cases = [
+    let mut floor = floor();
+    for at in [
         center_at(-0.05),
         center_at(-0.02),
         Vec3::new(0.2, HALF + RADIUS - 0.03, 0.1),
-    ];
-    for at in cases {
-        let mut out = ContactBuf::new();
-        let mut core = CoreBuf::new();
-        world
-            .queries()
-            .contacts_and_core(capsule(), at, Quat::IDENTITY, 0.02, &mut out, &mut core);
-        assert!(core.is_empty(), "{at}");
-        let (want_n, want_d) = parry_contact(&world, at).expect("parry contact");
-        assert_eq!(out.len(), 1, "{at}");
-        assert!((out[0].normal - want_n).length() < 1.0e-4, "{at}");
-        assert!(
-            (out[0].depth - want_d).abs() < 1.0e-4,
-            "{at} {} vs {want_d}",
-            out[0].depth
-        );
+    ] {
+        assert_match(&mut floor, at);
     }
+    let mut hull = hull();
+    assert_match(&mut hull, Vec3::new(0.0, 1.60, 0.0));
+    let mut mesh = trimesh();
+    assert_segment_match(&mut mesh, center_at(-0.05));
+    assert_segment_match(&mut mesh, Vec3::new(3.95, HALF + RADIUS - 0.05, 0.0));
+    assert_segment_match(&mut mesh, Vec3::new(3.95, HALF + RADIUS - 0.05, 3.95));
+    let mut back = trimesh();
+    assert_segment_match(&mut back, Vec3::new(0.0, -HALF - RADIUS + 0.05, 0.0));
+}
+
+#[test]
+fn full_core_buffer_keeps_the_lowest_ids() {
+    let mut out = CoreBuf::new();
+    for index in (1..=16).rev() {
+        super::keep::keep_core(&mut out, ColliderId::new(index, 1));
+    }
+    super::keep::keep_core(&mut out, ColliderId::new(0, 1));
+    assert_eq!(out.len(), 16);
+    assert_eq!(out[0], ColliderId::new(0, 1));
+    assert!(out.iter().all(|id| *id != ColliderId::new(16, 1)));
+    super::keep::keep_core(&mut out, ColliderId::new(17, 1));
+    assert_eq!(out[0], ColliderId::new(0, 1));
+    assert!(out.iter().all(|id| *id != ColliderId::new(17, 1)));
+}
+
+#[test]
+fn depth_just_under_radius_is_surface_and_radius_is_core() {
+    let mut world = floor();
+    let mut out = ContactBuf::new();
+    let mut core = CoreBuf::new();
+    let under = center_at(-(RADIUS - 1.0e-4));
+    world
+        .queries()
+        .contacts_and_core(capsule(), under, Quat::IDENTITY, 0.0, &mut out, &mut core);
+    assert!(core.is_empty());
+    assert_eq!(out.len(), 1);
+    let at = center_at(-RADIUS);
+    world
+        .queries()
+        .contacts_and_core(capsule(), at, Quat::IDENTITY, 0.0, &mut out, &mut core);
+    assert!(out.is_empty());
+    assert_eq!(core.len(), 1);
 }
 
 #[test]

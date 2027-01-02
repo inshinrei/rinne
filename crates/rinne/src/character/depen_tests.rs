@@ -4,7 +4,6 @@ use crate::diag::testing::assert_zero_alloc;
 use crate::mem::MemBudgets;
 use crate::physics::{ColliderShape, ContactBuf, CoreBuf, PhysicsWorld, QueryShape, SurfaceTag};
 
-use super::depen::overlapping;
 use super::{Body, Motor, Recover, tick_recover};
 
 const RADIUS: f32 = 0.35;
@@ -214,13 +213,11 @@ fn stuck_for_thirty_ticks_returns_to_the_safe_position() {
 fn recover_tick_allocates_nothing() {
     let mut world = floor();
     let body = body();
-    let mut recover = Recover::default();
-    let mut pos = Vec3::new(0.0, -0.20, 0.0);
-    assert_zero_alloc("recover", 4, 8, || {
+    assert_zero_alloc("recover", 1, 2, || {
         let mut local = Recover::default();
-        let mut at = Vec3::new(0.0, -0.20, 0.0);
+        let mut at = Vec3::ZERO;
         let _ = world.take_stats();
-        for reset in [false, false, true] {
+        for _ in 0..61 {
             let stepped = tick_recover(
                 &mut world.queries(),
                 &body,
@@ -228,11 +225,22 @@ fn recover_tick_allocates_nothing() {
                 at,
                 Vec3::ZERO,
                 DT,
-                reset,
+                false,
             );
             at = stepped.0;
+            let _ = world.take_stats();
         }
-        let fallen = tick_recover(
+        assert!(local.safe.last().is_some());
+        let _ = tick_recover(
+            &mut world.queries(),
+            &body,
+            &mut local,
+            at,
+            Vec3::X,
+            DT,
+            true,
+        );
+        let _ = tick_recover(
             &mut world.queries(),
             &body,
             &mut local,
@@ -241,9 +249,6 @@ fn recover_tick_allocates_nothing() {
             DT,
             false,
         );
-        pos = fallen.0;
-        recover = local;
-        let _ = overlapping(&mut world.queries(), &body, pos);
         let _ = Motor::depenetrate(
             &mut world.queries(),
             &body,

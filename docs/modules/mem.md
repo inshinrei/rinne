@@ -2,7 +2,7 @@
 
 Layer L0. Depends on: bumpalo, arrayvec, rustc-hash. Status: APPROVED 2026-12-14 (see decisions.md). Implemented by R-005 (main `3a23f3b`, PR #7); the signatures below are the shipped API. Added by D21; rules in `../performance.md`.
 
-R-045 keeps capsule contacts, `SafePositions` (112 B), and `Recover` (120 B) on the stack. `capsule_contacts_allocate_nothing` and `recover_tick_allocates_nothing` record 0.
+R-045 keeps capsule contacts, `SafePositions` (104 B), and `Recover` (108 B) on the stack. `capsule_contacts_allocate_nothing` and `recover_tick_allocates_nothing` record 0.
 
 ## Types
 ~~~rust
