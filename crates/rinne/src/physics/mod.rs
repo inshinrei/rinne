@@ -1,9 +1,13 @@
+mod capsule;
 mod convert;
+mod keep;
 mod queries;
 mod types;
 
 #[cfg(test)]
 mod alloc;
+#[cfg(test)]
+mod capsule_tests;
 #[cfg(test)]
 mod tests;
 
@@ -22,7 +26,7 @@ use types::{finite_quat, finite_vec};
 
 pub use queries::Queries;
 pub use types::{
-    ColliderId, ColliderShape, Contact, ContactBuf, QueryFilter, QueryScratch, QueryShape,
+    ColliderId, ColliderShape, Contact, ContactBuf, CoreBuf, QueryFilter, QueryScratch, QueryShape,
     QueryStats, RayHit, Sensor, SensorBuf, SensorKind, ShapeHit, SurfaceTag,
 };
 

@@ -39,8 +39,12 @@ const HOT_FILES: &[&str] = &[
     "character/mod.rs",
     "character/ground.rs",
     "character/step.rs",
+    "character/depen.rs",
+    "character/safe.rs",
     "parkour/mod.rs",
     "physics/mod.rs",
+    "physics/queries.rs",
+    "physics/capsule.rs",
     "render.rs",
 ];
 

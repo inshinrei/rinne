@@ -319,6 +319,7 @@ Milestone scope (movement): P0–P7 + R-080, plus P11–P15 (all land before the
 - Deps: R-043
 - Accept: Spawning inside a box ejects within 3 ticks; falling off world respawns; R resets
 - Perf: `depenetrate` uses a stack `ContactBuf` (ArrayVec 16); 0 allocs
+- Note: Capsule contacts use the core segment and GJK, with no EPA. Core-inside is a `CoreBuf` entry, not a guessed contact. A shallow spawn of at most 0.30 m ejects within 3 ticks. Falling below `kill_y` respawns. Reset returns the last safe position. The deep-spawn Accept case stays open.
 
 ### R-046 Headless Sim + scenario harness · M
 - Goal: Sim without window, ScriptStep runner, trace hash, run at 60/120 Hz

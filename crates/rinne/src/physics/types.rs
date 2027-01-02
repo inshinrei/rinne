@@ -129,6 +129,7 @@ pub struct QueryFilter {
 }
 
 pub type ContactBuf = ArrayVec<Contact, 16>;
+pub type CoreBuf = ArrayVec<ColliderId, 16>;
 pub type SensorBuf = ArrayVec<(ColliderId, SensorKind), 8>;
 
 pub(crate) fn finite_vec(v: Vec3) -> bool {
